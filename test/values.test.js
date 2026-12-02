@@ -43,3 +43,12 @@ test('root path resolution requires own fields', () => {
   const record = Object.create({ inherited: 'not available' });
   assert.throws(() => render('{{ $inherited }}', { record }), TemplateSyntaxError);
 });
+
+test('a literal < in element text is not an open tag', () => {
+  assert.equal(render('a < b {{ $number }}', base), 'a < b OS-104');
+  assert.equal(render('5 < 3 and {{ $number }}', base), '5 < 3 and OS-104');
+});
+
+test('a real tag still rejects markers in its attributes', () => {
+  assert.throws(() => render('<p title="{{ $number }}">x</p>', base), /atributos/);
+});

@@ -102,6 +102,14 @@ test('an unavailable nested path names the N-th block', () => {
 test('S1 S5: quoted > does not permit markers in attributes', () => {
   assert.throws(() => render('<div title="a > {{$v}}">x</div>', { record: { v: 'x' } }), /atributos/);
 });
+test('S1: placement rejection wins over marker classification', () => {
+  assert.throws(
+    () => render('<div title="a > b {{ private_text }}">x</div>', { record: {} }),
+    (error) => error instanceof TemplateSyntaxError
+      && /atributos/.test(error.message)
+      && !/Marcador no reconocido/.test(error.message),
+  );
+});
 test('S5: unavailable block condition identifies its source block', () => {
   assert.throws(() => render('{{#if $ok}}x{{/if}}{{#if $missing}}y{{/if}}', { record: { ok: true } }), /2-ésimo bloque/);
 });

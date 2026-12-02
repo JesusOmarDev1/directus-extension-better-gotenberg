@@ -58,7 +58,10 @@ function assertMarkersInContent(source, markers) {
 			if (quote) {
 				if (char === quote) quote = null;
 			} else if (inTag && (char === '"' || char === "'")) quote = char;
-			else if (char === '<') inTag = true;
+			// Text heuristic, not an HTML parser: `<` starts a tag only before a
+			// letter, `/`, `!` or `?`, so `a < b` stays text. The real markup
+			// check belongs to the later integration sanitizer.
+			else if (char === '<' && /[A-Za-z/!?]/.test(source[i + 1] ?? '')) inTag = true;
 			else if (char === '>') inTag = false;
 		}
 		if (inTag) {
@@ -252,8 +255,10 @@ function presence(value) {
 export function render(source, context) {
 	const record = context.record;
 	const markers = scanMarkers(source);
-	const classified = classifyMarkers(source, markers);
+	// Placement wins over classification: an author error inside a tag is
+	// always reported as an attribute error, never as an unknown marker.
 	assertMarkersInContent(source, markers);
+	const classified = classifyMarkers(source, markers);
 	const tree = buildBlockTree(source, classified);
 	validateItemScope(tree, false, source);
 
