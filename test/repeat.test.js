@@ -105,10 +105,6 @@ test('each requires a list but accepts an empty list', () => {
 	}
 });
 
-test('padding syntax remains deferred to the next cut', () => {
-	assert.throws(() => render('{{#each $lines padTo=4}}x{{/each}}', base), /padTo=4 todavía no está disponible/);
-});
-
 test('each root dependency is checked even for zero iterations', () => {
 	assert.throws(
 		() => render('{{#each $private}}x{{/each}}', { record: { lines: [] } }),

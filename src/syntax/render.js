@@ -1,7 +1,8 @@
 /**
  * Renderer string-based for the approved template contract:
  * `{{ $path }}` values, `{{#if $path}}…{{else}}…{{/if}}` conditional blocks,
- * and `{{#each $path}}…{{else}}…{{/each}}` loops.
+ * and `{{#each $path}}…{{else}}…{{/each}}` loops. A loop may declare `padTo=4`
+ * with a `{{blank}}` branch that repeats until four items are accounted for.
  *
  * The template is treated as source text. Markers are located by offset and
  * the document is composed from the original character ranges: no HTML parser
@@ -93,19 +94,22 @@ function classifyMarkers(source, markers) {
 			}
 		} else if (content.startsWith('#each')) {
 			const rest = content.slice(5).trim();
-			const parts = rest.match(/^(?<path>\$\S+)(?:\s+padTo=(?<pad>4))?$/);
+			const parts = rest.match(/^(?<path>\$\S+?)(?:\s+padTo=(?<pad>4))?$/);
 			if (!parts) {
+				if (/^\$\S+\s+padTo=/.test(rest)) {
+					throw new TemplateSyntaxError(
+						'El relleno de un bloque #each sólo admite la forma exacta padTo=4.',
+						locate(source, marker.start),
+					);
+				}
 				throw new TemplateSyntaxError(
 					'Cada bloque #each debe repetir una ruta del registro con $ y puede declarar padTo=4.',
 					locate(source, marker.start),
 				);
 			}
-			if (parts.groups.pad) {
-				throw new TemplateSyntaxError('padTo=4 todavía no está disponible en este corte.', locate(source, marker.start));
-			}
 			indexed.kind = 'each-open';
 			indexed.argument = parts.groups.path;
-			indexed.argument2 = null;
+			indexed.argument2 = parts.groups.pad ? Number(parts.groups.pad) : null;
 		} else if (content === 'else') {
 			indexed.kind = 'else';
 		} else if (content === 'blank') {
@@ -146,7 +150,10 @@ function classifyMarkers(source, markers) {
 function buildBlockTree(source, classified) {
 	const root = { op: 'if', path: '', markerIndex: -1, then: [], otherwise: null };
 	const stack = [{ kind: 'root', node: root, openIndex: -1, elseSeen: true }];
-	const branch = (frame) => (frame.kind === 'root' || !frame.elseSeen ? frame.node.then : frame.node.otherwise);
+	const branch = (frame) => {
+		if (frame.kind === 'root' || (!frame.elseSeen && !frame.blankSeen)) return frame.node.then;
+		return frame.blankSeen ? frame.node.blank : frame.node.otherwise;
+	};
 
 	for (let index = 0; index < classified.length; index++) {
 		const marker = classified[index];
@@ -165,6 +172,14 @@ function buildBlockTree(source, classified) {
 			stack.push({ kind: marker.kind === 'if-open' ? 'if' : 'each', node: child, openIndex: index, elseSeen: false, elseIndex: null, elseNode: null });
 		} else if (marker.kind === 'else') {
 			if (frame.kind === 'root') throw new TemplateSyntaxError('{{else}} sólo tiene significado dentro de un bloque.', locate(source, marker.start));
+			// A padded loop owns its empty state through {{blank}}; {{else}} would
+			// duplicate that role, so the two branches are mutually exclusive.
+			if (frame.node.padTo) {
+				throw new TemplateSyntaxError(
+					'Un bloque #each con padTo=4 no admite {{else}}: la rama {{blank}} ocupa el estado vacío.',
+					locate(source, marker.start),
+				);
+			}
 			if (frame.elseSeen) throw new TemplateSyntaxError(`Un bloque sólo admite una rama {{else}}; la primera quedó en la línea ${locate(source, classified[frame.openIndex].start).line}.`, locate(source, marker.start));
 			frame.elseSeen = true;
 			frame.elseIndex = index;
@@ -172,7 +187,19 @@ function buildBlockTree(source, classified) {
 			frame.node.elseStart = marker.start;
 			frame.node.elseEnd = marker.end;
 		} else if (marker.kind === 'blank') {
-			throw new TemplateSyntaxError('{{blank}} sólo tiene significado como rama de relleno de un bloque #each con padTo=4.', locate(source, marker.start));
+			if (frame.kind !== 'each' || !frame.node.padTo) {
+				throw new TemplateSyntaxError(
+					'{{blank}} sólo tiene significado como rama de relleno de un bloque #each con padTo=4.',
+					locate(source, marker.start),
+				);
+			}
+			if (frame.blankSeen) {
+				throw new TemplateSyntaxError('Un bloque #each sólo admite una rama {{blank}}.', locate(source, marker.start));
+			}
+			frame.blankSeen = true;
+			frame.node.blank = [];
+			frame.node.blankStart = marker.start;
+			frame.node.blankEnd = marker.end;
 		} else if (marker.kind === 'close') {
 			if (frame.kind === 'root') throw new TemplateSyntaxError(`Se encontró {{/${marker.argument}}} sin un bloque abierto.`, locate(source, marker.start));
 			if (frame.kind !== marker.argument) {
@@ -181,6 +208,12 @@ function buildBlockTree(source, classified) {
 			}
 			frame.node.closeStart = marker.start;
 			frame.node.closeEnd = marker.end;
+			if (frame.kind === 'each' && frame.node.padTo && !frame.blankSeen) {
+				throw new TemplateSyntaxError(
+					'Un bloque #each con padTo=4 debe declarar su rama {{blank}}.',
+					locate(source, classified[frame.openIndex].start),
+				);
+			}
 			if (frame.kind === 'if') {
 				frame.node.elseStart = frame.elseIndex === null ? null : classified[frame.elseIndex].start;
 				frame.node.elseEnd = frame.elseIndex === null ? null : classified[frame.elseIndex].end;
@@ -237,6 +270,7 @@ export function render(source, context) {
 			if (node.op === 'if' || node.op === 'each') {
 				collect(node.then);
 				if (node.otherwise) collect(node.otherwise);
+				if (node.blank) collect(node.blank);
 			}
 		}
 	};
@@ -276,6 +310,7 @@ function validateItemScope(nodes, inRealLoop, source) {
 		} else if (node.op === 'each') {
 			validateItemScope(node.then, true, source);
 			if (node.otherwise) validateItemScope(node.otherwise, false, source);
+			if (node.blank) validateItemScope(node.blank, false, source);
 		}
 	}
 }
@@ -353,8 +388,16 @@ function walk(source, nodes, from, to, raw, conditions, lists, item = null) {
 		} else if (node.op === 'each') {
 			out += source.slice(cursor, node.start);
 			const list = lists.get(node.markerIndex);
-			if (list.length) {
-				for (const entry of list) out += walk(source, node.then, node.markerEnd, node.elseStart ?? node.closeStart, raw, conditions, lists, entry);
+			const bodyEnd = node.blankStart ?? node.elseStart ?? node.closeStart;
+			if (node.padTo) {
+				// Every real item renders; the blank branch fills the remaining
+				// item slots, never truncating the list.
+				for (const entry of list) out += walk(source, node.then, node.markerEnd, bodyEnd, raw, conditions, lists, entry);
+				for (let blankRow = Math.max(0, node.padTo - list.length); blankRow > 0; blankRow--) {
+					out += walk(source, node.blank, node.blankEnd, node.closeStart, raw, conditions, lists);
+				}
+			} else if (list.length) {
+				for (const entry of list) out += walk(source, node.then, node.markerEnd, bodyEnd, raw, conditions, lists, entry);
 			} else if (node.otherwise) {
 				out += walk(source, node.otherwise, node.elseEnd, node.closeStart, raw, conditions, lists);
 			}
