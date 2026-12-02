@@ -98,3 +98,15 @@ test('an unavailable nested path names the N-th block', () => {
 	);
 });
 // Counting inside #each bodies is verified in cut B, once those nodes are collected.
+
+test('S1 S5: quoted > does not permit markers in attributes', () => {
+  assert.throws(() => render('<div title="a > {{$v}}">x</div>', { record: { v: 'x' } }), /atributos/);
+});
+test('S5: unavailable block condition identifies its source block', () => {
+  assert.throws(() => render('{{#if $ok}}x{{/if}}{{#if $missing}}y{{/if}}', { record: { ok: true } }), /2-ésimo bloque/);
+});
+test('S5: malformed marker diagnostics do not echo template text', () => {
+  for (const source of ['{{private_template_text}}', '{{/private_template_text}}']) {
+    assert.throws(() => render(source, { record: {} }), (error) => !error.message.includes('private_template_text'));
+  }
+});

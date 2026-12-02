@@ -1,7 +1,7 @@
 /**
  * Renderer string-based for the approved template contract:
  * `{{ $path }}` values, `{{#if $path}}…{{else}}…{{/if}}` conditional blocks,
- * and `{{#each $path [padTo=4]}}…{{blank}}…{{/each}}` loops.
+ * and `{{#each $path}}…{{else}}…{{/each}}` loops.
  *
  * The template is treated as source text. Markers are located by offset and
  * the document is composed from the original character ranges: no HTML parser
@@ -31,9 +31,7 @@ function locate(source, offset) {
 	const before = source.slice(0, offset);
 	const line = before.split('\n').length;
 	const column = offset - (before.lastIndexOf('\n') + 1) + 1;
-	const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
-	const lineEnd = source.indexOf('\n', offset);
-	return { line, column, snippet: source.slice(lineStart, lineEnd === -1 ? undefined : lineEnd).trim() };
+	return { line, column, snippet: '' };
 }
 
 const MARKER = /\{\{([\s\S]*?)\}\}/g;
@@ -50,11 +48,17 @@ function scanMarkers(source) {
 /** Markers are only valid in element content, never inside a tag's attributes. */
 function assertMarkersInContent(source, markers) {
 	let inTag = false;
+	let quote = null;
 	let scan = 0;
 	for (const marker of markers) {
 		for (let i = scan; i < marker.start; i++) {
-			if (source[i] === '<') inTag = true;
-			else if (source[i] === '>') inTag = false;
+			const char = source[i];
+			// A `>` inside a quoted attribute value does not end the tag.
+			if (quote) {
+				if (char === quote) quote = null;
+			} else if (inTag && (char === '"' || char === "'")) quote = char;
+			else if (char === '<') inTag = true;
+			else if (char === '>') inTag = false;
 		}
 		if (inTag) {
 			throw new TemplateSyntaxError(
@@ -81,9 +85,9 @@ function classifyMarkers(source, markers) {
 			indexed.kind = 'if-open';
 			indexed.argument = content.slice(3).trim();
 			const path = indexed.argument.replace(/\{\{|\}\}/g, '').trim();
-			if (path !== indexed.argument || !indexed.argument.startsWith('$')) {
+			if (path !== indexed.argument || (!indexed.argument.startsWith('$') && !indexed.argument.startsWith('@item.'))) {
 				throw new TemplateSyntaxError(
-					`La condición de un bloque #if debe usar una ruta del registro con $: se recibió "${indexed.argument}".`,
+					'La condición de un bloque #if debe usar una ruta con $ o @item.',
 					locate(source, marker.start),
 				);
 			}
@@ -96,9 +100,12 @@ function classifyMarkers(source, markers) {
 					locate(source, marker.start),
 				);
 			}
+			if (parts.groups.pad) {
+				throw new TemplateSyntaxError('padTo=4 todavía no está disponible en este corte.', locate(source, marker.start));
+			}
 			indexed.kind = 'each-open';
 			indexed.argument = parts.groups.path;
-			indexed.argument2 = parts.groups.pad ? Number(parts.groups.pad) : null;
+			indexed.argument2 = null;
 		} else if (content === 'else') {
 			indexed.kind = 'else';
 		} else if (content === 'blank') {
@@ -107,13 +114,13 @@ function classifyMarkers(source, markers) {
 			const expected = content.slice(1).trim();
 			if (expected !== 'if' && expected !== 'each') {
 				throw new TemplateSyntaxError(
-					`El cierre {{/${expected}}} no corresponde a un bloque abierto conocido.`,
+					'El cierre no corresponde a un bloque abierto conocido. Sólo existen #if y #each.',
 					locate(source, marker.start),
 				);
 			}
 			indexed.kind = 'close';
 			indexed.argument = expected;
-		} else if (content.startsWith('$')) {
+		} else if (content.startsWith('$') || content.startsWith('@item.')) {
 			indexed.kind = 'value';
 		} else if (/^(date|image):/.test(content)) {
 			throw new TemplateSyntaxError(
@@ -127,7 +134,7 @@ function classifyMarkers(source, markers) {
 			);
 		} else {
 			throw new TemplateSyntaxError(
-				`Marcador no reconocido: "${content}". Los valores imprimen rutas del registro con $.`,
+				'Marcador no reconocido. Los valores imprimen rutas del registro con $.',
 				locate(source, marker.start),
 			);
 		}
@@ -146,11 +153,14 @@ function buildBlockTree(source, classified) {
 		const frame = stack[stack.length - 1];
 
 		if (marker.kind === 'value') {
-			branch(frame).push({ op: 'value', path: marker.content.slice(1).trim(), markerIndex: index, start: marker.start, end: marker.end });
+			branch(frame).push({ op: 'value', path: marker.content.startsWith('@item.') ? marker.content.slice(6).trim() : marker.content.slice(1).trim(), item: marker.content.startsWith('@item.'), markerIndex: index, start: marker.start, end: marker.end });
 		} else if (marker.kind === 'if-open' || marker.kind === 'each-open') {
+			if (marker.kind === 'each-open' && stack.some((entry) => entry.kind === 'each')) {
+				throw new TemplateSyntaxError('No se permiten bloques #each anidados.', locate(source, marker.start));
+			}
 			const child = marker.kind === 'if-open'
-				? { op: 'if', path: marker.argument.slice(1).trim(), markerIndex: index, start: marker.start, markerEnd: marker.end, then: [], otherwise: null, elseStart: null, elseEnd: null, closeStart: null }
-				: { op: 'each', path: marker.argument, padTo: marker.argument2, markerIndex: index, start: marker.start, markerEnd: marker.end, then: [], closeStart: null };
+				? { op: 'if', path: marker.argument.startsWith('@item.') ? marker.argument.slice(6) : marker.argument.slice(1).trim(), item: marker.argument.startsWith('@item.'), markerIndex: index, start: marker.start, markerEnd: marker.end, then: [], otherwise: null, elseStart: null, elseEnd: null, closeStart: null }
+				: { op: 'each', path: marker.argument, padTo: marker.argument2, markerIndex: index, start: marker.start, markerEnd: marker.end, then: [], otherwise: null, elseStart: null, elseEnd: null, closeStart: null };
 			branch(frame).push(child);
 			stack.push({ kind: marker.kind === 'if-open' ? 'if' : 'each', node: child, openIndex: index, elseSeen: false, elseIndex: null, elseNode: null });
 		} else if (marker.kind === 'else') {
@@ -159,6 +169,8 @@ function buildBlockTree(source, classified) {
 			frame.elseSeen = true;
 			frame.elseIndex = index;
 			frame.node.otherwise = [];
+			frame.node.elseStart = marker.start;
+			frame.node.elseEnd = marker.end;
 		} else if (marker.kind === 'blank') {
 			throw new TemplateSyntaxError('{{blank}} sólo tiene significado como rama de relleno de un bloque #each con padTo=4.', locate(source, marker.start));
 		} else if (marker.kind === 'close') {
@@ -210,9 +222,11 @@ export function render(source, context) {
 	const classified = classifyMarkers(source, markers);
 	assertMarkersInContent(source, markers);
 	const tree = buildBlockTree(source, classified);
+	validateItemScope(tree, false, source);
 
 	const opens = classified.filter((m) => m.kind === 'if-open' || m.kind === 'each-open');
-	const blockIndex = (offset) => opens.filter((m) => m.start < offset).length;
+	// The containing source block (1-based): an open marker's own block contains it.
+	const blockIndex = (offset) => opens.filter((m) => m.start <= offset).length;
 
 	const ahead = [];
 	const collect = (nodes) => {
@@ -220,7 +234,7 @@ export function render(source, context) {
 			ahead.push(node);
 			// Recurse into every branch: an unavailable marker must fail even
 			// inside a branch the first record does not print.
-			if (node.op === 'if') {
+			if (node.op === 'if' || node.op === 'each') {
 				collect(node.then);
 				if (node.otherwise) collect(node.otherwise);
 			}
@@ -229,26 +243,51 @@ export function render(source, context) {
 	collect(tree);
 
 	const raw = new Map();
+	const lists = new Map();
 	for (const node of ahead) {
-		if (node.op === 'each') continue;
+		if (node.op !== 'each') continue;
+		const list = resolveDollar(record, node.path.slice(1), source, opens, blockIndex, node.start);
+		if (!Array.isArray(list)) throw new TemplateSyntaxError('El campo solicitado para #each debe ser una lista.', locate(source, node.start));
+		lists.set(node.markerIndex, list);
+	}
+	for (const node of ahead) {
+		if (node.op === 'each' || node.item || (node.op === 'if' && node.item)) continue;
 		raw.set(node.markerIndex, resolveDollar(record, node.path, source, opens, blockIndex, node.start));
 	}
 	const conditions = new Map();
 	for (const node of ahead) {
-		if (node.op !== 'if' || node.markerIndex === -1) continue;
-		conditions.set(node.markerIndex, presence(resolveDollar(record, node.path, source, opens, blockIndex, node.start)));
+		if (node.op === 'if' && !node.item) conditions.set(node.markerIndex, presence(resolveDollar(record, node.path, source, opens, blockIndex, node.start)));
 	}
-	return walk(source, tree, 0, source.length, raw, conditions);
+	// Validate item dependencies in both branches before rendering any chosen branch.
+	for (const loop of ahead.filter((node) => node.op === 'each')) {
+		for (const item of lists.get(loop.markerIndex)) validateItemNodes([...loop.then, ...(loop.otherwise ?? [])], item, source, opens, blockIndex);
+	}
+	return walk(source, tree, 0, source.length, raw, conditions, lists);
+}
+
+function validateItemScope(nodes, inRealLoop, source) {
+	for (const node of nodes) {
+		if ((node.item || (node.op === 'if' && node.item)) && !inRealLoop) {
+			throw new TemplateSyntaxError('@item sólo tiene significado dentro del cuerpo real de un bloque #each.', locate(source, node.start));
+		}
+		if (node.op === 'if') {
+			validateItemScope(node.then, inRealLoop, source);
+			if (node.otherwise) validateItemScope(node.otherwise, inRealLoop, source);
+		} else if (node.op === 'each') {
+			validateItemScope(node.then, true, source);
+			if (node.otherwise) validateItemScope(node.otherwise, false, source);
+		}
+	}
 }
 
 /** Resolve a `$`-path against the root record only; access is caller-granted. */
 function resolveDollar(record, path, source, opens, blockIndex, offset) {
 	let current = record;
 	for (const part of path.split('.')) {
-		if (current === null || typeof current !== 'object' || !(part in current) || current[part] === undefined) {
+		if (current === null || typeof current !== 'object' || !Object.hasOwn(current, part) || current[part] === undefined) {
 			const nth = blockIndex(offset);
-			const where = nth === 0 ? 'en el registro' : `en el registro (revisá el ${nth}-ésimo bloque)`;
-			throw new TemplateSyntaxError(`El campo "${path}" no está disponible ${where}.`, locate(source, offset));
+			const where = nth === 0 ? '' : `: revisá el ${nth}-ésimo bloque`;
+			throw new TemplateSyntaxError(`El campo solicitado no está disponible${where}.`, locate(source, offset));
 		}
 		current = current[part];
 	}
@@ -260,28 +299,66 @@ function resolveDollar(record, path, source, opens, blockIndex, offset) {
  * marker ranges. An unchosen branch is skipped in full, literal markup
  * included; nested markers render from their own recorded offsets.
  */
-function walk(source, nodes, from, to, raw, conditions) {
+function resolveItem(item, path, source, offset, opens = [], blockIndex = () => 0) {
+	let current = item;
+	for (const part of path.split('.')) {
+		if (current === null || typeof current !== 'object' || !Object.hasOwn(current, part) || current[part] === undefined) {
+			const nth = blockIndex(offset);
+			const where = nth === 0 ? '' : `: revisá el ${nth}-ésimo bloque`;
+			throw new TemplateSyntaxError(`El campo solicitado no está disponible${where}.`, locate(source, offset));
+		}
+		current = current[part];
+	}
+	return current;
+}
+
+function validateItemNodes(nodes, item, source, opens, blockIndex) {
+	for (const node of nodes) {
+		if (node.op === 'value' && node.item) resolveItem(item, node.path, source, node.start, opens, blockIndex);
+		if (node.op === 'if') {
+			if (node.item) resolveItem(item, node.path, source, node.start, opens, blockIndex);
+			validateItemNodes(node.then, item, source, opens, blockIndex);
+			if (node.otherwise) validateItemNodes(node.otherwise, item, source, opens, blockIndex);
+		}
+	}
+}
+
+function scalar(value, source, offset) {
+	if (value === null) return '';
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+	throw new TemplateSyntaxError('El campo solicitado no contiene un valor simple.', locate(source, offset));
+}
+
+function walk(source, nodes, from, to, raw, conditions, lists, item = null) {
 	let out = '';
 	let cursor = from;
 
 	for (const node of nodes) {
 		if (node.op === 'value') {
 			out += source.slice(cursor, node.start);
-			out += escapeHtml(raw.get(node.markerIndex));
+			out += escapeHtml(scalar(node.item ? resolveItem(item, node.path, source, node.start) : raw.get(node.markerIndex), source, node.start));
 			cursor = node.end;
 		} else if (node.op === 'if') {
 			// Copy author's text up to the block, keep the chosen branch's
 			// literal region between recorded markers, skip the unchosen one.
 			out += source.slice(cursor, node.start);
 			const bodyEnd = node.elseStart ?? node.closeStart;
-			if (conditions.get(node.markerIndex)) {
-				out += walk(source, node.then, node.markerEnd, bodyEnd, raw, conditions);
+			const shown = node.item ? presence(resolveItem(item, node.path, source, node.start)) : conditions.get(node.markerIndex);
+			if (shown) {
+				out += walk(source, node.then, node.markerEnd, bodyEnd, raw, conditions, lists, item);
 			} else if (node.otherwise) {
-				out += walk(source, node.otherwise, node.elseEnd, node.closeStart, raw, conditions);
+				out += walk(source, node.otherwise, node.elseEnd, node.closeStart, raw, conditions, lists, item);
 			}
 			cursor = node.closeEnd;
 		} else if (node.op === 'each') {
-			throw new TemplateSyntaxError('#each está planificado para el próximo corte de implementación.', locate(source, node.markerEnd));
+			out += source.slice(cursor, node.start);
+			const list = lists.get(node.markerIndex);
+			if (list.length) {
+				for (const entry of list) out += walk(source, node.then, node.markerEnd, node.elseStart ?? node.closeStart, raw, conditions, lists, entry);
+			} else if (node.otherwise) {
+				out += walk(source, node.otherwise, node.elseEnd, node.closeStart, raw, conditions, lists);
+			}
+			cursor = node.closeEnd;
 		}
 	}
 

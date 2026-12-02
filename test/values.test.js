@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { render } from '../src/syntax/render.js';
+import { render, TemplateSyntaxError } from '../src/syntax/render.js';
 
 const base = { record: { number: 'OS-104', title: 'B&L <delivery>' } };
 
@@ -30,4 +30,16 @@ test('field content is HTML-escaped as text', () => {
     render('<p>{{ $title }}</p>', base),
     '<p>B&amp;L &lt;delivery&gt;</p>'
   );
+});
+
+test('null values render empty while non-scalar values are rejected', () => {
+  assert.equal(render('before{{ $value }}after', { record: { value: null } }), 'beforeafter');
+  for (const value of [{ nested: true }, ['x']]) {
+    assert.throws(() => render('{{ $value }}', { record: { value } }), TemplateSyntaxError);
+  }
+});
+
+test('root path resolution requires own fields', () => {
+  const record = Object.create({ inherited: 'not available' });
+  assert.throws(() => render('{{ $inherited }}', { record }), TemplateSyntaxError);
 });
