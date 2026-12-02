@@ -12,9 +12,9 @@ test('package manifest declares the supported Directus bundle contract', () => {
 	assert.deepEqual(manifest['directus:extension'].entries.map(({ type }) => type).sort(), ['endpoint', 'hook', 'module']);
 	assert.equal(manifest.scripts.build, 'directus-extension build');
 	assert.equal(manifest.scripts['syntax-test'], 'node --test test/');
-	// Pins `directus-extension validate`: no license/readme errors, no legal choice for the maintainer.
+	// Pins `directus-extension validate`: no license/readme errors; the MIT LICENSE is authoritative.
 	assert.equal(manifest.private, true);
-	assert.equal(manifest.license, 'UNLICENSED');
+	assert.equal(manifest.license, 'MIT');
 });
 
 test('bundle build emits the package entry artifacts', () => {

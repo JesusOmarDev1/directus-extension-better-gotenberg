@@ -3,7 +3,7 @@
 	"description": "PDF generation extension for Directus, backed by Gotenberg",
 	"version": "0.1.0",
 	"private": true,
-	"license": "UNLICENSED",
+	"license": "MIT",
 	"icon": "picture_as_pdf",
 	"keywords": ["directus", "directus-extension", "directus-extension-bundle"],
 	"type": "module",
