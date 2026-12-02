@@ -65,3 +65,39 @@ the old data-* contract for rendering, not for static analysis of legacy content
   differential against the pre-fix file: attribute rejection, "2-ésimo bloque"
   for nested blocks, and repeat body output unchanged; the first-block case now
   reports "1-ésimo bloque" instead of no number, as intended.
+
+### L3 — T3 · S6 reference fixture
+- `test/fixture.test.js`: one exported `TEMPLATE` constant (service order:
+  `Order {{ $number }}`, `#if $notes`/`{{else}}` paragraph, README padded table
+  with thead Product/Quantity) and one record builder (order `OS-104`, customer
+  `Alicia`, 2 × Teclado, 1 × `Mouse & Pad`; longer cases extend with
+  `Item N`/`quantity N`). Five assertions, each comparing the complete rendered
+  document: 0, 2, 4, 6 lines (all on the else branch) and notes-present at 2
+  lines.
+- Evidence RED — `node --test test/fixture.test.js` exit 1, 5 tests / 4 pass /
+  1 fail: 0-line case expected 3 blank rows, actual had 4. GREEN after correcting
+  the expectation to 4 (assertions not weakened) — same command exit 0, 5/5 pass;
+  `node --test test/` exit 0, 56/56 pass (51 pre-existing + 5 fixture).
+- Expected documents are literal full strings (rows composed from local
+  `row()`/`blanks()` helpers), including `Mouse &amp; Pad` escaping and the
+  `—` filler row.
+
+### L4 — T4 · S7 README syntax section
+- `README.md`: `## Template syntax` placed after Requirements and before
+  Contributing; subsections exactly as specified (four rules, print a field,
+  show/hide a section with the presence list, repeat related items, padding,
+  editing and validation). The old trailing `### Padding a table` section is
+  gone. Only tested forms are shown; date/image markers are not documented, and
+  visual editing of table markers is stated as unverified/pending.
+- Block-by-block check (script comparing the README fences with the fixture
+  constant): fence 1 === `TEMPLATE` byte-for-byte (plus fence newline); fence 2
+  === the `<tbody>…</tbody>` slice of `TEMPLATE`; fence 3 === the rendered
+  two-line body asserted by the fixture test. Inline snippets
+  (`{{ $number }}`, `{{ $customer.name }}`, `{{#if $notes}}`/`{{/if}}`,
+  `{{#each $lines}}`/`{{/each}}`) are all exercised by the existing tests; no
+  README example is untested.
+- `package.json` keeps `syntax-test` (pinned by `test/bundle.test.js`) and gains
+  `test: node --test test/`; `docs/contributing.md` now points at `pnpm run test`
+  as the single suite entrypoint.
+- Evidence GREEN — `node --test test/` exit 0, 56/56. No `src/**` change, no
+  build, no commit.

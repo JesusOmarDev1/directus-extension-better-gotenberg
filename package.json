@@ -25,6 +25,7 @@
 		"build": "directus-extension build",
 		"dev": "directus-extension build -w --no-minify",
 		"syntax-test": "node --test test/",
+		"test": "node --test test/",
 		"validate": "directus-extension validate"
 	},
 	"devDependencies": {

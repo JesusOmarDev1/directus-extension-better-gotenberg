@@ -8,10 +8,12 @@ Requirements: Node.js and pnpm. Install dependencies and verify the bundle and t
 pnpm install
 pnpm run build
 pnpm run validate
-pnpm run syntax-test
+pnpm run test
 ```
 
-The syntax-test script is retained as `node --test test/`. `pnpm run build` creates `dist/app.js` and `dist/api.js`.
+`pnpm run test` is the single suite entrypoint: `node --test test/`. It includes
+`test/fixture.test.js`, the reference template that the README syntax section
+quotes. `pnpm run syntax-test` remains the same command. `pnpm run build` creates `dist/app.js` and `dist/api.js`.
 
 ## Mounted Directus development
 
