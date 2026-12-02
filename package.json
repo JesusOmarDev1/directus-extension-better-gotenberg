@@ -1,24 +1,33 @@
 {
-  "name": "directus-extension-better-gotenberg",
-  "description": "PDF generator module backed by Gotenberg for Directus",
-  "version": "0.1.0",
-  "icon": "picture_as_pdf",
-  "keywords": ["directus", "directus-extension", "directus-extension-bundle"],
-  "type": "module",
-  "files": ["dist"],
-  "directus:extension": {
-    "type": "bundle",
-    "host": ">=12.2.0 <13.0.0",
-    "path": { "app": "dist/app.js", "api": "dist/api.js" },
-    "entries": [
-      { "type": "endpoint", "name": "pdf-render", "source": "src/endpoint/index.ts" },
-      { "type": "hook", "name": "pdf-init", "source": "src/hook/index.ts" },
-      { "type": "module", "name": "pdf-generator", "source": "src/module/index.ts" }
-    ]
-  },
-  "scripts": {
-    "syntax-test": "node --test test/",
-    "build": "echo build placeholder until bundle build is wired"
-  },
-  "devDependencies": {}
+	"name": "directus-extension-better-gotenberg",
+	"description": "PDF generation extension for Directus, backed by Gotenberg",
+	"version": "0.1.0",
+	"private": true,
+	"license": "UNLICENSED",
+	"icon": "picture_as_pdf",
+	"keywords": ["directus", "directus-extension", "directus-extension-bundle"],
+	"type": "module",
+	"files": ["dist"],
+	"directus:extension": {
+		"type": "bundle",
+		"path": {
+			"app": "dist/app.js",
+			"api": "dist/api.js"
+		},
+		"entries": [
+			{ "type": "endpoint", "name": "pdf-render", "source": "src/endpoint/index.ts" },
+			{ "type": "hook", "name": "pdf-init", "source": "src/hook/index.ts" },
+			{ "type": "module", "name": "pdf-generator", "source": "src/module/index.ts" }
+		],
+		"host": ">=12.2.0 <13.0.0"
+	},
+	"scripts": {
+		"build": "directus-extension build",
+		"dev": "directus-extension build -w --no-minify",
+		"syntax-test": "node --test test/",
+		"validate": "directus-extension validate"
+	},
+	"devDependencies": {
+		"@directus/extensions-sdk": "18.0.2"
+	}
 }
