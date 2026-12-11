@@ -1,8 +1,9 @@
 {
 	"name": "directus-extension-better-gotenberg",
-	"description": "Please enter a description for your extension",
-	"icon": "extension",
-	"version": "1.0.0",
+	"description": "Generate PDF documents from Directus records through Gotenberg, driven by Flows.",
+	"icon": "picture_as_pdf",
+	"version": "0.1.0",
+	"license": "MIT",
 	"keywords": [
 		"directus",
 		"directus-extension",
@@ -18,17 +19,40 @@
 			"app": "dist/app.js",
 			"api": "dist/api.js"
 		},
-		"entries": [],
-		"host": "^10.10.0"
+		"entries": [
+			{
+				"type": "operation",
+				"name": "generate-document",
+				"source": {
+					"app": "src/operation/app.ts",
+					"api": "src/operation/api.ts"
+				}
+			},
+			{
+				"type": "endpoint",
+				"name": "preview",
+				"source": "src/endpoint/index.ts"
+			},
+			{
+				"type": "hook",
+				"name": "initialize",
+				"source": "src/hook/index.ts"
+			}
+		],
+		"host": "^12.2.0"
 	},
 	"scripts": {
 		"build": "directus-extension build",
 		"dev": "directus-extension build -w --no-minify",
 		"link": "directus-extension link",
 		"validate": "directus-extension validate",
-		"add": "directus-extension add"
+		"add": "directus-extension add",
+		"typecheck": "tsc --noEmit",
+		"test": "node --test test/"
 	},
 	"devDependencies": {
-		"@directus/extensions-sdk": "18.1.2"
+		"@directus/extensions-sdk": "18.1.2",
+		"@types/node": "^22.10.2",
+		"typescript": "^5.7.2"
 	}
 }
