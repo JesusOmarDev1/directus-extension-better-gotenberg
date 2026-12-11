@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from '../../src/generate/gotenberg.ts';
+import { encoder, fakeHttp, filenames, partText, pdfBytes } from './support.js';
+
+const PARTS = {
+	html: '<!DOCTYPE html>\n<html>\n<head>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n',
+	assets: [
+		{ name: 'template.css', contentType: 'text/css', text: 'p{}' },
+		{ name: 'theme.css', contentType: 'text/css', text: ':root{}' },
+	],
+};
+
+function convert(http, overrides = {}) {
+	return convertHtml({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, html: PARTS.html, assets: PARTS.assets, ...overrides });
+}
+
+test('S4: the engine URL is what pdf_settings holds, normalized and validated', () => {
+	assert.equal(resolveBaseUrl('http://gotenberg:3000'), 'http://gotenberg:3000');
+	assert.equal(resolveBaseUrl('http://gotenberg:3000/'), 'http://gotenberg:3000');
+	assert.equal(resolveBaseUrl(' https://g.example/ '), 'https://g.example');
+
+	for (const invalid of [null, undefined, '', '   ', 'gotenberg:3000', 'ftp://g.example', 'javascript:alert(1)']) {
+		assert.throws(() => resolveBaseUrl(invalid), (error) => {
+			assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+			assert.match(error.message, /gotenberg_url/);
+			return true;
+		});
+	}
+});
+
+test('S4: the timeout comes from pdf_settings with a documented default', () => {
+	assert.equal(requestTimeoutMs(45), 45000);
+	assert.equal(requestTimeoutMs(1), 1000);
+	assert.equal(requestTimeoutMs(null), 30000);
+	assert.equal(requestTimeoutMs(undefined), 30000);
+	assert.equal(requestTimeoutMs(0), 30000);
+	assert.equal(requestTimeoutMs(-5), 30000);
+});
+
+test('S4: html conversion is a multipart POST to the chromium endpoint with index.html and its CSS', async () => {
+	const { calls, http } = fakeHttp();
+
+	const bytes = await convert(http);
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
+	assert.deepEqual(filenames(calls[0].parts), ['index.html', 'template.css', 'theme.css']);
+	assert.ok(
+		calls[0].parts.every((part) => part.name === 'files'),
+		'every file is sent under the files form field',
+	);
+	assert.deepEqual(
+		calls[0].parts.map((part) => part.type),
+		['text/html', 'text/css', 'text/css'],
+	);
+	assert.equal(partText(calls[0].parts[0]), PARTS.html);
+	assert.equal(partText(calls[0].parts[1]), 'p{}');
+	assert.ok(calls[0].signal instanceof AbortSignal, 'the request carries the timeout signal');
+	assert.deepEqual([...bytes], [...pdfBytes('out')]);
+});
+
+test('S4: merging posts the converted PDFs in selection order', async () => {
+	const { calls, http } = fakeHttp();
+
+	const first = { name: '0001.pdf', bytes: pdfBytes('one') };
+	const second = { name: '0002.pdf', bytes: pdfBytes('two') };
+
+	const bytes = await mergePdfs({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, files: [first, second] });
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/pdfengines/merge');
+	assert.deepEqual(filenames(calls[0].parts), ['0001.pdf', '0002.pdf']);
+	assert.ok(calls[0].parts.every((part) => part.name === 'files' && part.type === 'application/pdf'));
+	assert.deepEqual([...calls[0].parts[0].bytes], [...first.bytes]);
+	assert.deepEqual([...bytes], [...pdfBytes('out')]);
+});
+
+test('S4: an engine failure reports the status, the trace id and nothing of the payload', async () => {
+	const { http } = fakeHttp(() => ({ status: 422, ok: false, traceId: 'trace-abc123', bytes: new Uint8Array(), message: 'invalid form data' }));
+
+	await assert.rejects(() => convert(http, { label: 'record 1' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		assert.match(error.message, /status 422/);
+		assert.match(error.message, /trace id: trace-abc123/);
+		assert.match(error.message, /record 1/);
+		assert.match(error.message, /invalid form data/);
+		assert.doesNotMatch(error.message, /<!DOCTYPE html>/);
+		assert.doesNotMatch(error.message, /--form/);
+		return true;
+	});
+});
+
+test('S4: a 200 answer that is not a PDF fails instead of being delivered', async () => {
+	const { http } = fakeHttp(() => ({ status: 200, ok: true, bytes: encoder.encode('<html>oops</html>') }));
+
+	await assert.rejects(() => convert(http), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		assert.match(error.message, /not a PDF/);
+		return true;
+	});
+});
+
+test('S4: a timed out conversion is reported as a timeout, not as a template error', async () => {
+	for (const name of ['AbortError', 'TimeoutError']) {
+		const { http } = fakeHttp(() => Object.assign(new Error('The operation was aborted'), { name }));
+
+		await assert.rejects(() => convert(http, { timeoutMs: 45000 }), (error) => {
+			assert.equal(error.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
+			assert.match(error.message, /45 seconds/);
+			return true;
+		});
+	}
+});
+
+test('S4: an unreachable engine reports the cause without the request body', async () => {
+	const { http } = fakeHttp(() => new Error('connect ECONNREFUSED 127.0.0.1:3000'));
+
+	await assert.rejects(() => convert(http), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		assert.match(error.message, /ECONNREFUSED/);
+		assert.doesNotMatch(error.message, /index\.html/);
+		return true;
+	});
+});
+
+test('S4: the merge stage is reported with its own label', async () => {
+	const { http } = fakeHttp(() => ({ status: 503, ok: false, traceId: null, bytes: new Uint8Array(), message: 'unavailable' }));
+
+	await assert.rejects(
+		() => mergePdfs({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, files: [{ name: '0001.pdf', bytes: pdfBytes() }] }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+			assert.match(error.message, /merge/);
+			return true;
+		},
+	);
+});

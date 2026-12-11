@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { loadTemplate, loadTheme } from '../../src/generate/template.ts';
+import { fakeDataPort } from './support.js';
+
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'p{}', theme: null };
+
+test('S4: the option value wins over the collection and is read by id', async () => {
+	const data = fakeDataPort({ templatesById: { 7: TEMPLATE }, templatesForCollection: [{ ...TEMPLATE, id: 9 }] });
+
+	const template = await loadTemplate(data, { collection: 'invoices', templateId: '7' });
+
+	assert.equal(template.id, 7);
+	assert.deepEqual(data.calls.templatesById, ['7']);
+	assert.deepEqual(data.calls.templatesForCollection, [], 'the collection is not queried when the option names a template');
+});
+
+test('S4: without an option the template is resolved from the record collection', async () => {
+	const data = fakeDataPort({ templatesForCollection: [TEMPLATE] });
+
+	const template = await loadTemplate(data, { collection: 'invoices' });
+
+	assert.equal(template.id, 7);
+	assert.deepEqual(data.calls.templatesForCollection, ['invoices']);
+	assert.deepEqual(data.calls.templatesById, []);
+});
+
+test('S4: zero candidates report a neutral error naming the collection and the collection to fill', async () => {
+	const data = fakeDataPort({ templatesForCollection: [] });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.match(error.message, /No PDF Studio template is configured for collection "invoices"/);
+		assert.match(error.message, /pdf_templates/);
+		return true;
+	});
+});
+
+test('S4: more than one candidate reports how many and how to disambiguate', async () => {
+	const data = fakeDataPort({ templatesForCollection: [TEMPLATE, { ...TEMPLATE, id: 8 }, { ...TEMPLATE, id: 9 }] });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.match(error.message, /more than one PDF Studio template/i);
+		assert.match(error.message, /3 candidates/);
+		assert.match(error.message, /collection "invoices"/);
+		assert.match(error.message, /template option/);
+		return true;
+	});
+});
+
+test('S4: an option value that is not readable is reported as not found', async () => {
+	const data = fakeDataPort({ templatesById: {} });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices', templateId: '7' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.match(error.message, /template "7" was not found or is not readable/);
+		return true;
+	});
+});
+
+test('S4: a template bound to another collection is refused', async () => {
+	const data = fakeDataPort({ templatesById: { 7: { ...TEMPLATE, collection: 'quotes' } } });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices', templateId: '7' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.match(error.message, /bound to collection "quotes"/);
+		assert.match(error.message, /"invoices"/);
+		return true;
+	});
+});
+
+test('S2: an unusable template is refused before any record is read', async () => {
+	const empty = fakeDataPort({ templatesById: { 7: { ...TEMPLATE, html: '   ' } } });
+
+	await assert.rejects(() => loadTemplate(empty, { collection: 'invoices', templateId: '7' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+		assert.match(error.message, /html/);
+		return true;
+	});
+
+	const broken = fakeDataPort({ templatesById: { 7: { ...TEMPLATE, html: '{{#if $notes}}sin cierre' } } });
+
+	await assert.rejects(() => loadTemplate(broken, { collection: 'invoices', templateId: '7' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+		assert.match(error.message, /template/i);
+		return true;
+	});
+});
+
+test('S7: a theme the user cannot read is a diagnostic, not an empty stylesheet', async () => {
+	const data = fakeDataPort({ templatesById: { 7: { ...TEMPLATE, theme: 3 } }, themesById: {} });
+
+	await assert.rejects(() => loadTheme(data, 3), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_THEME_UNAVAILABLE');
+		assert.match(error.message, /theme 3/);
+		assert.match(error.message, /permissions/);
+		return true;
+	});
+
+	const readable = fakeDataPort({ themesById: { 3: { id: 3, name: 'Professional', css: ':root{}' } } });
+	const theme = await loadTheme(readable, 3);
+
+	assert.equal(theme.css, ':root{}');
+});
+
+test('S7: a template without a theme loads no theme at all', async () => {
+	const data = fakeDataPort({ templatesById: { 7: TEMPLATE } });
+
+	assert.equal(await loadTheme(data, null), null);
+	assert.deepEqual(data.calls.themesById, []);
+});

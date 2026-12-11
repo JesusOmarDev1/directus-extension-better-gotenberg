@@ -1,19 +1,19 @@
 import { defineOperationApi } from '@directus/extensions-sdk';
-import { PdfStudioError } from '../shared/errors';
 
-export type GenerateOptions = {
-	/** Template UUID. Empty resolves the template from the record collection. */
-	template?: string | null;
-	/** Batch output shape for more than one record. */
-	output?: 'zip' | 'merged' | null;
-};
+import { runFlowOperation } from './handler.ts';
+import type { FlowOperationContext, FlowOperationOptions, FlowOperationResult } from './handler.ts';
+
+/**
+ * The Flow operation entry.
+ *
+ * This file only adapts the host signature to `runFlowOperation`, which owns the
+ * behaviour and is tested with ports. The handler receives the trigger's
+ * accountability, so every read and the upload are permission checked by Directus.
+ */
+export type GenerateOptions = FlowOperationOptions;
 
 export default defineOperationApi<GenerateOptions>({
 	id: 'pdf-studio-generate',
-	handler: async () => {
-		throw new PdfStudioError(
-			'PDF_STUDIO_NOT_IMPLEMENTED',
-			'PDF Studio generation is not implemented in this build.',
-		);
-	},
+	handler: (options, context) =>
+		runFlowOperation(options, context as unknown as FlowOperationContext) as Promise<FlowOperationResult>,
 });

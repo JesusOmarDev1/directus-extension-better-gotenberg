@@ -1,0 +1,200 @@
+import { invalidConfiguration } from '../shared/errors.ts';
+import { engineFailed, engineTimeout } from './diagnostics.ts';
+import type { DocumentAsset } from './document.ts';
+
+/**
+ * The Gotenberg contract this bundle consumes (T4 risk item 3).
+ *
+ * Conversion is `POST /forms/chromium/convert/html` as multipart form data: every
+ * file, including the document itself, is sent under the form field `files` and is
+ * addressed by name, so `index.html` can link `template.css` and `theme.css`. Merging
+ * is `POST /forms/pdfengines/merge` with the same shape; the engine orders the PDFs
+ * by filename, which is why the internal names are zero padded.
+ *
+ * The URL, the timeout and every header come from this module, never from template
+ * content. The engine's trace id is reported on failure and on timeout.
+ */
+
+export type HttpResponse = {
+	status: number;
+	ok: boolean;
+	/** `Gotenberg-Trace`, when the engine returns one. */
+	traceId: string | null;
+	bytes: Uint8Array;
+	/** A short engine supplied failure text, never the request body. */
+	message: string;
+};
+
+export type HttpRequest = {
+	url: string;
+	form: FormData;
+	signal: AbortSignal;
+};
+
+export type HttpPort = (request: HttpRequest) => Promise<HttpResponse>;
+
+/** Seconds, when `pdf_settings.timeout_seconds` is empty or not positive. */
+export const DEFAULT_TIMEOUT_SECONDS = 30;
+
+/** The longest engine supplied failure text kept in an error message. */
+const MAX_ENGINE_MESSAGE = 200;
+
+const PDF_MAGIC = '%PDF-';
+
+/** The base URL from `pdf_settings`, validated and without a trailing slash. */
+export function resolveBaseUrl(raw: string | null | undefined): string {
+	const value = (raw ?? '').trim();
+
+	if (value === '') {
+		throw invalidConfiguration(
+			'pdf_settings.gotenberg_url is empty. Set the base URL of the Gotenberg service, for example http://gotenberg:3000.',
+		);
+	}
+
+	let parsed: URL;
+
+	try {
+		parsed = new URL(value);
+	} catch {
+		throw invalidConfiguration(`pdf_settings.gotenberg_url is not an absolute URL: "${value}".`);
+	}
+
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+		throw invalidConfiguration(`pdf_settings.gotenberg_url must use http or https, not "${parsed.protocol}".`);
+	}
+
+	return value.replace(/\/+$/, '');
+}
+
+/** The client side timeout in milliseconds. */
+export function requestTimeoutMs(seconds: number | null | undefined): number {
+	const value = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_TIMEOUT_SECONDS;
+
+	return Math.round(value * 1000);
+}
+
+export type ConvertInput = {
+	http: HttpPort;
+	baseUrl: string;
+	timeoutMs: number;
+	html: string;
+	assets: readonly DocumentAsset[];
+	/** Named in diagnostics, for example `record 42`. */
+	label?: string;
+};
+
+/** Converts one composed document and returns the PDF bytes. */
+export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
+	const form = new FormData();
+
+	form.append('files', new Blob([input.html], { type: 'text/html' }), 'index.html');
+
+	for (const asset of input.assets) {
+		form.append('files', new Blob([asset.text], { type: asset.contentType }), asset.name);
+	}
+
+	return post({
+		http: input.http,
+		url: `${input.baseUrl}/forms/chromium/convert/html`,
+		form,
+		timeoutMs: input.timeoutMs,
+		label: input.label ?? 'the document',
+	});
+}
+
+export type MergeInput = {
+	http: HttpPort;
+	baseUrl: string;
+	timeoutMs: number;
+	/** In selection order; the internal names carry that order to the engine. */
+	files: readonly { name: string; bytes: Uint8Array }[];
+};
+
+/** Merges the converted PDFs in one document through the engine's merge stage. */
+export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
+	const form = new FormData();
+
+	for (const file of input.files) {
+		form.append('files', new Blob([exactBuffer(file.bytes)], { type: 'application/pdf' }), file.name);
+	}
+
+	return post({
+		http: input.http,
+		url: `${input.baseUrl}/forms/pdfengines/merge`,
+		form,
+		timeoutMs: input.timeoutMs,
+		label: 'the merge',
+	});
+}
+
+type PostInput = {
+	http: HttpPort;
+	url: string;
+	form: FormData;
+	timeoutMs: number;
+	label: string;
+};
+
+async function post(input: PostInput): Promise<Uint8Array> {
+	const signal = AbortSignal.timeout(input.timeoutMs);
+
+	let response: HttpResponse;
+
+	try {
+		response = await input.http({ url: input.url, form: input.form, signal });
+	} catch (error) {
+		throw transportFailure(error, input, signal.aborted);
+	}
+
+	if (!response.ok) throw engineFailed(describeRejection(response, input.label));
+
+	if (!isPdf(response.bytes)) {
+		throw engineFailed(
+			`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
+		);
+	}
+
+	return response.bytes;
+}
+
+function describeRejection(response: HttpResponse, label: string): string {
+	const detail = response.message.trim().replace(/\s+/g, ' ').slice(0, MAX_ENGINE_MESSAGE);
+
+	return `Gotenberg rejected ${label}: status ${response.status}.${detail === '' ? '' : ` ${detail}.`}${traceSuffix(response.traceId)}`;
+}
+
+function traceSuffix(traceId: string | null): string {
+	return traceId === null || traceId === '' ? '' : ` (trace id: ${traceId})`;
+}
+
+function transportFailure(error: unknown, input: PostInput, aborted: boolean): Error {
+	const name = error instanceof Error ? error.name : '';
+
+	// A timeout is the one failure the operator can fix from pdf_settings, so it never
+	// gets reported as a generic engine error.
+	if (aborted || name === 'AbortError' || name === 'TimeoutError') {
+		return engineTimeout(input.timeoutMs / 1000, input.label);
+	}
+
+	const detail = (error instanceof Error ? error.message : String(error)).trim().slice(0, MAX_ENGINE_MESSAGE);
+
+	return engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived: ${detail}`);
+}
+
+/**
+ * A `Blob` needs an `ArrayBuffer`, while a `Uint8Array` may be a view into a larger or
+ * shared buffer. This copies exactly the bytes the caller means to send.
+ */
+function exactBuffer(bytes: Uint8Array): ArrayBuffer {
+	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+function isPdf(bytes: Uint8Array): boolean {
+	if (bytes.length < PDF_MAGIC.length) return false;
+
+	for (let index = 0; index < PDF_MAGIC.length; index += 1) {
+		if (String.fromCharCode(bytes[index] ?? 0) !== PDF_MAGIC[index]) return false;
+	}
+
+	return true;
+}

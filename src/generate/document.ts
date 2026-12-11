@@ -1,0 +1,184 @@
+import { assetInvalid, assetMissing, remoteResource } from './diagnostics.ts';
+
+/**
+ * Document composition.
+ *
+ * The template supplies the body; PDF Studio supplies the shell and the stylesheets,
+ * because a stylesheet has to be addressed by the name the converter serves it under
+ * (`template.css`, `theme.css`). Two rules make the converter input safe:
+ *
+ * - template content may not choose a network destination, so every reference in an
+ *   attribute or in a stylesheet is resolved locally: `data:` images, fragments, and
+ *   the assets this request sends. Anything else fails the document;
+ * - template content may not run scripts, so `<script>` elements and inline handlers
+ *   are removed before the document is sent.
+ */
+
+const TEMPLATE_STYLESHEET = 'template.css';
+const THEME_STYLESHEET = 'theme.css';
+
+/** Image types Chromium can rasterize and that cannot carry script. */
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+
+/** Attributes that make the engine fetch or open something. */
+const REFERENCE_ATTRIBUTE =
+	/\b(src|href|poster|data|action|formaction|background|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+/** `url(...)` inside a stylesheet. */
+const STYLESHEET_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\n]*?))\s*\)/gi;
+
+/** `@import "…"`, including the `url()` form. */
+const STYLESHEET_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)')/gi;
+
+/**
+ * One `srcset` candidate URL. A `data:` candidate is matched first because its media
+ * type separator is a comma, which the candidate separator would otherwise split.
+ */
+const SRCSET_CANDIDATE = /(?:^|,)\s*(data:[^\s]+|[^\s,]+)/g;
+
+export type DocumentAsset = {
+	name: string;
+	contentType: 'text/css';
+	text: string;
+};
+
+export type ComposedDocument = {
+	/** The `index.html` part. */
+	html: string;
+	/** The files sent beside it, addressed by the names used in `html`. */
+	assets: DocumentAsset[];
+};
+
+export type ComposeInput = {
+	/** The rendered template body. */
+	renderedHtml: string;
+	templateCss?: string | null;
+	themeCss?: string | null;
+};
+
+export function composeDocument(input: ComposeInput): ComposedDocument {
+	const assets = buildAssets(input);
+	// Scripts are removed first, so a script element neither runs nor produces a
+	// confusing "remote resource" diagnostic for the file it wanted to load.
+	const body = stripExecutable(input.renderedHtml);
+
+	assertReferences(body, assets, 'an attribute of the template');
+
+	for (const asset of assets) assertStylesheetReferences(asset.text, assets, asset.name);
+
+	const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
+
+	return {
+		html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...links, '</head>', '<body>']
+			.concat([body, '</body>', '</html>', ''])
+			.join('\n'),
+		assets,
+	};
+}
+
+function buildAssets(input: ComposeInput): DocumentAsset[] {
+	const assets: DocumentAsset[] = [];
+	const templateCss = asStylesheet(input.templateCss);
+	const themeCss = asStylesheet(input.themeCss);
+
+	if (templateCss !== null) assets.push({ name: TEMPLATE_STYLESHEET, contentType: 'text/css', text: templateCss });
+
+	if (themeCss !== null) assets.push({ name: THEME_STYLESHEET, contentType: 'text/css', text: themeCss });
+
+	return assets;
+}
+
+function asStylesheet(value: string | null | undefined): string | null {
+	return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function assertReferences(html: string, assets: readonly DocumentAsset[], origin: string): void {
+	const names = new Set(assets.map((asset) => asset.name));
+
+	for (const match of html.matchAll(REFERENCE_ATTRIBUTE)) {
+		const attribute = match[1].toLowerCase();
+		const value = match[2] ?? match[3] ?? match[4] ?? '';
+
+		if (attribute === 'srcset') {
+			for (const candidate of value.matchAll(SRCSET_CANDIDATE)) {
+				resolveReference(candidate[1] ?? '', names, `<${attribute}> ${origin}`);
+			}
+
+			continue;
+		}
+
+		resolveReference(value, names, `<${attribute}> ${origin}`);
+	}
+}
+
+function assertStylesheetReferences(css: string, assets: readonly DocumentAsset[], origin: string): void {
+	const names = new Set(assets.map((asset) => asset.name));
+
+	for (const match of css.matchAll(STYLESHEET_URL)) {
+		resolveReference(match[1] ?? match[2] ?? match[3] ?? '', names, `url() in ${origin}`);
+	}
+
+	for (const match of css.matchAll(STYLESHEET_IMPORT)) {
+		resolveReference(match[1] ?? match[2] ?? '', names, `@import in ${origin}`);
+	}
+}
+
+/** Classifies one reference: local, embedded, remote or missing. */
+function resolveReference(raw: string, names: ReadonlySet<string>, where: string): void {
+	const reference = raw.trim();
+
+	if (reference === '' || reference.startsWith('#')) return;
+
+	if (/^data:/i.test(reference)) {
+		assertEmbeddedImage(reference);
+
+		return;
+	}
+
+	if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('//')) throw remoteResource(where);
+
+	const name = reference.replace(/^\.\//, '').replace(/^\/+/, '');
+
+	if (!names.has(name)) throw assetMissing(name, where);
+}
+
+/** A `data:` image is bytes on the server, so its payload is validated before sending. */
+function assertEmbeddedImage(uri: string): void {
+	const comma = uri.indexOf(',');
+
+	if (comma < 0) throw assetInvalid('the data: URI has no payload.');
+
+	const meta = uri.slice('data:'.length, comma);
+	const payload = uri.slice(comma + 1).replace(/\s+/g, '');
+	const [rawType, ...parameters] = meta.split(';');
+	const mediaType = (rawType ?? '').trim().toLowerCase();
+	const encoded = parameters.some((parameter) => parameter.trim().toLowerCase() === 'base64');
+
+	if (!encoded) throw assetInvalid('a data: image must be base64 encoded.');
+
+	if (!ALLOWED_IMAGE_TYPES.has(mediaType)) {
+		throw assetInvalid(`the type "${mediaType === '' ? 'unknown' : mediaType}" is not allowed.`);
+	}
+
+	if (payload === '' || payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
+		throw assetInvalid('its base64 payload is empty or malformed.');
+	}
+
+	let decoded: string;
+
+	try {
+		decoded = atob(payload);
+	} catch {
+		throw assetInvalid('its base64 payload cannot be decoded.');
+	}
+
+	if (decoded === '') throw assetInvalid('its base64 payload is empty.');
+}
+
+/** Removes script elements and inline handlers; the body is otherwise untouched. */
+function stripExecutable(html: string): string {
+	return html
+		.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+		.replace(/<script\b[^>]*>/gi, '')
+		.replace(/<[^>]*>/g, (tag) => tag.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi, ''));
+}

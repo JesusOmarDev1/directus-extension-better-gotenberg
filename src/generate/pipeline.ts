@@ -1,0 +1,166 @@
+import { renderTemplate } from '../render/index.ts';
+import { invalidConfiguration } from '../shared/errors.ts';
+import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
+import { composeDocument } from './document.ts';
+import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
+import { documentFilename, internalName } from './naming.ts';
+import { loadTemplate, loadTheme } from './template.ts';
+import { createZip } from './zip.ts';
+import type { DataPort, GenerateResult, RecordRow } from './types.ts';
+import type { HttpPort } from './gotenberg.ts';
+
+/**
+ * The shared generation pipeline (T4).
+ *
+ * Both the operation and the endpoint call this function: it resolves the template,
+ * reads the records and the theme with the caller's `DataPort` (which carries the
+ * request accountability), renders, converts through `HttpPort`, and returns one
+ * deliverable — a PDF, a merged PDF, or a ZIP of separate PDFs.
+ *
+ * It performs no I/O itself and owns no host state: everything leaves as the return
+ * value, so a failure anywhere discards the whole run and the caller has nothing to
+ * upload.
+ */
+
+export type GenerateRequest = {
+	collection: string;
+	ids: readonly string[];
+	/** The operation's template option; empty resolves from the record collection. */
+	templateId?: string | null;
+	/** `zip` (default) keeps one PDF per record; `merged` asks the engine to merge. */
+	output?: 'zip' | 'merged' | string | null;
+	/** The operator's filename suffix override. */
+	filenameSuffix?: string | null;
+};
+
+export type GenerateDependencies = {
+	data: DataPort;
+	http: HttpPort;
+};
+
+export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
+	const collection = request.collection.trim();
+
+	if (collection === '') {
+		throw invalidConfiguration('No collection was given: generation needs the collection the selected records belong to.');
+	}
+
+	const ids = uniqueIds(request.ids);
+
+	if (ids.length === 0) throw noRecords();
+
+	const settings = await dependencies.data.readSettings();
+
+	if (settings === null) {
+		throw invalidConfiguration(
+			'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
+		);
+	}
+
+	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
+	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
+	const batchSize = settings.batch_size;
+
+	if (typeof batchSize === 'number' && batchSize > 0 && ids.length > batchSize) throw batchTooLarge(ids.length, batchSize);
+
+	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
+	const theme = await loadTheme(dependencies.data, template.theme);
+
+	const rows = await dependencies.data.readRecords(collection, ids);
+	const missing = ids.filter((id, index) => rows[index] === null || rows[index] === undefined);
+
+	if (missing.length > 0) throw recordUnreadable(ids.length, missing);
+
+	const records = rows.map((row) => row as RecordRow);
+
+	// Compose every document before converting any of them: a template or asset mistake
+	// costs nothing, and the engine is not called for a run that cannot complete.
+	const documents = records.map((record, index) => {
+		const label = `record ${recordId(record, ids[index], index)}`;
+
+		let rendered: string;
+
+		try {
+			rendered = renderTemplate(template.html, record);
+		} catch (error) {
+			throw fieldUnavailable(recordId(record, ids[index], index), error instanceof Error ? error : new Error(String(error)));
+		}
+
+		return {
+			label,
+			name: internalName(index + 1, records.length),
+			...composeDocument({ renderedHtml: rendered, templateCss: template.css, themeCss: theme?.css ?? null }),
+		};
+	});
+
+	const files: { name: string; bytes: Uint8Array }[] = [];
+
+	for (const document of documents) {
+		files.push({
+			name: document.name,
+			bytes: await convertHtml({
+				http: dependencies.http,
+				baseUrl,
+				timeoutMs,
+				html: document.html,
+				assets: document.assets,
+				label: document.label,
+			}),
+		});
+	}
+
+	const prefix = settings.filename_prefix;
+	const override = request.filenameSuffix;
+
+	if (files.length === 1) {
+		const only = files[0] as (typeof files)[number];
+
+		return {
+			bytes: only.bytes,
+			filename: documentFilename({ prefix, override, record: records[0], count: 1, contentType: 'application/pdf' }),
+			contentType: 'application/pdf',
+			count: 1,
+		};
+	}
+
+	if (request.output === 'merged') {
+		const merged = await mergePdfs({ http: dependencies.http, baseUrl, timeoutMs, files });
+
+		return {
+			bytes: merged,
+			filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/pdf' }),
+			contentType: 'application/pdf',
+			count: files.length,
+		};
+	}
+
+	return {
+		bytes: createZip(files),
+		filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/zip' }),
+		contentType: 'application/zip',
+		count: files.length,
+	};
+}
+
+/** Keeps the selection order, drops blanks and repeats. */
+function uniqueIds(ids: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const unique: string[] = [];
+
+	for (const raw of ids) {
+		const id = String(raw).trim();
+
+		if (id === '' || seen.has(id)) continue;
+
+		seen.add(id);
+		unique.push(id);
+	}
+
+	return unique;
+}
+
+function recordId(record: RecordRow, id: string | undefined, index: number): string {
+	const raw = record.id ?? id ?? index + 1;
+
+	return String(raw);
+}
