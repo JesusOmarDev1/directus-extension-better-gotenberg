@@ -1,0 +1,11 @@
+/**
+ * PDF Studio template renderer.
+ *
+ * A pure, dependency-free module: `renderTemplate` turns a template string and one
+ * record into HTML, and `validateTemplate` rejects an unusable template without
+ * reading any record. Nothing here runs at import time.
+ */
+export { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
+export type { TemplateErrorCode, TemplatePosition } from './errors.ts';
+export { renderTemplate, validateTemplate } from './render.ts';
+export type { TemplateRecord } from './render.ts';
