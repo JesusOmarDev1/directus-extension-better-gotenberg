@@ -62,3 +62,23 @@ Consequences accepted:
 ### L5 — Open verification carried by T9
 
 Whether a non-admin content user sees and can run the Manual Trigger button is unproven. It appears to depend on permissions over `directus_flows`. If it fails on 12.2.0, the product claim "editors generate their own PDFs" is false and the endpoint becomes the primary interface; that outcome must be recorded here before S6 is treated as a secondary path.
+
+### L6 — Live host evidence (Directus 12.2.0, PostgreSQL 16, Gotenberg 9)
+
+Observed on the compose host at port 8065, with the bundle mounted from `dist/`:
+
+- `GET /extensions` lists the bundle `directus-extension-better-gotenberg` as `source: local`, `enabled: true`, `host: ^12.2.0`, with entries `generate-document` (operation), `preview` (endpoint), `initialize` (hook). The mounted bundle loads.
+- The hook registers and fires: `init('app.after')` emitted its log line 5s after the API start. The event name is correct on 12.2.0.
+- `fetch('http://gotenberg:3000/health')` from inside the Directus container returns 200 with `chromium: up` and `libreoffice: up`. Service-to-service networking works with the compose service name.
+- A role with `read` on a probe collection plus `read` on `directus_flows` sees the manual-trigger flow in `GET /flows` and triggers it successfully (`POST /flows/trigger/:id` → 204).
+- Without `read` on `directus_flows`, the same user gets 403 on `GET /flows` and no trigger is possible, so the Studio renders no button.
+
+### L7 — Restriction found: permission filters are license-gated
+
+`PATCH /permissions/:id` with a custom rule (`permissions: { id: { _eq: … } }`) is refused on a stock 12.2.0:
+
+```
+403 RESOURCE_RESTRICTED — custom_permission_rules_enabled is a restricted resource.
+```
+
+`GET /settings` exposes `license_key` and `license_token` and has no such toggle, so on an unlicensed instance a permission **cannot be narrowed by a filter**. Consequence for S7 and S9: an editor granted `read` on `directus_flows` sees **every** flow and can trigger **every** flow, not just the PDF one. The "editors click the button on the collection page" path therefore either accepts that exposure or does not grant the permission at all.

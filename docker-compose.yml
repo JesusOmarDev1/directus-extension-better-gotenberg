@@ -1,0 +1,75 @@
+# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.x.
+#
+# The extension is not baked into an image. It is built locally with `npm run build`
+# and mounted into the Directus container, which is the documented install path for
+# a self-hosted instance. Installing the same package from the Marketplace requires
+# MARKETPLACE_TRUST=all, because this handler is not sandboxed (see the feature doc).
+#
+# Required (compose refuses to start without them):
+#   SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+# Put them in a local .env file, or export them before running compose.
+#
+#   npm install && npm run build
+#   docker compose up -d
+
+name: pdf-studio
+
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-directus}
+      POSTGRES_USER: ${DB_USER:-directus}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-directus}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-directus} -d ${DB_DATABASE:-directus}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  directus:
+    image: directus/directus:${DIRECTUS_VERSION:-12.2.0}
+    restart: unless-stopped
+    ports:
+      - '${DIRECTUS_PORT:-8055}:8055'
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      SECRET: "${SECRET:?SECRET is required - generate one with openssl rand -hex 32}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:?ADMIN_EMAIL is required}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}"
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8055}
+      DB_CLIENT: pg
+      DB_HOST: database
+      DB_PORT: '5432'
+      DB_DATABASE: ${DB_DATABASE:-directus}
+      DB_USER: ${DB_USER:-directus}
+      DB_PASSWORD: ${DB_PASSWORD:-directus}
+      # Reloads the mounted bundle on rebuild; unnecessary when installed from npm.
+      EXTENSIONS_AUTO_RELOAD: 'true'
+      # Instance-wide: admits API extensions that are not sandboxed anywhere in this instance.
+      MARKETPLACE_TRUST: 'all'
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+    volumes:
+      - uploads:/directus/uploads
+      - ./package.json:/directus/extensions/directus-extension-better-gotenberg/package.json:ro
+      - ./dist:/directus/extensions/directus-extension-better-gotenberg/dist:ro
+
+  gotenberg:
+    # Pinned to the tested minor; bump only together with the integration checks.
+    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9}
+    restart: unless-stopped
+    command:
+      # Keep the engine ceiling above the Directus flow timeout so the flow reports
+      # a useful error instead of a transport reset.
+      - gotenberg
+      - --api-timeout=60s
+      - --chromium-auto-start
+
+volumes:
+  db_data:
+  uploads:
