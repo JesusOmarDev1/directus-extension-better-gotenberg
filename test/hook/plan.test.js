@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { describeConflicts, planSchema } from '../../src/shared/schema/plan.ts';
+import { PDF_STUDIO_SCHEMA, THEME_SEEDS } from '../../src/shared/schema/definition.ts';
+import { notReady } from '../../src/shared/errors.ts';
+
+/**
+ * The snapshot a correctly installed instance produces: every collection and field
+ * of the definition, both relations, and six preset themes already present.
+ */
+function installedSnapshot() {
+	const collections = {};
+
+	for (const definition of PDF_STUDIO_SCHEMA) {
+		const fields = {};
+
+		for (const field of definition.fields) {
+			fields[field.field] = {
+				type: field.type,
+				interface: field.interface ?? null,
+				special: [...(field.special ?? [])],
+			};
+		}
+
+		collections[definition.collection] = { singleton: definition.singleton, hasItems: true, fields };
+	}
+
+	const relations = PDF_STUDIO_SCHEMA.flatMap((definition) =>
+		(definition.relations ?? []).map((relation) => ({
+			collection: relation.collection,
+			field: relation.field,
+			relatedCollection: relation.relatedCollection,
+		})),
+	);
+
+	return { collections, relations };
+}
+
+const EMPTY_SNAPSHOT = { collections: {}, relations: [] };
+
+function exportedPlanKeys(plan) {
+	return Object.keys(plan).sort();
+}
+
+test('S3: a clean install plans the three collections, the theme relation and the six presets', () => {
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(
+		plan.createCollections.map((collection) => collection.collection),
+		['pdf_templates', 'pdf_themes', 'pdf_settings'],
+	);
+	assert.deepEqual(plan.addFields, []);
+	assert.deepEqual(
+		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}->${relation.relatedCollection}`),
+		['pdf_templates.theme->pdf_themes'],
+	);
+	assert.deepEqual(
+		plan.seedItems.map((seed) => seed.collection),
+		['pdf_themes'],
+	);
+	assert.equal(plan.seedItems[0].rows.length, 6);
+	assert.deepEqual(plan.skip, { collections: [], fields: [], relations: [] });
+});
+
+test('S3: the six preset themes are seeded by name and no example template is seeded', () => {
+	assert.deepEqual(
+		THEME_SEEDS.map((theme) => theme.name),
+		['Professional', 'Corporate', 'Elegant', 'Executive', 'Minimal', 'Modern'],
+	);
+	assert.ok(
+		THEME_SEEDS.every((theme) => theme.css.includes('--pdf-')),
+		'every preset carries usable CSS',
+	);
+
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+
+	assert.ok(
+		plan.seedItems.every((seed) => seed.collection !== 'pdf_templates'),
+		'no example templates are seeded',
+	);
+});
+
+test('S3: the definition names only the collections and fields S3 requires', () => {
+	const fields = Object.fromEntries(
+		PDF_STUDIO_SCHEMA.map((collection) => [collection.collection, collection.fields.map((field) => field.field)]),
+	);
+
+	assert.deepEqual(fields.pdf_templates, ['id', 'collection', 'html', 'css', 'theme']);
+	assert.deepEqual(fields.pdf_themes, ['id', 'name', 'description', 'css', 'date_created', 'date_updated']);
+	assert.deepEqual(fields.pdf_settings, ['id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds']);
+
+	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
+	const themes = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_themes');
+
+	assert.equal(templates.fields.find((field) => field.field === 'html').interface, 'input-code');
+	assert.equal(templates.fields.find((field) => field.field === 'css').interface, 'input-code');
+	assert.equal(themes.fields.find((field) => field.field === 'css').interface, 'input-code');
+	assert.equal(PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_settings').singleton, true);
+});
+
+test('S3: a collection that exists and matches is skipped entirely', () => {
+	const plan = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, []);
+	assert.deepEqual(plan.addFields, []);
+	assert.deepEqual(plan.createRelations, []);
+	assert.deepEqual(plan.seedItems, []);
+	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
+	assert.equal(plan.skip.fields.length, 16, 'every existing field is reported as skipped');
+	assert.deepEqual(plan.skip.relations, ['pdf_templates.theme']);
+});
+
+test('S3: a second run after a successful first run has nothing to create', () => {
+	const plan = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(exportedPlanKeys(plan), [
+		'addFields',
+		'conflicts',
+		'createCollections',
+		'createRelations',
+		'seedItems',
+		'skip',
+	]);
+	assert.equal(
+		plan.createCollections.length + plan.addFields.length + plan.createRelations.length + plan.seedItems.length,
+		0,
+	);
+});
+
+test('S3: an edited preset theme is never re-seeded, so no operation can overwrite it', () => {
+	// The presets exist and were edited; the snapshot only knows that rows exist.
+	const plan = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.seedItems, []);
+	assert.ok(!exportedPlanKeys(plan).some((key) => /update|replace|alter/i.test(key)), 'a plan carries no overwrite step');
+});
+
+test('S3: a preset theme collection that is empty is seeded again', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_themes.hasItems = false;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(
+		plan.seedItems.map((seed) => seed.collection),
+		['pdf_themes'],
+	);
+});
+
+test('S3: a mismatched field names the exact field and blocks the plan', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_templates.fields.html = { type: 'integer', interface: 'input', special: [] };
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.equal(plan.conflicts.length, 1);
+	assert.equal(plan.conflicts[0].location, 'pdf_templates.html');
+	assert.equal(plan.conflicts[0].collection, 'pdf_templates');
+	assert.equal(plan.conflicts[0].field, 'html');
+	assert.match(plan.conflicts[0].reason, /type "text"/);
+	assert.match(plan.conflicts[0].reason, /type "integer"/);
+});
+
+test('S3: a field that kept its type but lost the Code interface conflicts', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_themes.fields.css = { type: 'text', interface: 'input-multiline', special: [] };
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.equal(plan.conflicts.length, 1);
+	assert.equal(plan.conflicts[0].location, 'pdf_themes.css');
+	assert.match(plan.conflicts[0].reason, /interface "input-code"/);
+});
+
+test('S3: a missing field on an existing collection is added without recreating anything', () => {
+	const snapshot = installedSnapshot();
+	delete snapshot.collections.pdf_themes.fields.description;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, []);
+	assert.deepEqual(
+		plan.addFields.map((addition) => `${addition.collection}.${addition.definition.field}`),
+		['pdf_themes.description'],
+	);
+	assert.deepEqual(plan.seedItems, []);
+	assert.ok(plan.skip.fields.includes('pdf_themes.css'));
+});
+
+test('S3: a newly added Code field is planned with the interface S3 requires', () => {
+	const snapshot = installedSnapshot();
+	delete snapshot.collections.pdf_templates.fields.css;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.equal(plan.addFields.length, 1);
+	assert.equal(plan.addFields[0].definition.interface, 'input-code');
+	assert.deepEqual(plan.addFields[0].definition.options, { language: 'css' });
+});
+
+test('S3: a missing relation on an existing theme field is created on its own', () => {
+	const snapshot = installedSnapshot();
+	snapshot.relations = [];
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, []);
+	assert.deepEqual(plan.addFields, []);
+	assert.deepEqual(
+		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}`),
+		['pdf_templates.theme'],
+	);
+});
+
+test('S3: a relation pointing at another collection conflicts instead of being replaced', () => {
+	const snapshot = installedSnapshot();
+	snapshot.relations = [{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'some_other_collection' }];
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.equal(plan.conflicts.length, 1);
+	assert.equal(plan.conflicts[0].location, 'pdf_templates.theme');
+	assert.match(plan.conflicts[0].reason, /some_other_collection/);
+	assert.deepEqual(plan.createRelations, []);
+});
+
+test('S3: a collection whose singleton flag does not match conflicts at collection level', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_settings.singleton = false;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.equal(plan.conflicts.length, 1);
+	assert.equal(plan.conflicts[0].location, 'pdf_settings');
+	assert.equal(plan.conflicts[0].field, null);
+	assert.match(plan.conflicts[0].reason, /singleton/);
+});
+
+test('S3: describeConflicts feeds notReady with the exact location and reason', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_templates.fields.html = { type: 'integer', interface: 'input', special: [] };
+
+	const detail = describeConflicts(planSchema(snapshot, PDF_STUDIO_SCHEMA).conflicts);
+	const error = notReady(detail);
+
+	assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+	assert.match(error.message, /pdf_templates\.html/);
+	assert.match(error.message, /type "integer"/);
+});
