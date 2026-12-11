@@ -62,6 +62,7 @@ function fakeResponse() {
 function fakeHost(config = {}) {
 	const created = [];
 	const readOneCalls = [];
+	const logged = [];
 
 	class ItemsService {
 		constructor(collection, options) {
@@ -108,11 +109,16 @@ function fakeHost(config = {}) {
 	return {
 		created,
 		readOneCalls,
+		logged,
 		context: {
 			services: { ItemsService },
 			database: { client: 'pg' },
 			getSchema: async () => ({ collections: { invoices: { primary: 'id' } } }),
-			logger: { error() {} },
+			logger: {
+				error(message) {
+					logged.push(message);
+				},
+			},
 		},
 	};
 }
@@ -144,7 +150,7 @@ test('S1: the endpoint keeps its id and mounts one route per delivery shape', ()
 	assert.deepEqual([...router.routes.keys()], ROUTES);
 });
 
-test('S3: an unready schema answers with the neutral diagnostic and an appropriate status, reading nothing', async () => {
+test('S3: an unready schema answers a neutral diagnostic to a normal requester, reading nothing', async () => {
 	resetReadiness();
 	markFailed('pdf_templates.html: expected interface "input-code"');
 
@@ -165,10 +171,45 @@ test('S3: an unready schema answers with the neutral diagnostic and an appropria
 		assert.equal(res.statusCode, 503, path);
 		assert.match(res.headers['content-type'], /^application\/json/);
 		assert.equal(body.errors[0].extensions.code, 'PDF_STUDIO_NOT_READY');
-		assert.match(body.errors[0].message, /pdf_templates\.html: expected interface "input-code"/);
+		assert.match(body.errors[0].message, /not available/);
+		assert.match(body.errors[0].message, /administrator/, 'the caller is told who can fix it');
+		assert.doesNotMatch(
+			res.body,
+			/pdf_templates|input-code|interface|pdf_settings|conflict/i,
+			`${path} never carries the initialization detail`,
+		);
 		assert.doesNotMatch(res.body, /\n\s+at /, 'no stack trace reaches the requester');
 	}
 
+	assert.deepEqual(host.created, [], 'nothing is read while the gate is closed');
+	assert.equal(
+		host.logged.filter((line) => /input-code/.test(line)).length,
+		ROUTES.length,
+		'the exact conflict is logged for every refused request, even when it is hidden',
+	);
+});
+
+test('S7: an administrator gets the exact conflict detail, because they can fix it', async () => {
+	resetReadiness();
+	markFailed('pdf_templates.html: expected interface "input-code"');
+
+	const host = fakeHost();
+	const router = fakeRouter();
+
+	endpoint.handler(router, host.context);
+
+	const res = await call(
+		router,
+		'/document/:collection/:id',
+		request({
+			params: { collection: 'invoices', id: 'r1' },
+			accountability: { ...ACCOUNTABILITY, admin: true },
+		}),
+	);
+
+	assert.equal(res.statusCode, 503);
+	assert.match(JSON.parse(res.body).errors[0].message, /pdf_templates\.html: expected interface "input-code"/);
+	assert.ok(host.logged.some((line) => /input-code/.test(line)), 'the detail is logged for an administrator too');
 	assert.deepEqual(host.created, [], 'nothing is read while the gate is closed');
 });
 

@@ -36,7 +36,7 @@ test('S3: preview and generation fail closed before any read while initializatio
 		() => previewRecord({ collection: 'invoices', id: 'r1' }, data),
 		(error) => {
 			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
-			assert.match(error.message, /pdf_templates\.html: expected interface "input-code"/);
+			assert.match(error.message, /not available/);
 			return true;
 		},
 	);
@@ -53,6 +53,67 @@ test('S3: preview and generation fail closed before any read while initializatio
 	assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read while the gate is closed');
 	assert.deepEqual(data.calls.records, [], 'no record is read while the gate is closed');
 	assert.deepEqual(t.calls, [], 'the engine is not called while the gate is closed');
+});
+
+test('S7: the closed gate keeps the conflict detail for an administrator and hides it from everyone else', async () => {
+	resetReadiness();
+	markFailed('pdf_templates.html: expected interface "input-code"');
+
+	const data = fakeDataPort({ templatesForCollection: [TEMPLATE], records: [{ id: 'r1', title: 'Uno' }] });
+	const t = fakeHttp();
+	const reported = [];
+	const report = (detail) => reported.push(detail);
+	const conflict = /pdf_templates|input-code|interface|pdf_settings|conflict/i;
+
+	// A normal requester is told the generator is unavailable and who can fix it, and
+	// nothing about the schema: a conflict detail names collections and fields.
+	await assert.rejects(
+		() => previewRecord({ collection: 'invoices', id: 'r1' }, data, { admin: false, report }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+			assert.match(error.message, /not available/);
+			assert.match(error.message, /administrator/);
+			assert.doesNotMatch(error.message, conflict);
+			return true;
+		},
+	);
+
+	await assert.rejects(
+		() => streamDocument({ collection: 'invoices', ids: ['r1'] }, { data, http: t.http }, { admin: false, report }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+			assert.doesNotMatch(error.message, conflict);
+			return true;
+		},
+	);
+
+	// An administrator is the one who can correct the schema, so they keep the detail.
+	await assert.rejects(
+		() => previewRecord({ collection: 'invoices', id: 'r1' }, data, { admin: true, report }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+			assert.match(error.message, /pdf_templates\.html: expected interface "input-code"/);
+			return true;
+		},
+	);
+
+	await assert.rejects(
+		() => streamDocument({ collection: 'invoices', ids: ['r1'] }, { data, http: t.http }, { admin: true, report }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+			assert.match(error.message, /pdf_templates\.html: expected interface "input-code"/);
+			return true;
+		},
+	);
+
+	assert.deepEqual(
+		reported,
+		Array(4).fill('pdf_templates.html: expected interface "input-code"'),
+		'the detailed failure is reported on every closed gate, whoever asked',
+	);
+	assert.equal(data.calls.settings, 0);
+	assert.deepEqual(data.calls.records, []);
+	assert.deepEqual(t.calls, []);
 });
 
 test('S6: preview renders the record as HTML without reading settings and without calling the engine', async () => {

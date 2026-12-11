@@ -15,6 +15,21 @@ export function requestInvalid(detail: string): PdfStudioError {
 }
 
 /**
+ * The schema is not ready, answered to someone who cannot fix it.
+ *
+ * `notReady(detail)` carries the exact initialization conflict — collection, field and
+ * interface names — which is what an administrator needs and what S7 keeps away from
+ * every other requester. This keeps the same code, so the status does not change, with
+ * a message that names no part of the schema.
+ */
+export function notReadyForRequester(): PdfStudioError {
+	return new PdfStudioError(
+		'PDF_STUDIO_NOT_READY',
+		'PDF Studio is not available on this instance yet: the document schema has not been initialized. Ask an administrator to complete the PDF Studio setup and restart Directus, then try again. Nothing was read and no document was generated.',
+	);
+}
+
+/**
  * The request carries no accountability.
  *
  * This is refused instead of read: a `DataPort` built from an absent accountability

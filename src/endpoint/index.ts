@@ -12,6 +12,7 @@ import {
 	previewRecord,
 	streamDocument,
 } from './handler.ts';
+import type { Requester } from './handler.ts';
 import type { Router, Request, Response } from 'express';
 import type { HttpPort } from '../generate/gotenberg.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
@@ -37,6 +38,11 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * Nothing is persisted: there is no Files port in this path, the deliverable is built
  * in memory and written once, and a failure answers a neutral JSON body instead of
  * bytes, so a caller can never mistake a half response for a document.
+ *
+ * A closed readiness gate is answered per audience (S7): an administrator receives the
+ * exact schema conflict, because they can correct it, and every other requester
+ * receives a neutral unavailable message. The conflict itself is always logged, so
+ * hiding it from a requester never loses it.
  */
 
 /** What the endpoint reads from the context the host passes to `handler`. */
@@ -64,6 +70,12 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	const http = ports.http ?? createHttpPort();
 	const log = logFailure(context.logger);
 
+	/** The readiness audience of one request: never a read, only a flag the host set. */
+	const requesterFor = (request: RequestLike): Requester => ({
+		admin: isAdmin(request.accountability),
+		report: (detail) => log(`[pdf-studio] the readiness gate is closed: ${detail}`),
+	});
+
 	/**
 	 * One `DataPort` per request, so every template, theme and record read is
 	 * permission checked for the requester and the schema cache stays per request.
@@ -85,8 +97,10 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 	router.get('/preview/:collection/:id', async (request: Request & RequestLike, response: Response) => {
 		try {
+			const requester = requesterFor(request);
+
 			// The gate comes first: an unready schema answers before any read (S3).
-			assertReady();
+			assertReady(requester);
 
 			const result = await previewRecord(
 				{
@@ -95,6 +109,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					templateId: optionalText(request.query?.template),
 				},
 				dataFor(request),
+				requester,
 			);
 
 			response.status(200);
@@ -111,7 +126,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 	router.get('/document/:collection/:id', async (request: Request & RequestLike, response: Response) => {
 		try {
-			assertReady();
+			const requester = requesterFor(request);
+
+			assertReady(requester);
 
 			const result = await streamDocument(
 				{
@@ -120,6 +137,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					templateId: optionalText(request.query?.template),
 				},
 				{ data: dataFor(request), http },
+				requester,
 			);
 
 			send(response, result);
@@ -130,7 +148,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 	router.get('/document/:collection', async (request: Request & RequestLike, response: Response) => {
 		try {
-			assertReady();
+			const requester = requesterFor(request);
+
+			assertReady(requester);
 
 			const result = await streamDocument(
 				{
@@ -139,6 +159,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					templateId: optionalText(request.query?.template),
 				},
 				{ data: dataFor(request), http },
+				requester,
 			);
 
 			send(response, result);
@@ -207,6 +228,18 @@ function logFailure(logger: unknown): (message: string) => void {
 			// Logging is best effort: the response is what decides the request.
 		}
 	};
+}
+
+/**
+ * Reads the admin flag the host resolved for this request.
+ *
+ * It is read, never trusted as a permission of its own: it decides the wording of a
+ * readiness answer, and every actual read still goes through `accountability`.
+ */
+function isAdmin(accountability: unknown): boolean {
+	if (accountability === null || typeof accountability !== 'object') return false;
+
+	return (accountability as { admin?: unknown }).admin === true;
 }
 
 function text(value: unknown): string {

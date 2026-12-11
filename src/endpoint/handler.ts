@@ -5,7 +5,7 @@ import { loadTemplate, loadTheme } from '../generate/template.ts';
 import { renderTemplate } from '../render/index.ts';
 import { PdfStudioError, notReady } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
-import { requestInvalid } from './diagnostics.ts';
+import { notReadyForRequester, requestInvalid } from './diagnostics.ts';
 import type { ComposedDocument } from '../generate/document.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
@@ -40,9 +40,31 @@ export const PREVIEW_CONTENT_POLICY = [
 	"frame-ancestors 'self'",
 ].join('; ');
 
+/**
+ * Who is asking, for the readiness answer only.
+ *
+ * A closed gate is one fact with two audiences (S7): an administrator is the one who
+ * can correct a schema conflict, so they get the exact detail; everyone else gets a
+ * message that names no collection, field or interface. The detail is reported either
+ * way, so it always reaches the log.
+ */
+export type Requester = {
+	/** True only when the request's accountability says `admin`. */
+	admin?: boolean;
+	/** Receives the exact initialization detail whenever the gate is closed. */
+	report?: (detail: string) => void;
+};
+
 /** The readiness gate, evaluated before anything else a route does (S3). */
-export function assertReady(): void {
-	if (!isReady()) throw notReady(getFailure());
+export function assertReady(requester: Requester = {}): void {
+	if (isReady()) return;
+
+	const detail = getFailure();
+
+	requester.report?.(detail);
+
+	// The same code either way, so the status is unchanged: only the wording differs.
+	throw requester.admin === true ? notReady(detail) : notReadyForRequester();
 }
 
 export type PreviewRequest = {
@@ -63,8 +85,12 @@ export type PreviewResult = {
  * No settings are read and the engine is never called: a preview must work for a
  * collection an editor may look at, whether or not Gotenberg is reachable.
  */
-export async function previewRecord(request: PreviewRequest, data: DataPort): Promise<PreviewResult> {
-	assertReady();
+export async function previewRecord(
+	request: PreviewRequest,
+	data: DataPort,
+	requester: Requester = {},
+): Promise<PreviewResult> {
+	assertReady(requester);
 
 	const collection = required(request.collection, 'The preview needs a collection in the path: /pdf-studio/preview/:collection/:id.');
 	const id = required(request.id, 'The preview needs a record id in the path: /pdf-studio/preview/:collection/:id.');
@@ -109,8 +135,12 @@ export type DocumentDependencies = {
  * the cap; the whole result is in memory before the caller writes a byte, so a run
  * that fails has nothing to send and nothing was persisted.
  */
-export async function streamDocument(request: DocumentRequest, dependencies: DocumentDependencies): Promise<GenerateResult> {
-	assertReady();
+export async function streamDocument(
+	request: DocumentRequest,
+	dependencies: DocumentDependencies,
+	requester: Requester = {},
+): Promise<GenerateResult> {
+	assertReady(requester);
 
 	const collection = required(request.collection, 'The endpoint needs a collection in the path: /pdf-studio/document/:collection/:id.');
 	const ids = parseSelection(request.ids);
