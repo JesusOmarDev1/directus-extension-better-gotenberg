@@ -1,0 +1,64 @@
+# PDF Studio bundle
+
+Scope: Directus extension bundle that turns collection records into PDFs through Gotenberg.
+Branch: `feat/pdf-studio-bundle` · Delivery: no npm publication, no Marketplace listing in this cycle.
+Verification: `node --test`, bundle build, disposable Directus 12.2.0 + Gotenberg 9.x hosts.
+
+## Specs
+
+- **S1 — Shape and packaging.** “vamos a crear una extension de Directus tipo "operation" o "flows" … en lugar de utilizar la interfaz, ya que va a ser mas sencillo de manejar y ademas vamos a utilizar el CLI de Directus … para crearlo en lugar de hacerlo todo desde cero”; “y utilizaremos npm en lugar de pnpm”; “tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus”. One bundle, scaffolded with `create-directus-extension`, with three entries: `operation` (`pdf-studio-generate`), `endpoint` (`pdf-studio-preview`), `hook` (initialization and readiness). `directus:extension.host` is `^12.2.0`. PostgreSQL only. Gotenberg 9.x only. Package manager is npm; no pnpm lockfile, no pnpm scripts.
+- **S2 — Template syntax engine.** Reuses the approved contract recorded in `pdf-studio-syntax.md` S1–S4 without change: `{{ $field }}` reads the selected record, `@item` the current related item, `#`/`/` open and close blocks, `{{#each $lines}}…{{else}}…{{/each}}`, `{{#if $notes}}`, `{{blank}}` with `padTo=N`. Field content prints as text; `<` and `&` never become executable HTML. Date and image markers stay unratified and are not documented as stable API in this cycle.
+- **S3 — Collections and initialization.** `pdf_templates` (HTML template bound to a collection, CSS in a `Code` field, `theme` related to `pdf_themes`), `pdf_themes` (name, description, CSS in a `Code` field, audit fields; seeds Professional, Corporate, Elegant, Executive, Minimal, Modern), `pdf_settings` (Gotenberg service URL, filename prefix, batch and timeout settings). Initialization runs from the `hook` on startup and reload, is idempotent, inspects for conflicts before writing, and names the exact collection or field that conflicts. It never replaces existing configuration, user data, or edited presets. While initialization has not succeeded, the operation and the endpoint fail closed. No example templates are seeded; examples live in the documentation.
+- **S4 — Resolution and generation.** The operation takes the record IDs from the flow, reads them through `ItemsService` with `context.accountability`, resolves the template from the record's collection (`pdf_templates.collection`, disambiguated by a record field or a default flag), renders HTML/CSS, and posts `index.html` plus assets as multipart to Gotenberg `POST /forms/chromium/convert/html`. Assigned images resolve to validated bytes on the server; an assigned image that is missing, unreadable, or invalid fails the whole generation. Empty permitted field values do not block generation. A batch produces separate PDFs in one ZIP by default; a merged PDF uses the `merge` stage ordered by sortable internal filenames.
+- **S5 — Delivery and retention.** “Sin borrado automático: carpeta por corrida, limpieza manual”. Generated output is uploaded to Directus Files in a folder owned by the bundle, one folder per run, and the operation returns `{ file_id, filename, count }`. The bundle never deletes generated files and never runs a retention sweep. The documentation states that the folder accumulates and that cleanup belongs to the operator. No generation history is stored beyond the Flow log.
+- **S6 — Preview.** The endpoint returns rendered `text/html` for one existing record without invoking Gotenberg and without writing to Files, and can stream a single generated PDF without persisting it. It applies the same accountability and permission checks as the operation.
+- **S7 — Permissions.** Reads of templates, themes, records, related items, and files use the authenticated request's `context.accountability`. `pdf_templates` and `pdf_themes` are configured independently through Directus policies, so a template editor can select a readable theme without being allowed to modify it. Deleting a theme referenced by any template is blocked in the data/API path, not only in the UI. Privileged schema initialization stays separate from user-facing rendering and its diagnostics never reach a normal requester.
+- **S8 — Marketplace and Docker.** “tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus”. A Docker compose service pair (Directus 12.2, Gotenberg 9.x pinned) mounts the built bundle at `./extensions` and is the supported install path for this cycle. Publishing is `npm publish` of the directory containing `dist/`, with the `directus-extension` keyword and `directus:extension.type`/`host`. Documentation states that installing this package from the Marketplace requires `MARKETPLACE_TRUST=all` because the handler is not sandboxed, and that this is an instance-wide setting, not trust granted to one package. No publication is performed in this cycle.
+- **S9 — Documentation.** Installation, recovery from a schema conflict, first template, theme customization, supported syntax with examples that appear in tests as-is, troubleshooting with the Gotenberg trace ID, contributor verification, and the accumulation warning from S5.
+
+## Tasks
+
+- **T1 · S1** — bundle scaffold, three entries, package metadata, host pin. Risk: item 5 (build, dependencies).
+- **T2 · S3** — hook initialization, conflict reporting, idempotence, readiness gate. Risk: item 2 (privileged schema setup, fail-closed readiness); item 1 also applies to preserving existing data.
+- **T3 · S2** — template syntax engine and its tests, carried over from the approved contract. Risk: none.
+- **T4 · S4, S5** — operation handler, Gotenberg multipart, ZIP and merge, upload to Files. Risk: item 3 (Gotenberg request contract consumed beyond this change).
+- **T5 · S6** — preview and streaming endpoint. Risk: none.
+- **T6 · S7** — accountability reads and theme-deletion guard. Risk: item 2 (permissions).
+- **T7 · S8** — Docker compose for the supported host, publication metadata and dry-run verification. Risk: item 5 (dependency, install, release tooling).
+- **T8 · S9** — documentation and the syntax section bound to test fixtures. Risk: none.
+- **T9 · S7** — verification that a non-admin content user can trigger the Manual Trigger button on the 12.2.0 floor, with the observed result recorded in Log. Risk: item 6 (no regression test catches this; it is a host behavior probe).
+
+## Log
+
+### L1 — Original request (verbatim)
+
+> Ayudame a analizar estos archivos ya que vamos a crear una extension de Directus tipo "operation" o "flows" https://directus.com/docs/guides/extensions/api-extensions/operations https://directus.com/docs/guides/flows en lugar de utilizar la interfaz, ya que va a ser mas sencillo de manejar y ademas vamos a utilizar el CLI de Directus https://directus.com/docs/guides/extensions/cli#building-your-extension para crearlo en lugar de hacerlo todo desde cero https://directus.com/docs/guides/extensions/bundles https://directus.com/docs/guides/extensions/overview#operations y utilizaremos npm en lugar de pnpm y tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus https://directus.com/docs/guides/extensions/marketplace https://directus.com/docs/guides/extensions/marketplace/publishing.
+>
+> Con ayuda del MCP de Directus Docs investiga esta documentacion para ayudarte mas.
+
+### L2 — Decision: bundle shape (replaces the module)
+
+Chosen over the foundation plan's Studio module (S1 of `pdf-studio-foundation.md`), which is void from here.
+
+The Manual Trigger supplies what the module's right panel was going to build: a button on the collection page with multi-record selection, `$trigger` receiving the ID array, and a confirmation dialog with typed inputs. The template picker disappears entirely because S4 resolves the template from the record's collection, so the operation's static `options` never need a dynamic query.
+
+Consequences accepted:
+- The live iframe preview is gone; S6 replaces it with an endpoint.
+- "One active generation per user", "do not close the tab", and mid-flight abort do not exist for operations. The ceiling is the Flow timeout.
+- Generated files reach Directus Files, which overrides the "no generated files in Directus Files" clause of the foundation plan.
+
+### L3 — Decision: retention
+
+“Sin borrado automático: carpeta por corrida, limpieza manual”. No deletion path ships, so no irreversible data effect is introduced by this bundle. The tradeoff recorded for documentation: the bundle's Files folder grows without a cap and cleanup is the operator's responsibility.
+
+### L4 — Research evidence (Directus docs MCP)
+
+- Operation extensions expose `app.js` (options, `overview`) and `api.js` (`handler(options, context)`); `context` carries `services`, `database`, `getSchema`, `env`, `logger`, `data`, `accountability`.
+- The data chain is a JSON object (`$trigger`, `$accountability`, `$env`, `$last`, `<operationKey>`), which is why binary output must land in Files.
+- `MARKETPLACE_TRUST` defaults to `sandbox`; sandbox mode admits only sandboxed API extensions. The sandbox `request` scope requires fixed URL allowlists declared at publish time, so a per-instance Gotenberg URL cannot be sandboxed.
+- Bundles declare entries in `directus:extension.entries` under `src/`, add them with `npm run add`, and support `partial` to allow disabling entries individually.
+- Publishing requires `dist/`, the `directus-extension` keyword, and `directus:extension.type`/`host`; the registry surfaces only the latest version.
+
+### L5 — Open verification carried by T9
+
+Whether a non-admin content user sees and can run the Manual Trigger button is unproven. It appears to depend on permissions over `directus_flows`. If it fails on 12.2.0, the product claim "editors generate their own PDFs" is false and the endpoint becomes the primary interface; that outcome must be recorded here before S6 is treated as a secondary path.
