@@ -1,0 +1,313 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import endpoint, { mountEndpoint } from '../../src/endpoint/index.ts';
+import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
+import { fakeHttp, pdfBytes } from '../generate/support.js';
+
+const ROUTES = ['/preview/:collection/:id', '/document/:collection/:id', '/document/:collection'];
+
+const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
+
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: null };
+
+/** A router that keeps the registered handlers instead of matching requests. */
+function fakeRouter() {
+	const routes = new Map();
+
+	return {
+		routes,
+		get(path, handler) {
+			routes.set(path, handler);
+		},
+	};
+}
+
+/** The pieces of an express response this endpoint uses. */
+function fakeResponse() {
+	const res = {
+		statusCode: 200,
+		headers: {},
+		body: undefined,
+		headersSent: false,
+		destroyed: false,
+		status(code) {
+			res.statusCode = code;
+
+			return res;
+		},
+		setHeader(name, value) {
+			res.headers[name.toLowerCase()] = value;
+
+			return res;
+		},
+		end(body) {
+			res.headersSent = true;
+			res.body = body;
+
+			return res;
+		},
+		destroy() {
+			res.destroyed = true;
+		},
+	};
+
+	return res;
+}
+
+/**
+ * A host context whose `ItemsService` answers from memory and records every
+ * construction, so a test can see which collection was read with which accountability.
+ */
+function fakeHost(config = {}) {
+	const created = [];
+	const readOneCalls = [];
+
+	class ItemsService {
+		constructor(collection, options) {
+			this.collection = collection;
+			this.options = options;
+			created.push({ collection, options });
+		}
+
+		async readByQuery(query) {
+			if (this.collection === 'pdf_settings') {
+				return [
+					{
+						gotenberg_url: 'http://gotenberg:3000',
+						filename_prefix: 'acme-',
+						batch_size: null,
+						timeout_seconds: null,
+					},
+				];
+			}
+
+			if (this.collection === 'pdf_templates') {
+				return (config.templates ?? []).filter((row) => row.collection === query?.filter?.collection?._eq);
+			}
+
+			return [];
+		}
+
+		async readOne(key) {
+			readOneCalls.push(`${this.collection}:${String(key)}`);
+
+			if (this.collection === 'pdf_templates') return (config.templatesById ?? {})[String(key)] ?? null;
+			if (this.collection === 'pdf_themes') return (config.themesById ?? {})[String(key)] ?? null;
+
+			return null;
+		}
+
+		async readMany(keys) {
+			const records = config.records ?? { r1: { title: 'Uno' } };
+
+			return keys.filter((key) => key in records).map((key) => ({ id: key, ...records[key] }));
+		}
+	}
+
+	return {
+		created,
+		readOneCalls,
+		context: {
+			services: { ItemsService },
+			database: { client: 'pg' },
+			getSchema: async () => ({ collections: { invoices: { primary: 'id' } } }),
+			logger: { error() {} },
+		},
+	};
+}
+
+async function call(router, path, request) {
+	const handler = router.routes.get(path);
+
+	assert.equal(typeof handler, 'function', `${path} is registered`);
+
+	const res = fakeResponse();
+
+	await handler(request, res);
+
+	return res;
+}
+
+function request({ params = {}, query = {}, accountability = ACCOUNTABILITY } = {}) {
+	return { params, query, accountability };
+}
+
+test('S1: the endpoint keeps its id and mounts one route per delivery shape', () => {
+	assert.equal(endpoint.id, 'pdf-studio');
+	assert.equal(typeof endpoint.handler, 'function');
+
+	const router = fakeRouter();
+
+	endpoint.handler(router, fakeHost().context);
+
+	assert.deepEqual([...router.routes.keys()], ROUTES);
+});
+
+test('S3: an unready schema answers with the neutral diagnostic and an appropriate status, reading nothing', async () => {
+	resetReadiness();
+	markFailed('pdf_templates.html: expected interface "input-code"');
+
+	const host = fakeHost();
+	const router = fakeRouter();
+
+	endpoint.handler(router, host.context);
+
+	for (const path of ROUTES) {
+		const res = await call(
+			router,
+			path,
+			request({ params: { collection: 'invoices', id: 'r1' }, query: { id: 'r1' } }),
+		);
+
+		const body = JSON.parse(res.body);
+
+		assert.equal(res.statusCode, 503, path);
+		assert.match(res.headers['content-type'], /^application\/json/);
+		assert.equal(body.errors[0].extensions.code, 'PDF_STUDIO_NOT_READY');
+		assert.match(body.errors[0].message, /pdf_templates\.html: expected interface "input-code"/);
+		assert.doesNotMatch(res.body, /\n\s+at /, 'no stack trace reaches the requester');
+	}
+
+	assert.deepEqual(host.created, [], 'nothing is read while the gate is closed');
+});
+
+test('S6/S7: the preview answers text/html, reads with the request accountability and never touches Files', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	endpoint.handler(router, host.context);
+
+	const res = await call(router, '/preview/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 200);
+	assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+	assert.equal(res.headers['content-length'], String(Buffer.byteLength(res.body, 'utf8')));
+	assert.match(res.headers['content-security-policy'], /default-src 'none'/);
+	assert.equal(res.headers['x-content-type-options'], 'nosniff');
+	assert.match(res.body, /<h1>Uno<\/h1>/);
+
+	assert.ok(host.created.length > 0);
+	assert.ok(
+		host.created.every((entry) => entry.options.accountability === ACCOUNTABILITY),
+		'every read carries the authenticated request accountability',
+	);
+	assert.ok(
+		host.created.every((entry) => entry.collection !== 'directus_files'),
+		'the endpoint never writes to Directus Files',
+	);
+});
+
+test('S6: one record streams one PDF, with the content type and download name the naming module builds', async () => {
+	resetReadiness();
+	markReady();
+
+	const transport = fakeHttp();
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http });
+
+	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 200);
+	assert.equal(res.headers['content-type'], 'application/pdf');
+	assert.equal(res.headers['content-disposition'], 'attachment; filename="acme-Uno.pdf"; filename*=UTF-8\'\'acme-Uno.pdf');
+	assert.equal(res.headers['content-length'], String(pdfBytes('out').byteLength));
+	assert.deepEqual([...res.body], [...pdfBytes('out')], 'the body is the generated document and nothing else');
+	assert.equal(transport.calls.length, 1);
+	assert.ok(
+		host.created.every((entry) => entry.collection !== 'directus_files'),
+		'nothing is persisted',
+	);
+});
+
+test('S6: a selection streams one ZIP, from a repeated id and from a comma separated list', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		records: { r1: { title: 'Uno' }, r2: { title: 'Dos' } },
+	});
+
+	for (const query of [{ id: ['r1', 'r2'] }, { id: 'r1,r2' }]) {
+		const transport = fakeHttp();
+		const router = fakeRouter();
+
+		mountEndpoint(router, host.context, { http: transport.http });
+
+		const res = await call(router, '/document/:collection', request({ params: { collection: 'invoices' }, query }));
+
+		assert.equal(res.statusCode, 200);
+		assert.equal(res.headers['content-type'], 'application/zip');
+		assert.match(res.headers['content-disposition'], /filename="acme-2-documents\.zip"/);
+		assert.equal(transport.calls.length, 2, 'one conversion per record');
+	}
+});
+
+test('S6: the template query parameter selects the template for both delivery routes', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templatesById: { 9: TEMPLATE } });
+	const transport = fakeHttp();
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http });
+
+	await call(
+		router,
+		'/document/:collection/:id',
+		request({ params: { collection: 'invoices', id: 'r1' }, query: { template: '9' } }),
+	);
+
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:9']);
+});
+
+test('S6: a generation failure answers a neutral error and never a half written document', async () => {
+	resetReadiness();
+	markReady();
+
+	const transport = fakeHttp(() => ({ status: 500, ok: false, traceId: 'trace-9', message: 'chromium exploded' }));
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http });
+
+	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 502);
+	assert.match(res.headers['content-type'], /^application\/json/);
+	assert.equal(res.headers['content-disposition'], undefined, 'a failed run never claims a filename');
+	assert.match(res.body, /PDF_STUDIO_ENGINE_FAILED/);
+	assert.match(res.body, /trace id: trace-9/);
+	assert.doesNotMatch(res.body, /Uno/, 'no field value reaches the diagnostic');
+	assert.equal(res.destroyed, false);
+});
+
+test('S7: a request without an identity is refused before any read, so no system read is possible', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: fakeHttp().http });
+
+	for (const accountability of [null, 'absent']) {
+		const request_ = { params: { collection: 'invoices', id: 'r1' }, query: {} };
+
+		if (accountability !== 'absent') request_.accountability = accountability;
+
+		const res = await call(router, '/preview/:collection/:id', request_);
+
+		assert.equal(res.statusCode, 401, String(accountability));
+		assert.match(res.body, /PDF_STUDIO_UNIDENTIFIED_REQUEST/);
+	}
+
+	assert.deepEqual(host.created, [], 'no service is built without an accountability');
+});

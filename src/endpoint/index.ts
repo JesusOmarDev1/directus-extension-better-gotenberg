@@ -1,17 +1,226 @@
 import { defineEndpoint } from '@directus/extensions-sdk';
-import { PdfStudioError } from '../shared/errors';
+
+import { createDataPort } from '../generate/directus.ts';
+import { createHttpPort } from '../generate/http.ts';
+import { unidentifiedRequest } from './diagnostics.ts';
+import {
+	PREVIEW_CONTENT_POLICY,
+	assertReady,
+	contentDisposition,
+	describeFailure,
+	parseSelection,
+	previewRecord,
+	streamDocument,
+} from './handler.ts';
+import type { Router, Request, Response } from 'express';
+import type { HttpPort } from '../generate/gotenberg.ts';
+import type { DataPort, GenerateResult } from '../generate/types.ts';
 
 /**
- * Mounted at `/pdf-studio`.
+ * The endpoint entry (S6, L8).
  *
- * `GET /pdf-studio/preview/:collection/:id` renders the HTML without calling Gotenberg.
- * `GET /pdf-studio/download/:collection/:id` streams one PDF without persisting it.
+ * A content editor reaches the bundle here, over HTTP, with the identity Directus
+ * already resolved for the request. Flows stay the admin and automation path, which
+ * is why no content role needs a permission over `directus_flows` (L7, L8).
+ *
+ * Three routes, one response shape each:
+ *
+ * | Route                                  | Answer                                        |
+ * | -------------------------------------- | --------------------------------------------- |
+ * | `GET /preview/:collection/:id`          | `text/html; charset=utf-8`, one record.        |
+ * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
+ * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
+ *
+ * `?template=<id>` selects a template on any of them; without it the template is
+ * resolved from the record's collection, exactly as for the operation.
+ *
+ * Nothing is persisted: there is no Files port in this path, the deliverable is built
+ * in memory and written once, and a failure answers a neutral JSON body instead of
+ * bytes, so a caller can never mistake a half response for a document.
  */
+
+/** What the endpoint reads from the context the host passes to `handler`. */
+export type EndpointContext = {
+	services: unknown;
+	database: unknown;
+	getSchema(options?: { bypassCache?: boolean }): Promise<unknown>;
+	logger?: unknown;
+};
+
+/** Ports a test may replace; production builds them from the host. */
+export type EndpointPorts = {
+	http?: HttpPort;
+};
+
+/** The parts of the request this endpoint reads. */
+type RequestLike = {
+	params?: Record<string, unknown>;
+	query?: Record<string, unknown>;
+	/** Resolved by Directus for this request; never replaced by a system context. */
+	accountability?: unknown;
+};
+
+export function mountEndpoint(router: Router, context: EndpointContext, ports: EndpointPorts = {}): void {
+	const http = ports.http ?? createHttpPort();
+	const log = logFailure(context.logger);
+
+	/**
+	 * One `DataPort` per request, so every template, theme and record read is
+	 * permission checked for the requester and the schema cache stays per request.
+	 * An absent accountability is refused rather than passed down: `ItemsService`
+	 * without one reads as the system user (S7).
+	 */
+	const dataFor = (request: RequestLike): DataPort => {
+		const accountability = request.accountability;
+
+		if (accountability === null || accountability === undefined) throw unidentifiedRequest();
+
+		return createDataPort({
+			services: context.services,
+			database: context.database,
+			getSchema: (options) => context.getSchema(options),
+			accountability,
+		});
+	};
+
+	router.get('/preview/:collection/:id', async (request: Request & RequestLike, response: Response) => {
+		try {
+			// The gate comes first: an unready schema answers before any read (S3).
+			assertReady();
+
+			const result = await previewRecord(
+				{
+					collection: text(request.params?.collection),
+					id: text(request.params?.id),
+					templateId: optionalText(request.query?.template),
+				},
+				dataFor(request),
+			);
+
+			response.status(200);
+			response.setHeader('Content-Type', result.contentType);
+			response.setHeader('Content-Length', String(Buffer.byteLength(result.html, 'utf8')));
+			response.setHeader('Content-Security-Policy', PREVIEW_CONTENT_POLICY);
+			response.setHeader('X-Content-Type-Options', 'nosniff');
+			response.setHeader('Cache-Control', 'no-store');
+			response.end(result.html);
+		} catch (error) {
+			fail(response, error, log);
+		}
+	});
+
+	router.get('/document/:collection/:id', async (request: Request & RequestLike, response: Response) => {
+		try {
+			assertReady();
+
+			const result = await streamDocument(
+				{
+					collection: text(request.params?.collection),
+					ids: request.params?.id,
+					templateId: optionalText(request.query?.template),
+				},
+				{ data: dataFor(request), http },
+			);
+
+			send(response, result);
+		} catch (error) {
+			fail(response, error, log);
+		}
+	});
+
+	router.get('/document/:collection', async (request: Request & RequestLike, response: Response) => {
+		try {
+			assertReady();
+
+			const result = await streamDocument(
+				{
+					collection: text(request.params?.collection),
+					ids: parseSelection(request.query?.id),
+					templateId: optionalText(request.query?.template),
+				},
+				{ data: dataFor(request), http },
+			);
+
+			send(response, result);
+		} catch (error) {
+			fail(response, error, log);
+		}
+	});
+}
+
+/**
+ * Writes the deliverable.
+ *
+ * Every byte is already in memory, so the headers and the body are written once, at
+ * the end, with an explicit `Content-Length`: a truncated response is a transport
+ * error for the caller instead of a document that looks complete.
+ */
+function send(response: Response, result: GenerateResult): void {
+	const body = Buffer.from(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
+
+	response.status(200);
+	response.setHeader('Content-Type', result.contentType);
+	response.setHeader('Content-Length', String(body.byteLength));
+	response.setHeader('Content-Disposition', contentDisposition(result.filename));
+	response.setHeader('X-Content-Type-Options', 'nosniff');
+	response.setHeader('Cache-Control', 'no-store');
+	response.end(body);
+}
+
+/** Answers one failure as neutral JSON. Never a stack trace, never a partial body. */
+function fail(response: Response, error: unknown, log: (message: string) => void): void {
+	const failure = describeFailure(error);
+
+	log(`[pdf-studio] ${failure.body.errors[0]?.extensions.code ?? 'unknown'}: ${describeForLog(error)}`);
+
+	// A response that already started cannot be corrected: tear it down so the caller
+	// sees a broken transfer rather than a short document that claims success.
+	if (response.headersSent) {
+		response.destroy();
+
+		return;
+	}
+
+	const body = JSON.stringify(failure.body);
+
+	response.status(failure.status);
+	response.setHeader('Content-Type', 'application/json; charset=utf-8');
+	response.setHeader('Content-Length', String(Buffer.byteLength(body, 'utf8')));
+	response.setHeader('Cache-Control', 'no-store');
+	response.setHeader('X-Content-Type-Options', 'nosniff');
+	response.end(body);
+}
+
+/** The server side detail for the log; it never reaches the caller. */
+function describeForLog(error: unknown): string {
+	return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/** A logger that cannot fail the response it is logging. */
+function logFailure(logger: unknown): (message: string) => void {
+	const target = logger as { error?: (message: string) => void } | undefined;
+
+	return (message) => {
+		try {
+			target?.error?.(message);
+		} catch {
+			// Logging is best effort: the response is what decides the request.
+		}
+	};
+}
+
+function text(value: unknown): string {
+	return typeof value === 'string' ? value.trim() : '';
+}
+
+function optionalText(value: unknown): string | null {
+	const first = Array.isArray(value) ? value[0] : value;
+	const trimmed = text(first);
+
+	return trimmed === '' ? null : trimmed;
+}
+
 export default defineEndpoint({
 	id: 'pdf-studio',
-	handler: (router) => {
-		router.get('/preview/:collection/:id', () => {
-			throw new PdfStudioError('PDF_STUDIO_NOT_IMPLEMENTED', 'Preview is not implemented in this build.');
-		});
-	},
+	handler: (router, context) => mountEndpoint(router, context as unknown as EndpointContext),
 });
