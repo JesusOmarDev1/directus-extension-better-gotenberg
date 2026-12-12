@@ -39,6 +39,16 @@ test('S4: the option surface keeps template and output and adds the run-time val
 	);
 });
 
+test('S4: the notes document the payload a 12.2 manual trigger actually sends', () => {
+	const collection = operationApp.options.find((option) => option.field === 'collection');
+	const ids = operationApp.options.find((option) => option.field === 'ids');
+
+	assert.match(collection?.meta?.note, /\{\{ \$trigger\.body\.collection \}\}/);
+	assert.match(ids?.meta?.note, /\{\{ \$trigger\.body\.keys \}\}/);
+	assert.equal(ids?.meta?.options?.template, '{{ $trigger.body.keys }}');
+	assert.doesNotMatch(ids?.meta?.note, /\{\{ \$trigger \}\}/, 'the bare trigger token is not the working example');
+});
+
 test('S3: the entry fails closed before the host services are touched', async () => {
 	resetReadiness();
 

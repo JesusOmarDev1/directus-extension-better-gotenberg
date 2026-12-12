@@ -4,11 +4,16 @@ import { Readable } from 'node:stream';
  * Delivery to Directus Files (S5).
  *
  * One folder owned by the bundle, one folder per run, one file per run. Nothing here
- * deletes: there is no retention sweep and no cleanup path, because the operator owns
- * cleanup and the folder is expected to accumulate (L3).
+ * deletes: there is no retention sweep and no cleanup path, because L3 leaves cleanup
+ * to the operator and the bundle folder is expected to accumulate.
  *
- * The folder name carries no record data and the run folder is created only after
- * generation succeeded, so a failed run leaves nothing behind.
+ * What a failure leaves behind: generation fails before this module is touched, so a
+ * run that cannot render or convert creates no folder. An upload failure happens after
+ * the run folder exists, so it can leave that folder (empty) behind, and it can leave a
+ * file row if Directus stored the file and failed afterwards. The bundle does not remove
+ * either one: deleting would introduce the retention path L3 forbids, and a folder the
+ * operator reused must not disappear under a failed run. Cleanup stays manual, on the
+ * bundle folder, as the documentation states.
  */
 
 export type FilesPort = {
@@ -21,12 +26,12 @@ export type FilesPort = {
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema?: unknown };
 
 type FilesApi = {
-	uploadOne(stream: unknown, payload: unknown): Promise<{ id?: unknown } | null | undefined>;
+	uploadOne(stream: unknown, payload: unknown): Promise<unknown>;
 };
 
 type FoldersApi = {
 	readByQuery(query: unknown): Promise<unknown[]>;
-	createOne(payload: unknown): Promise<{ id?: unknown }>;
+	createOne(payload: unknown): Promise<unknown>;
 };
 
 type ServicesLike = {
@@ -61,11 +66,7 @@ export function createFilesPort(context: FilesContext): FilesPort {
 			const root = await ensureRootFolder(folders);
 			const created = await folders.createOne({ name, parent: root });
 
-			if (created?.id === undefined || created?.id === null) {
-				throw new Error('Directus Folders did not return the created folder id.');
-			}
-
-			return String(created.id);
+			return createdKey(created, 'Directus Folders did not return the created folder id.');
 		},
 
 		async upload(input): Promise<string> {
@@ -77,11 +78,7 @@ export function createFilesPort(context: FilesContext): FilesPort {
 				folder: input.folder,
 			});
 
-			if (created?.id === undefined || created?.id === null) {
-				throw new Error('Directus Files did not return the created file id.');
-			}
-
-			return String(created.id);
+			return createdKey(created, 'Directus Files did not return the created file id.');
 		},
 	};
 }
@@ -97,9 +94,24 @@ async function ensureRootFolder(folders: FoldersApi): Promise<string> {
 
 	const created = await folders.createOne({ name: ROOT_FOLDER_NAME, parent: null });
 
-	if (created?.id === undefined || created?.id === null) {
-		throw new Error('Directus Folders did not return the bundle folder id.');
-	}
+	return createdKey(created, 'Directus Folders did not return the bundle folder id.');
+}
 
-	return String(created.id);
+/**
+ * The key of a row that was just created.
+ *
+ * Directus 12.2.0 returns the primary key itself, not the row: `ItemsService.createOne`
+ * (`api/dist/services/items.js`, `return primaryKey`) — which `FoldersService` uses — and
+ * `FilesService.uploadOne` (`api/dist/services/files.js`, `return primaryKey`) both answer
+ * with a bare value, a UUID string for these collections. A row object carrying an `id`
+ * is still accepted, so a host that returns the full item keeps working. Anything else is
+ * a failure: an invented id would send the upload to a folder that does not exist, or
+ * report a file id the operator cannot open.
+ */
+function createdKey(result: unknown, missing: string): string {
+	const key = typeof result === 'object' && result !== null ? (result as { id?: unknown }).id : result;
+
+	if (key === null || key === undefined || key === '') throw new Error(missing);
+
+	return String(key);
 }

@@ -7,10 +7,13 @@ import { defineOperationApp } from '@directus/extensions-sdk';
  * flow is being edited. The template is normally resolved from the record's
  * collection, so the operator only overrides it for the rare exception.
  *
- * `collection` and `ids` are the run-time values the flow supplies, so both accept a
- * Flow token such as `{{ $trigger }}`; the trigger payload may be a plain id array or
- * an object carrying `{ collection, ids }`. The suffix override only replaces the
- * readable part of the filename, never the configured prefix.
+ * `collection` and `ids` are the run-time values the flow supplies. On Directus 12.2 a
+ * Manual Trigger wraps the selection in `body`, so the working examples are
+ * `{{ $trigger.body.keys }}` for the ids and `{{ $trigger.body.collection }}` for the
+ * collection — not the bare `{{ $trigger }}`, which is the whole trigger object. A plain
+ * id array, a comma separated list and an `{ collection, ids }` object are also accepted.
+ * The suffix override only replaces the readable part of the filename, never the
+ * configured prefix.
  */
 export default defineOperationApp({
 	id: 'pdf-studio-generate',
@@ -31,7 +34,7 @@ export default defineOperationApp({
 			meta: {
 				width: 'full',
 				interface: 'input',
-				note: 'Collection the selected records belong to, for example {{ $trigger.collection }}. Leave empty to take it from the trigger payload.',
+				note: 'Collection the selected records belong to: {{ $trigger.body.collection }}. Leave empty to take it from the trigger payload.',
 				options: { placeholder: 'invoices' },
 			},
 		},
@@ -42,8 +45,8 @@ export default defineOperationApp({
 			meta: {
 				width: 'full',
 				interface: 'input-code',
-				note: 'Selected record ids, or the whole trigger payload: {{ $trigger }}.',
-				options: { language: 'json', template: '{{ $trigger }}' },
+				note: 'Selected record ids: {{ $trigger.body.keys }}. A JSON array, a comma separated list, a bare key list, or the whole payload object are also accepted.',
+				options: { language: 'json', template: '{{ $trigger.body.keys }}' },
 			},
 		},
 		{
