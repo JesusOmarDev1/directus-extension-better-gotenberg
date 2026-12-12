@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { composeDocument } from '../../src/generate/document.ts';
+import { loadFonts } from '../../src/generate/fonts.ts';
+import { fakeFontTree } from './support.js';
 
 /** A 1x1 PNG, the smallest useful permitted image. */
 const PNG_DATA_URI =
@@ -269,4 +271,76 @@ test('S10: header and footer content is made safe exactly like the body', () => 
 
 	assert.doesNotMatch(document.html, /<script/i);
 	assert.doesNotMatch(document.html, /onclick/i);
+});
+
+test('S13: fonts.css is linked after every other stylesheet and carries the delivered faces', async () => {
+	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf'], lato: ['lato-bold.ttf'] }));
+
+	const document = composeDocument({
+		renderedHtml: '<p>x</p>',
+		themeCss: 'body { margin: 0; }',
+		templateCss: 'h1 { font-family: var(--font-inter, "Inter"); }',
+		fonts,
+	});
+
+	assert.deepEqual(
+		document.assets.map((asset) => asset.name),
+		['global.css', 'theme.css', 'template.css', 'fonts.css'],
+	);
+	assert.equal(document.fonts, fonts, 'the binaries travel with the composed document');
+
+	const css = document.assets.at(-1).text;
+
+	assert.match(css, /--font-inter: "Inter";/);
+	assert.match(css, /url\("fonts\/inter\/inter-variable\.ttf"\) format\("truetype"\)/);
+	assert.equal(css.split('@font-face').length - 1, 2, 'one rule per delivered file');
+	assert.ok(
+		document.html.indexOf('href="template.css"') < document.html.indexOf('href="fonts.css"'),
+		'fonts.css is the last stylesheet link',
+	);
+	assert.equal(document.html.match(/href="fonts\.css"/g).length, 1);
+});
+
+test('S13: a theme or template stylesheet may name a delivered font file', async () => {
+	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf'] }));
+	const themeCss = '@font-face { font-family: "Inter"; src: url("fonts/inter/inter-variable.ttf") format("truetype"); }';
+
+	assert.doesNotThrow(() => composeDocument({ renderedHtml: '<p>x</p>', themeCss, fonts }));
+
+	assert.throws(
+		() => composeDocument({ renderedHtml: '<p>x</p>', themeCss }),
+		(error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_ASSET_MISSING');
+			assert.match(error.message, /fonts\/inter\/inter-variable\.ttf/);
+			return true;
+		},
+		'without the font binary the reference stays missing',
+	);
+});
+
+test('S13: a remote font URL is still refused even when fonts are delivered', async () => {
+	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf'] }));
+
+	for (const css of [
+		'@font-face { font-family: "Remote"; src: url("https://fonts.gstatic.com/x.woff2") format("woff2"); }',
+		'@font-face { font-family: "Remote"; src: url("//cdn.example/x.woff2"); }',
+	]) {
+		assert.throws(() => composeDocument({ renderedHtml: '<p>x</p>', templateCss: css, fonts }), (error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_REMOTE_RESOURCE');
+			return true;
+		});
+	}
+});
+
+test('S13: no delivered fonts compose no fonts.css part and no link', () => {
+	for (const input of [{}, { fonts: [] }, { fonts: null }]) {
+		const document = composeDocument({ renderedHtml: '<p>x</p>', ...input });
+
+		assert.deepEqual(
+			document.assets.map((asset) => asset.name),
+			['global.css'],
+		);
+		assert.doesNotMatch(document.html, /fonts\.css/);
+		assert.deepEqual(document.fonts, []);
+	}
 });

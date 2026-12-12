@@ -154,10 +154,20 @@ test('S12: the Gotenberg conversion payload is parsed: index.html and safe part 
 		false,
 		'index.html is required',
 	);
+	for (const name of ['bad name', '../escape.css', 'fonts//empty.css', '/absolute.css', 'fonts/../x.css', 'fonts/./x.css']) {
+		assert.equal(
+			v.safeParse(gotenbergConvertRequestSchema, { parts: [{ name: 'index.html' }, { name }] }).success,
+			false,
+			`${name} is not an addressable part name`,
+		);
+	}
+
 	assert.equal(
-		v.safeParse(gotenbergConvertRequestSchema, { parts: [{ name: 'index.html' }, { name: 'bad/name' }] }).success,
-		false,
-		'a part name may not carry a path separator',
+		v.safeParse(gotenbergConvertRequestSchema, {
+			parts: [{ name: 'index.html' }, { name: 'fonts.css' }, { name: 'fonts/inter/inter-variable.ttf' }],
+		}).success,
+		true,
+		'a delivered font is addressed by its family directory (S13)',
 	);
 	assert.equal(
 		v.safeParse(gotenbergConvertRequestSchema, { parts: [] }).success,
@@ -183,11 +193,11 @@ test('S12: a conversion whose part name is unusable is refused before any fetch'
 				baseUrl: 'http://gotenberg:3000',
 				timeoutMs: 30000,
 				html: '<!DOCTYPE html><html><body><p>x</p></body></html>',
-				assets: [{ name: 'bad/name', contentType: 'text/css', text: 'p{}' }],
+				assets: [{ name: '../escape.css', contentType: 'text/css', text: 'p{}' }],
 			}),
 		(error) => {
 			assert.equal(error.code, 'PDF_STUDIO_PAYLOAD_INVALID');
-			assert.match(error.message, /bad\/name/);
+			assert.match(error.message, /escape\.css/);
 			assert.equal(describeFailure(error).status, 500);
 			return true;
 		},

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
-import { fakeDataPort, fakeHttp, filenames, pdfBytes, partText, settings } from './support.js';
+import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
 const THEME = { 3: { id: 3, name: 'Test', css: '' } };
@@ -15,7 +15,7 @@ function deps(overrides = {}) {
 	const data = overrides.data ?? dataWithTheme({ templatesForCollection: [TEMPLATE], records: [], ...(overrides.config ?? {}) });
 	const transport = overrides.transport ?? fakeHttp(overrides.respond);
 
-	return { data, http: transport.http, calls: transport.calls };
+	return { data, http: transport.http, fonts: overrides.fonts ?? emptyFonts(), calls: transport.calls };
 }
 
 function filePart(parts, name) {
@@ -306,4 +306,70 @@ test('S10: a null header and footer do not block generation', async () => {
 
 	assert.equal(result.count, 1);
 	assert.doesNotMatch(partText(filePart(calls[0].parts, 'index.html')), /pdf-studio-header|pdf-studio-footer/);
+});
+
+test('S13: the font tree is scanned once per run and sent with every document', async () => {
+	const fonts = fakeFontTree({ inter: ['inter-variable.ttf'], lato: ['lato-bold.ttf'] });
+	const { data, http, calls } = deps({
+		config: { records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] },
+		fonts: { fs: fonts },
+	});
+
+	const result = await generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http, fonts: { fs: fonts } });
+
+	assert.equal(result.count, 2);
+	assert.deepEqual(fonts.calls.list, ['fonts', 'fonts/inter', 'fonts/lato'], 'the tree is read once for the whole run');
+
+	for (const call of calls) {
+		assert.deepEqual(filenames(call.parts).filter(Boolean), [
+			'index.html',
+			'global.css',
+			'template.css',
+			'fonts.css',
+			'fonts/inter/inter-variable.ttf',
+			'fonts/lato/lato-bold.ttf',
+		]);
+	}
+
+	const css = partText(filePart(calls[0].parts, 'fonts.css'));
+
+	assert.match(css, /--font-inter: "Inter";/);
+	assert.match(css, /@font-face/);
+	assert.match(partText(filePart(calls[0].parts, 'index.html')), /href="fonts\.css"/);
+	assert.equal(filePart(calls[0].parts, 'fonts/inter/inter-variable.ttf').type, 'font/ttf');
+});
+
+test('S13: a theme that names a delivered font reaches the engine', async () => {
+	const template = { ...TEMPLATE, theme: 3 };
+	const fonts = { fs: fakeFontTree({ inter: ['inter-variable.ttf'] }) };
+	const { data, http, calls } = deps({
+		data: fakeDataPort({
+			templatesForCollection: [template],
+			themesById: { 3: { id: 3, name: 'Custom', css: 'body { font-family: var(--font-inter, "Inter"); }' } },
+			records: [{ id: 'r1', title: 'Uno' }],
+		}),
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts });
+
+	assert.ok(filePart(calls[0].parts, 'fonts/inter/inter-variable.ttf'), 'the binary is sent');
+});
+
+test('S13: a missing fonts/ directory sends no font part and does not fail the run', async () => {
+	const { data, http, calls } = deps({ config: { records: [{ id: 'r1', title: 'Uno' }] } });
+	const fonts = { fs: fakeFontTree({}, { missingRoot: true }) };
+
+	const result = await generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts });
+
+	assert.equal(result.count, 1);
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
+	assert.doesNotMatch(partText(filePart(calls[0].parts, 'index.html')), /fonts\.css/);
+});
+
+test('S13: a run without a font port sends no font part', async () => {
+	const { data, http, calls } = deps({ config: { records: [{ id: 'r1', title: 'Uno' }] } });
+
+	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
 });

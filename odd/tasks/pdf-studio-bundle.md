@@ -204,3 +204,121 @@ Spec S9 asked for installation, recovery, first template, theme customization, s
 
 Not verified in this unit: how the shields render on GitHub (the badge URLs are static paths no test fetches), and a real Fontsource binary dropped into `fonts/` — the refusal was verified with the composer directly, which is the layer that decides it.
 
+
+### L15 — S13: `fonts.css` delivered with the document (implemented)
+
+Spec: “fonts.css precargado con @font-face para todos los archivos de fonts/, enviado como cuarta parte al motor”.
+
+**Font tree (`src/generate/fonts.ts`).** `loadFonts(fs, { root })` walks one level of family
+directories, accepts `.ttf` / `.otf` / `.woff` / `.woff2` only, and returns one entry per file
+carrying its part name (`fonts/<family>/<file>`), directory family (`open-sans`), family name
+(`Open Sans`), content type (`font/ttf`, `font/otf`, `font/woff`, `font/woff2`) and bytes.
+`README.md`, `.gitkeep`, dotfiles, other extensions and nested directories are skipped, and so is
+a directory or file name outside `[A-Za-z0-9._-]`, because that name could not be addressed inside
+the document. The filesystem is an `FsPort` (`list` / `read`); the module holds no state, imports
+nothing from `node:`, and never touches the disk at load time — a test imports it in a directory
+with no `fonts/` and proves a scan is not happening. The scan happens **once per generation
+request**, not per record: a two-record batch lists the tree three times (`fonts`, then one per
+family) and reuses the result for both conversions. `node:fs` lives in `src/generate/fonts-node.ts`
+behind `createFontsSource()`, which resolves `PDF_STUDIO_FONTS_DIR` or `<cwd>/fonts`. A missing,
+unreadable or empty directory, and a file that cannot be read, produce zero entries instead of a
+failed generation.
+
+**`fonts.css`.** One `:root` block first, then one `@font-face` per file, families sorted and
+files sorted inside, so the same directory always composes the same bytes. Family naming follows
+the Fontsource convention (dashes → spaces, each word capitalized: `geist-mono` → `Geist Mono`).
+`font-weight`/`font-style` come from the filename (`thin` 100 … `black` 900, `italic` when named,
+400 when no weight keyword is present); a `-variable` file is declared `font-weight: 100 900` plus
+`font-stretch: normal`. `format()` maps `ttf` → `truetype`, `otf` → `opentype`, `woff2`/`woff`
+as-is. Current tree: **8 families, 19 files → 8 `--font-*` variables and 19 `@font-face` rules**,
+4 038 020 bytes of binaries.
+
+**`--font-*` contract (addition received during this unit).** The `:root` block publishes one
+variable per delivered family named after its directory: `--font-inter`, `--font-open-sans`,
+`--font-geist-mono`. Variables exist only for families that actually ship, and the six presets in
+`src/shared/schema/definition.ts` consume them.
+
+**Decision: the fallback form, not a bare `var()`.** A `font-family` that contains a `var()` which
+resolves to nothing is *invalid at computed-value time* (CSS Variables §3.1), so the property
+inherits instead of falling through the rest of the list — the preset would lose its whole stack,
+not just the first family. A bare `var(--font-inter), system-ui` is therefore unsafe in exactly the
+two states this feature allows: no `fonts/` directory, and the preview path, which composes no
+`fonts.css` at all. Shipped instead: `var(--font-inter, "Inter")`, which substitutes the literal
+family when the variable is undefined and stays valid in every state, keeps the variable as the
+remap hook, and needs no ordering guarantee. Professional and Modern now read
+`var(--font-inter, "Inter")`, Corporate `var(--font-open-sans, "Open Sans")`; Elegant, Executive
+and Minimal keep `Georgia, "Times New Roman", serif` and `system-ui, -apple-system, sans-serif`
+literal, because `fonts/` carries no serif family and substituting a sans face would be a lie about
+the preset. A test pins the form: every `var(--font-*)` in a preset must carry a quoted fallback,
+so the bare form cannot come back. This edge is reasoned from the CSS specification, not observed
+in a browser on this host — the log states it as unverified below.
+
+**Composition.** `composeDocument` gains `fonts`; when the list is non-empty it appends a
+`fonts.css` asset **after** `global.css`, `theme.css` and `template.css`, so the fourth `<link>`
+is last, and it returns the binaries as `ComposedDocument.fonts`. The reference validator now
+resolves against stylesheet names **and** font part names, so `url("fonts/inter/inter-variable.ttf")`
+inside theme or template CSS is accepted when that font ships, still `PDF_STUDIO_ASSET_MISSING`
+when it does not. Every existing safety rule is untouched: `<script>` and `on*` are stripped, a
+remote `url()`/`@import`/attribute is `PDF_STUDIO_REMOTE_RESOURCE` even with fonts delivered, and
+`data:` payloads stay restricted to the five image types. `DocumentAsset` stays text-only; the
+smaller change was a parallel `fonts` array rather than a discriminated union, which keeps
+`inlineStylesheets` (the preview) and the existing text-part loop untouched.
+
+**Part names: `/` allowed, names not flattened.** A delivered font must be addressed at
+`fonts/<family>/<file>` from inside the document, and a flattened part name
+(`inter-inter-variable.ttf`) would silently disagree with the `url()` a theme writes. So
+`PART_NAME` became a per-segment check: every segment matches `[A-Za-z0-9._-]+` and no segment is
+`.` or `..`, which still refuses `bad name`, `/absolute.css`, `fonts//x.css` and `fonts/../x.css`,
+and its diagnostic now says so. The new rule is a superset of the old one for every real name
+(the old regex admitted `.`/`..`, which no caller produced), which is why the merge path, which
+shares the parser, needed no change and its tests pass unchanged.
+
+**Engine.** `convertHtml` accepts `fonts` and appends each binary as its own `files` part after the
+stylesheets, with its font content type and its exact bytes; the whole payload is validated
+before the fetch, as before.
+
+**Pipeline and the two entries.** `GenerateDependencies.fonts` is optional so the preview and the
+existing tests keep composing without fonts; `pipeline.ts` reads the tree once, passes it to
+`composeDocument`, then to `convertHtml`. `runFlowOperation` and `mountEndpoint` gained a `fonts`
+port defaulting to `createFontsSource()`. `src/endpoint/` and `src/operation/` were touched only
+for that wiring, as the unit's scope note allowed. The preview still composes without fonts: an
+HTML preview in the editor's browser cannot resolve a part name, and inlining 4 MB of binaries
+into a preview response is not a trade this unit makes (documented in `fonts/README.md`).
+
+**Docs and repository hygiene.** `fonts/README.md` rewritten: the drop point now works, the layout
+uses the real TTF names, the `--font-*` table and the fallback rule are documented, the limitation
+paragraph is gone, and remote/`data:` refusals and the preview gap stay stated. `fonts/.gitignore`
+(`*.ttf`, `*.otf`, `*.woff`, `*.woff2`) keeps the operator's 4 MB of downloads out of history while
+this README and `.gitkeep` stay tracked — the root `.gitignore` is outside this unit's edit
+surfaces and was not touched. `DESIGN.md` gained a “Delivered families (`--font-*`)” section, the
+updated preset stacks and the corrected link-order paragraph; `docs/configuration.md` documents
+`PDF_STUDIO_FONTS_DIR` and the fourth part; `README.md` no longer claims a `url()` into `fonts/` is
+refused.
+
+**Evidence.** RED: `node --test test/generate/fonts.test.js test/generate/document.test.js
+test/generate/gotenberg.test.js test/generate/pipeline.test.js test/shared/validation.test.js
+test/hook/plan.test.js` → the three files that exercise fonts fail to load with
+`ERR_MODULE_NOT_FOUND` for `src/generate/fonts.ts`, plus 4 named failures: the pipeline's scan/part
+test, the pipeline's themed-font test, the validation test (a slashed part name was refused) and
+the preset test (the seeds were still literal). GREEN: `node --test test/` → **276 pass / 0 fail**
+(251 before this unit + 25 new: 14 in `test/generate/fonts.test.js`, 4 in `document`, 2 in
+`gotenberg`, 4 in `pipeline`, 1 in `hook/plan`). `npx tsc --noEmit` exits 0 and `npm run build`
+exits 0. Probes against the real `fonts/` directory (read-only, no host): `loadFonts` →
+`families: geist-mono, geist, inter, jetbrains-mono, lato, open-sans, poppins, roboto`,
+`files: 19 rules: 19 variables: 8`; composing that tree yields
+`assets: global.css, theme.css, fonts.css`, `links: global.css, theme.css, fonts.css`, and the
+multipart form carries 23 parts ending in `files:fonts/roboto/roboto-variable.ttf (font/ttf)`.
+
+Two existing assertions changed by design: the `bad/name` refusal in the validation tests (a slash
+is now a valid separator between addressable segments, so the refused examples are `bad name`,
+`../escape.css`, `fonts//empty.css`, `/absolute.css`, `fonts/../x.css`, `fonts/./x.css`), and
+`test/endpoint/entry.test.js` / `test/operation/handler.test.js` now inject an empty font port so
+the suite never reads the operator's gitignored files. Every other existing test passes unchanged.
+
+**Not verified in this unit.** (1) That Gotenberg 9 writes a multipart filename containing a slash
+as a subdirectory, so `fonts/<family>/<file>` is reachable from `fonts.css`; the request is
+well-formed and the part is validated, but the engine's on-disk layout was not observed on a live
+host in this unit — a deployment that shows the wrong font must check this first. (2) The CSS
+“invalid at computed-value time” rule behind the fallback decision, reasoned from the
+specification rather than rendered in a browser here. (3) The printed result of a delivered family
+on a live 12.2 + Gotenberg host, and the preview gap above.

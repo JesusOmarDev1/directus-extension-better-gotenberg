@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { runFlowOperation } from '../../src/operation/handler.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import { fakeDataPort, fakeHttp, filenames, partText, pdfBytes, settings } from '../generate/support.js';
+import { emptyFonts, fakeDataPort, fakeHttp, filenames, partText, pdfBytes, settings } from '../generate/support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 };
 
@@ -45,7 +45,7 @@ function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE
 		http: t.http,
 		httpCalls: t.calls,
 		files,
-		overrides: { data, http: t.http, files: files.port, now: () => new Date('2024-05-01T10:20:30.000Z') },
+		overrides: { data, http: t.http, files: files.port, fonts: emptyFonts(), now: () => new Date('2024-05-01T10:20:30.000Z') },
 	};
 }
 
@@ -57,7 +57,7 @@ test('S3: the operation fails closed before any work while initialization has no
 	const files = fakeFiles();
 
 	await assert.rejects(
-		() => runFlowOperation({ collection: 'invoices', ids: ['r1'] }, context, { data, http: fakeHttp().http, files: files.port }),
+		() => runFlowOperation({ collection: 'invoices', ids: ['r1'] }, context, { data, http: fakeHttp().http, files: files.port, fonts: emptyFonts() }),
 		(error) => {
 			assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
 			assert.match(error.message, /expected interface "input-code"/);

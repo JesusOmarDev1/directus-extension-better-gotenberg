@@ -1,4 +1,6 @@
 import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './diagnostics.ts';
+import { FONTS_STYLESHEET, fontsStylesheet } from './fonts.ts';
+import type { FontFile } from './fonts.ts';
 
 /**
  * Document composition.
@@ -80,6 +82,8 @@ export type ComposedDocument = {
 	html: string;
 	/** The files sent beside it, addressed by the names used in `html`. */
 	assets: DocumentAsset[];
+	/** The font binaries `fonts.css` addresses (S13); empty when no family is delivered. */
+	fonts: readonly FontFile[];
 };
 
 export type ComposeInput = {
@@ -91,12 +95,21 @@ export type ComposeInput = {
 	footerHtml?: string | null;
 	templateCss?: string | null;
 	themeCss?: string | null;
+	/**
+	 * The delivered font files (S13). Their `fonts.css` is composed here, last, so a theme
+	 * or a template stylesheet can address `fonts/<family>/<file>` by name.
+	 */
+	fonts?: readonly FontFile[] | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
 };
 
 export function composeDocument(input: ComposeInput): ComposedDocument {
-	const assets = buildAssets(input);
+	const fonts = input.fonts ?? [];
+	const assets = buildAssets(input, fonts);
+	// A font is addressed by its part name, so a stylesheet may `url()` it directly and the
+	// composed `fonts.css` resolves against the same set.
+	const names = new Set([...assets.map((asset) => asset.name), ...fonts.map((font) => font.name)]);
 	// Scripts are removed first, so a script element neither runs nor produces a
 	// confusing "remote resource" diagnostic for the file it wanted to load.
 	const header = composeSection(input.headerHtml, 'pdf-studio-header');
@@ -104,9 +117,9 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 	const footer = composeSection(input.footerHtml, 'pdf-studio-footer');
 	const content = [header, body, footer].filter((part): part is string => part !== null).join('\n');
 
-	assertReferences(content, assets, 'an attribute of the template', input.locale);
+	assertReferences(content, names, 'an attribute of the template', input.locale);
 
-	for (const asset of assets) assertStylesheetReferences(asset.text, assets, asset.name, input.locale);
+	for (const asset of assets) assertStylesheetReferences(asset.text, names, asset.name, input.locale);
 
 	const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
 
@@ -115,6 +128,7 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 			.concat([content, '</body>', '</html>', ''])
 			.join('\n'),
 		assets,
+		fonts,
 	};
 }
 
@@ -125,7 +139,7 @@ function composeSection(html: string | null | undefined, className: string): str
 	return `<div class="${className}">\n${stripExecutable(html)}\n</div>`;
 }
 
-function buildAssets(input: ComposeInput): DocumentAsset[] {
+function buildAssets(input: ComposeInput, fonts: readonly FontFile[]): DocumentAsset[] {
 	const assets: DocumentAsset[] = [
 		{ name: GLOBAL_STYLESHEET, contentType: 'text/css', text: PRINT_DEFAULTS },
 	];
@@ -141,6 +155,12 @@ function buildAssets(input: ComposeInput): DocumentAsset[] {
 	}
 
 	if (templateCss !== null) assets.push({ name: TEMPLATE_STYLESHEET, contentType: 'text/css', text: templateCss });
+
+	// Fonts come last: `@font-face` rules do not depend on order, but the family variables
+	// the stylesheet publishes are what a theme and a template stack read.
+	if (fonts.length > 0) {
+		assets.push({ name: FONTS_STYLESHEET, contentType: 'text/css', text: fontsStylesheet(fonts) });
+	}
 
 	return assets;
 }
@@ -215,12 +235,10 @@ function asStylesheet(value: string | null | undefined): string | null {
 
 function assertReferences(
 	html: string,
-	assets: readonly DocumentAsset[],
+	names: ReadonlySet<string>,
 	origin: string,
 	locale?: string | null,
 ): void {
-	const names = new Set(assets.map((asset) => asset.name));
-
 	for (const match of html.matchAll(REFERENCE_ATTRIBUTE)) {
 		const attribute = match[1].toLowerCase();
 		const value = match[2] ?? match[3] ?? match[4] ?? '';
@@ -239,12 +257,10 @@ function assertReferences(
 
 function assertStylesheetReferences(
 	css: string,
-	assets: readonly DocumentAsset[],
+	names: ReadonlySet<string>,
 	origin: string,
 	locale?: string | null,
 ): void {
-	const names = new Set(assets.map((asset) => asset.name));
-
 	for (const match of css.matchAll(STYLESHEET_URL)) {
 		resolveReference(match[1] ?? match[2] ?? match[3] ?? '', names, `url() in ${origin}`, locale);
 	}

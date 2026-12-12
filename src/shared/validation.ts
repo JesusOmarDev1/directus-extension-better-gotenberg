@@ -15,8 +15,19 @@ import { optionsInvalid, payloadInvalid, settingsInvalid } from './errors.ts';
  * stringified, because a silently coerced setting is a silently wrong document.
  */
 
-/** What a part name may contain: the engine addresses files by this name. */
-const PART_NAME = /^[A-Za-z0-9._-]+$/;
+/**
+ * The characters a part name may use, per path segment.
+ *
+ * The engine addresses a file by this name, and a delivered font is addressed as
+ * `fonts/<family>/<file>` (S13), so a separator is allowed between ordinary segments:
+ * no leading slash, no empty segment and no relative segment, which keeps a name from
+ * addressing anything outside the request's own working directory.
+ */
+const PART_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+function isPartName(value: string): boolean {
+	return value.split('/').every((segment) => PART_SEGMENT.test(segment) && segment !== '.' && segment !== '..');
+}
 
 /** An absolute `http`/`https` URL that names a host. */
 function isHttpUrl(value: string): boolean {
@@ -143,7 +154,7 @@ export function parseOperationOptions(input: unknown): ValidatedOperationOptions
 // #region Gotenberg payload
 
 /** One multipart part, as the engine receives it: only the name is constrained. */
-const gotenbergPartSchema = v.object({ name: v.pipe(v.string(), v.regex(PART_NAME)) });
+const gotenbergPartSchema = v.object({ name: v.pipe(v.string(), v.check(isPartName)) });
 
 const gotenbergPartsSchema = v.pipe(v.array(gotenbergPartSchema), v.minLength(1));
 
@@ -166,10 +177,11 @@ function isStagesJson(value: string): boolean {
 const stagesSchema = v.pipe(v.string(), v.check(isStagesJson));
 
 /**
- * The conversion payload: `index.html` plus the stylesheets, and no other names.
+ * The conversion payload: `index.html` plus the stylesheets and the delivered fonts, and
+ * no other names.
  *
- * A name the engine cannot address (`bad/name`) would make the engine reject the whole
- * request, so it is refused here, before anything leaves the process.
+ * A name the engine cannot address (`bad name`, `../escape.css`) would make the engine
+ * reject the whole request, so it is refused here, before anything leaves the process.
  */
 export const gotenbergConvertRequestSchema = v.pipe(
 	v.object({
@@ -217,7 +229,7 @@ function describePartsIssue(issue: v.BaseIssue<unknown>, parts: readonly Gotenbe
 	if (named !== null) {
 		const name = parts[Number(named[1])]?.name ?? '';
 
-		return `the part name "${name}" is not accepted by the engine: only letters, digits, dot, underscore and hyphen are allowed.`;
+		return `the part name "${name}" is not accepted by the engine: only letters, digits, dot, underscore, hyphen and a single slash between folders are allowed.`;
 	}
 
 	if (path === 'parts') return 'the payload carries no file parts.';

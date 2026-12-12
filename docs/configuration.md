@@ -75,10 +75,12 @@ PDF Studio writes the shell; the template supplies the body:
 - `global.css` — PDF Studio's print defaults: A4 portrait with 12 mm margins on every side.
 - `theme.css` — the theme's `css`, when the template has a readable theme.
 - `template.css` — the template's `css` field, when it is not empty.
+- `fonts.css` — one `:root` block naming every delivered family plus one `@font-face` per font
+  file, when the operator's font directory holds at least one font (see [Fonts](#fonts)).
 
 The assets are sent as multipart form data under `files`, in the order `global.css`,
-`theme.css`, then `template.css`, to `POST {gotenberg_url}/forms/chromium/convert/html` with
-`preferCssPageSize=true`. This lets Chromium honor page settings from the template stylesheet.
+`theme.css`, `template.css`, then `fonts.css` and its font binaries, to
+`POST {gotenberg_url}/forms/chromium/convert/html` with `preferCssPageSize=true`. This lets Chromium honor page settings from the template stylesheet.
 A theme cannot define `@page`; generation fails with an actionable `PDF_STUDIO_TEMPLATE_INVALID`
 diagnostic so page rules belong to template CSS. A template that omits `@page` inherits the
 A4 portrait and 12 mm defaults. A merge sends the converted PDFs to
@@ -92,3 +94,25 @@ Two safety rules apply to the template body before it is sent:
   or in a stylesheet (`src`, `href`, `srcset`, `url()`, `@import`) fails the whole generation.
   A `data:` image is allowed after its media type and base64 payload are validated; PNG, JPEG,
   GIF, WEBP and AVIF only.
+
+## Fonts
+
+Fonts are configuration without a collection: the operator drops files into a directory and the
+next generation carries them.
+
+- **Where.** `PDF_STUDIO_FONTS_DIR`, or `fonts/` below the API process' working directory when it
+  is unset. It is resolved on every request, not at startup, so a host that mounts fonts somewhere
+  else only needs the variable.
+- **What is read.** The first level of subdirectories under that path, one family per directory,
+  and only `.ttf`, `.otf`, `.woff` and `.woff2` files. Names may use letters, digits, dot,
+  underscore and hyphen; anything else (this includes the README, dotfiles and nested
+  directories) is skipped. The tree is scanned once per generation request.
+- **A missing directory is not an error.** The document is generated with no font part and the
+  request succeeds.
+- **What is sent.** A `fonts.css` part, after the stylesheets, with one `@font-face` per file and
+  one `--font-<directory>` variable per family, plus each file as a binary multipart part named
+  `fonts/<family>/<file>`. Nothing is fetched from a network: a remote `url()` in a stylesheet is
+  still `PDF_STUDIO_REMOTE_RESOURCE`.
+
+The layout, the weight/style inference and the `--font-*` contract are in
+[fonts/README.md](../fonts/README.md).

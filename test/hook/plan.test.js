@@ -294,3 +294,28 @@ test('S10: an installation without the two blocks plans exactly those two additi
 		['pdf_templates.header_html', 'pdf_templates.footer_html'],
 	);
 });
+
+test('S13: the presets name a delivered family through --font-*, always with a literal fallback', () => {
+	const byName = Object.fromEntries(THEME_SEEDS.map((theme) => [theme.name, theme.css]));
+
+	// Delivered families exist in fonts/ for the sans presets that already expected one.
+	assert.match(byName.Professional, /--pdf-font-family: var\(--font-inter, "Inter"\), "Helvetica Neue", Arial, sans-serif;/);
+	assert.match(byName.Corporate, /--pdf-font-family: var\(--font-open-sans, "Open Sans"\), "Segoe UI", Arial, sans-serif;/);
+	assert.match(byName.Modern, /--pdf-font-family: var\(--font-inter, "Inter"\), system-ui, sans-serif;/);
+
+	// The serif presets keep their serif character: fonts/ carries no serif family, and
+	// Georgia ships with the engine's Chromium.
+	for (const name of ['Elegant', 'Executive']) {
+		assert.match(byName[name], /--pdf-font-family: Georgia, "Times New Roman", serif;/, name);
+	}
+
+	assert.match(byName.Minimal, /--pdf-font-family: system-ui, -apple-system, sans-serif;/);
+
+	// A bare var() would make font-family invalid at computed-value time when the family
+	// is not delivered, so every reference carries its own fallback.
+	for (const theme of THEME_SEEDS) {
+		for (const match of theme.css.matchAll(/var\(--font-[a-z0-9-]+([^)]*)\)/g)) {
+			assert.match(match[1], /^,\s*"[^"]+"$/, `${theme.name}: ${match[0]} needs a quoted fallback family`);
+		}
+	}
+});

@@ -3,11 +3,13 @@ import { getFailure, isReady } from '../shared/readiness.ts';
 import { invalidConfiguration, notReady } from '../shared/errors.ts';
 import { noRecords, uploadFailed } from '../generate/diagnostics.ts';
 import { createHttpPort } from '../generate/http.ts';
+import { createFontsSource } from '../generate/fonts-node.ts';
 import { generate } from '../generate/pipeline.ts';
 import { operationDataPort } from './data.ts';
 import { createFilesPort } from './files.ts';
 import { parseOperationOptions } from '../shared/validation.ts';
 import { parseRecordIds, runFolderName } from './options.ts';
+import type { FontsDependencies } from '../generate/pipeline.ts';
 import type { DataPort } from '../generate/types.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
 import type { OperationDataContext } from './data.ts';
@@ -44,6 +46,8 @@ export type OperationPorts = {
 	data?: DataPort;
 	http?: HttpPort;
 	files?: FilesPort;
+	/** The operator's font tree (S13); production resolves it from the host. */
+	fonts?: FontsDependencies | null;
 	now?: () => Date;
 };
 
@@ -80,6 +84,7 @@ export async function runFlowOperation(
 	const data = ports.data ?? operationDataPort(context);
 	const http = ports.http ?? createHttpPort();
 	const files = ports.files ?? createFilesPort(context);
+	const fonts = ports.fonts === undefined ? createFontsSource() : ports.fonts;
 	const now = ports.now ?? (() => new Date());
 
 	// A failure here throws before the Files port is touched: the run leaves nothing.
@@ -92,7 +97,7 @@ export async function runFlowOperation(
 			filenameSuffix: options.filename_suffix ?? null,
 			locale,
 		},
-		{ data, http },
+		{ data, http, fonts },
 	);
 
 	try {

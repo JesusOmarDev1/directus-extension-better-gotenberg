@@ -107,3 +107,70 @@ export function filenames(partList) {
 export function partText(part) {
 	return decoder.decode(part.bytes);
 }
+
+/**
+ * An `FsPort` over an in-memory tree (S13).
+ *
+ * `tree` maps a directory path to its entries (`{ name, directory }`) and `files` maps a
+ * file path to its bytes. A path the tree does not hold rejects like the real port does,
+ * which is how the tests exercise a missing `fonts/` directory.
+ */
+export function fakeFontFs(tree = {}, files = {}) {
+	const calls = { list: [], read: [] };
+
+	return {
+		calls,
+		async list(path) {
+			calls.list.push(path);
+
+			const entries = tree[path];
+
+			if (entries === undefined) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+
+			return entries;
+		},
+		async read(path) {
+			calls.read.push(path);
+
+			const bytes = files[path];
+
+			if (bytes === undefined) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+
+			return bytes;
+		},
+	};
+}
+
+/**
+ * The `fonts/` tree as the pipeline sees it: `{ inter: ['inter-variable.ttf'] }` plus the
+ * `rootEntries` the real directory also holds (this README and `.gitkeep` by default).
+ */
+export function fakeFontTree(spec = {}, { rootEntries, missingRoot = false } = {}) {
+	const tree = {};
+	const files = {};
+	const kept = rootEntries ?? [
+		{ name: 'README.md', directory: false },
+		{ name: '.gitkeep', directory: false },
+	];
+
+	if (!missingRoot) tree.fonts = [...kept, ...Object.keys(spec).map((family) => ({ name: family, directory: true }))];
+
+	for (const [family, entries] of Object.entries(spec)) {
+		tree[`fonts/${family}`] = entries.map((entry) =>
+			typeof entry === 'string' ? { name: entry, directory: false } : entry,
+		);
+
+		for (const entry of entries) {
+			if (typeof entry !== 'string') continue;
+
+			files[`fonts/${family}/${entry}`] = encoder.encode(`bytes:${family}/${entry}`);
+		}
+	}
+
+	return fakeFontFs(tree, files);
+}
+
+/** A pipeline `fonts` dependency with no delivered family, for tests that do not exercise fonts. */
+export function emptyFonts() {
+	return { fs: fakeFontTree({}) };
+}

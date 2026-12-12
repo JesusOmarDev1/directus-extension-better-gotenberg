@@ -69,10 +69,12 @@ URL fixed at publish time. `MARKETPLACE_TRUST` is **instance-wide**: it is not t
 to this package, it is trust granted to every non-sandboxed extension installed later on that
 instance.
 
-**Fonts** — the bundle never fetches a font at runtime: drop the Fontsource files you download
-into `fonts/` (`fonts/<family>/<name>.woff2` + `.woff`) and reference them from theme CSS; in
-this cycle the converter request carries only the three stylesheets, so a `url()` pointing at a
-`fonts/` file is refused — see [fonts/README.md](fonts/README.md).
+**Fonts** — the bundle never fetches a font at runtime. Drop the files you download into
+`fonts/<family>/` (`.ttf`, `.otf`, `.woff`, `.woff2`) and every generation sends them inside the
+request: a `fonts.css` part with one `@font-face` per file and a `--font-<family>` variable per
+family, plus the binaries. Presets that name a delivered family read it through that variable —
+`var(--font-inter, "Inter")` — so the stack stays valid when the family is not installed. See
+[fonts/README.md](fonts/README.md).
 
 On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` unless
 `CHOKIDAR_USEPOLLING=true` is set; without it, a rebuild is only loaded on restart.

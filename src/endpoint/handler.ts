@@ -7,7 +7,7 @@ import { PdfStudioError, notReady } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid } from './diagnostics.ts';
 import type { ComposedDocument } from '../generate/document.ts';
-import type { HttpPort } from '../generate/gotenberg.ts';
+import type { GenerateDependencies } from '../generate/pipeline.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
 
 /**
@@ -140,10 +140,12 @@ export type DocumentRequest = {
 	templateId?: string | null;
 };
 
-export type DocumentDependencies = {
-	data: DataPort;
-	http: HttpPort;
-};
+/**
+ * What generation needs here: the request's data port, the engine transport and the
+ * operator's font tree (S13). The preview path passes no fonts: an HTML preview in the
+ * editor's browser cannot resolve a part name, so it composes the stylesheets only.
+ */
+export type DocumentDependencies = GenerateDependencies;
 
 /**
  * Generates the deliverable for one record or a selection and returns it as bytes.

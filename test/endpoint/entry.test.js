@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import endpoint, { mountEndpoint } from '../../src/endpoint/index.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import { fakeHttp, pdfBytes } from '../generate/support.js';
+import { emptyFonts, fakeHttp, pdfBytes } from '../generate/support.js';
 
 const ROUTES = ['/preview/:collection/:id', '/document/:collection/:id', '/document/:collection'];
 
@@ -257,7 +257,7 @@ test('S6: one record streams one PDF, with the content type and download name th
 	const host = fakeHost({ templates: [TEMPLATE] });
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: transport.http });
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
 
@@ -285,7 +285,7 @@ test('S7: an editor without pdf_settings access can still generate and stream a 
 	const transport = fakeHttp();
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: transport.http });
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 	const res = await call(
 		router,
@@ -313,7 +313,7 @@ test('S7: settings are read as system while every user data read keeps the reque
 	});
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: fakeHttp().http });
+	mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
 
 	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
 
@@ -357,7 +357,7 @@ test('S6/S7: a failure body never carries a settings value', async () => {
 	const transport = fakeHttp(() => ({ status: 424, ok: false, traceId: 'trace-7', message: 'engine refused' }));
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: transport.http });
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
 
@@ -380,7 +380,7 @@ test('S6: a selection streams one ZIP, from a repeated id and from a comma separ
 		const transport = fakeHttp();
 		const router = fakeRouter();
 
-		mountEndpoint(router, host.context, { http: transport.http });
+		mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 		const res = await call(router, '/document/:collection', request({ params: { collection: 'invoices' }, query }));
 
@@ -399,7 +399,7 @@ test('S2/S6: the template query parameter selects the template and reads its req
 	const transport = fakeHttp();
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: transport.http });
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 	await call(
 		router,
@@ -418,7 +418,7 @@ test('S6: a generation failure answers a neutral error and never a half written 
 	const host = fakeHost({ templates: [TEMPLATE] });
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: transport.http });
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
 	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
 
@@ -438,7 +438,7 @@ test('S7: a request without an identity is refused before any read, so no system
 	const host = fakeHost({ templates: [TEMPLATE] });
 	const router = fakeRouter();
 
-	mountEndpoint(router, host.context, { http: fakeHttp().http });
+	mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
 
 	for (const accountability of [null, 'absent']) {
 		const request_ = { params: { collection: 'invoices', id: 'r1' }, query: {} };

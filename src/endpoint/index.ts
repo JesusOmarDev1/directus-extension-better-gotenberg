@@ -1,6 +1,7 @@
 import { defineEndpoint } from '@directus/extensions-sdk';
 
 import { createHttpPort } from '../generate/http.ts';
+import { createFontsSource } from '../generate/fonts-node.ts';
 import { endpointDataPort } from './data.ts';
 import { unidentifiedRequest } from './diagnostics.ts';
 import {
@@ -14,6 +15,7 @@ import {
 } from './handler.ts';
 import type { Requester } from './handler.ts';
 import type { Router, Request, Response } from 'express';
+import type { FontsDependencies } from '../generate/pipeline.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
 
@@ -60,6 +62,8 @@ export type EndpointContext = {
 /** Ports a test may replace; production builds them from the host. */
 export type EndpointPorts = {
 	http?: HttpPort;
+	/** The operator's font tree (S13); production resolves it from the host. */
+	fonts?: FontsDependencies | null;
 };
 
 /** The parts of the request this endpoint reads. */
@@ -84,6 +88,7 @@ const LOCALE_HEADER = 'Directus-Locale';
 
 export function mountEndpoint(router: Router, context: EndpointContext, ports: EndpointPorts = {}): void {
 	const http = ports.http ?? createHttpPort();
+	const fonts = ports.fonts === undefined ? createFontsSource() : ports.fonts;
 	const log = logFailure(context.logger);
 
 	/** The readiness audience of one request: never a read, only a flag the host set. */
@@ -154,7 +159,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					ids: request.params?.id,
 					templateId: optionalText(request.query?.template),
 				},
-				{ data: dataFor(request), http },
+				{ data: dataFor(request), http, fonts },
 				requester,
 			);
 
@@ -176,7 +181,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					ids: parseSelection(request.query?.id),
 					templateId: optionalText(request.query?.template),
 				},
-				{ data: dataFor(request), http },
+				{ data: dataFor(request), http, fonts },
 				requester,
 			);
 

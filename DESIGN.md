@@ -22,15 +22,18 @@ carries a one-line summary in Spanish as stored data.
 
 | Theme | Font stack | Accent | Headings | Table border | Fits |
 | --- | --- | --- | --- | --- | --- |
-| Professional | `"Helvetica Neue", Arial, sans-serif` | navy `#1f3a5f` | uppercase, `0.04em` tracking | `1px solid #d5dbe3` | Neutral business documents: invoices, order confirmations, statements. |
-| Corporate | `"Segoe UI", Arial, sans-serif` | azure `#0f62fe` | unchanged case | `1px solid #c6d3f0`, header row on `#eaf0fb` | Client-facing reports where a banded table header helps scanning long line-item tables. |
+| Professional | `var(--font-inter, "Inter"), "Helvetica Neue", Arial, sans-serif` | navy `#1f3a5f` | uppercase, `0.04em` tracking | `1px solid #d5dbe3` | Neutral business documents: invoices, order confirmations, statements. |
+| Corporate | `var(--font-open-sans, "Open Sans"), "Segoe UI", Arial, sans-serif` | azure `#0f62fe` | unchanged case | `1px solid #c6d3f0`, header row on `#eaf0fb` | Client-facing reports where a banded table header helps scanning long line-item tables. |
 | Elegant | `Georgia, "Times New Roman", serif` | bronze `#7a5c3e` | italic | `1px solid #e4dbd0` | Editorial output: certificates, letters, quotes with fine rules. |
 | Executive | `Georgia, "Times New Roman", serif` | deep navy `#14213d` | uppercase, `0.1em` tracking | `1px solid #ccd2e0` | High-contrast formal documents: board proposals, contracts, cover statements. |
 | Minimal | `system-ui, -apple-system, sans-serif` | ink `#111111` | unchanged case | `1px solid #e5e5e5` | The least opinionated base; anything where the template's own layout should carry the design. |
-| Modern | `"Inter", system-ui, sans-serif` | violet `#5b21b6` | lowercase, `0.01em` tracking | `1px solid #ddd6fe` | Contemporary product material: spec sheets, changelogs, marketing-adjacent reports. |
+| Modern | `var(--font-inter, "Inter"), system-ui, sans-serif` | violet `#5b21b6` | lowercase, `0.01em` tracking | `1px solid #ddd6fe` | Contemporary product material: spec sheets, changelogs, marketing-adjacent reports. |
 
-A font family named in a preset must exist in the engine's Chromium or be installed by the
-operator (see [Fonts](#fonts)); a missing family falls through to the next name in the stack.
+A preset that names a delivered family reads it through the `--font-*` variable `fonts.css`
+publishes (see [Fonts](#fonts)) and always carries a fallback family beside it. A bare `var()`
+that resolves to nothing invalidates the whole `font-family` declaration, so the fallback is what
+keeps a stack usable on a host where that family was never installed. Serif presets keep
+`Georgia`, which the engine's Chromium carries; `fonts/` ships no serif family.
 
 ### What a preset actually sets
 
@@ -66,6 +69,22 @@ table { width: 100%; border-collapse: collapse; }
 th { background: var(--pdf-table-header-background, transparent); }
 td, th { border: var(--pdf-table-border); padding: 4pt 6pt; text-align: left; }
 ```
+
+## Delivered families (`--font-*`)
+
+`fonts.css`, composed from the operator's `fonts/` directory and linked **after** every other
+stylesheet, publishes one variable per delivered family plus one `@font-face` per file:
+
+| Directory | Variable | Family |
+| --- | --- | --- |
+| `fonts/inter/` | `--font-inter` | `Inter` |
+| `fonts/open-sans/` | `--font-open-sans` | `Open Sans` |
+| `fonts/geist-mono/` | `--font-geist-mono` | `Geist Mono` |
+
+The variable name is `--font-` plus the directory name, unchanged otherwise. It exists only
+while that family ships with the request, which is why a consumer writes
+`var(--font-inter, "Inter")`: the fallback keeps the declaration valid when the family is absent,
+and the variable lets an operator remap the family from theme CSS without editing a preset.
 
 ## Page geometry (`@page`)
 
@@ -141,15 +160,17 @@ index.html
     └── <div class="pdf-studio-footer">   rendered footer_html, when set
 ```
 
-Cascade follows that link order, so `template.css` is last and wins over `theme.css`, which
-wins over `global.css`. An absent theme or an empty template CSS removes its link instead of
-sending an empty file.
+Cascade follows that link order, so `template.css` is last of the three and wins over
+`theme.css`, which wins over `global.css`. An absent theme or an empty template CSS removes its
+link instead of sending an empty file. `fonts.css` follows all three, and carries only
+`@font-face` rules and the `--font-*` variables, so it changes no style of its own.
 
 ## Fonts
 
 The bundle never fetches a font at runtime: the engine gets what the request carries, and remote
-references are refused. Font files are installed by the operator, outside the bundle, and
-referenced from theme CSS — the expected layout and the current limitation are in
+references are refused. The operator's font files are scanned once per generation request and
+sent as binary parts beside `fonts.css`, so a family is delivered with the document rather than
+installed into the engine. The layout, the naming rules and the `--font-*` contract are in
 [fonts/README.md](fonts/README.md).
 
 ## Document safety, in design terms

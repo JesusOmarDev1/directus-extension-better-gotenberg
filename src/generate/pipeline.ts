@@ -3,10 +3,12 @@ import { invalidConfiguration } from '../shared/errors.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
 import { composeDocument } from './document.ts';
+import { loadFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
+import type { FsPort } from './fonts.ts';
 import type { DataPort, GenerateResult, RecordRow } from './types.ts';
 import type { HttpPort } from './gotenberg.ts';
 
@@ -39,6 +41,18 @@ export type GenerateRequest = {
 export type GenerateDependencies = {
 	data: DataPort;
 	http: HttpPort;
+	/**
+	 * Where the operator's font files are (S13). Absent means "this caller delivers no
+	 * fonts": the preview path and a test that does not exercise fonts send none.
+	 */
+	fonts?: FontsDependencies | null;
+};
+
+/** The font tree the pipeline scans once per run. */
+export type FontsDependencies = {
+	fs: FsPort;
+	/** The directory to scan; `fonts` by default. */
+	root?: string;
 };
 
 export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
@@ -82,6 +96,12 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const records = rows.map((row) => row as RecordRow);
 
+	// The font tree is read once for the whole run: every document of a batch addresses
+	// the same parts, and the directory is not scanned again per record.
+	const fonts = dependencies.fonts === undefined || dependencies.fonts === null
+		? []
+		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root });
+
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
 	const documents = records.map((record, index) => {
@@ -105,6 +125,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				footerHtml: template.footerHtml === null ? null : render(template.footerHtml),
 				templateCss: template.css,
 				themeCss: theme?.css ?? null,
+				fonts,
 				locale,
 			}),
 		};
@@ -121,6 +142,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				timeoutMs,
 				html: document.html,
 				assets: document.assets,
+				fonts: document.fonts,
 				label: document.label,
 			}),
 		});

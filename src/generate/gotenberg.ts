@@ -2,6 +2,7 @@ import { invalidConfiguration } from '../shared/errors.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
 import { engineFailed, engineTimeout } from './diagnostics.ts';
 import type { DocumentAsset } from './document.ts';
+import type { FontFile } from './fonts.ts';
 
 /**
  * The Gotenberg contract this bundle consumes (T4 risk item 3).
@@ -80,12 +81,15 @@ export type ConvertInput = {
 	timeoutMs: number;
 	html: string;
 	assets: readonly DocumentAsset[];
+	/** The delivered font files (S13); each one is a binary part of its own. */
+	fonts?: readonly FontFile[] | null;
 	/** Named in diagnostics, for example `record 42`. */
 	label?: string;
 };
 
 /** Converts one composed document and returns the PDF bytes. */
 export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
+	const fonts = input.fonts ?? [];
 	// The parts are what the engine addresses by name, so the payload is parsed before
 	// anything is sent (S12): a name the engine cannot address would fail the whole
 	// request after the document was already built.
@@ -94,7 +98,7 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		...input.assets.map((asset) => ({ name: asset.name, contentType: asset.contentType, text: asset.text })),
 	];
 
-	assertGotenbergConvertRequest(parts);
+	assertGotenbergConvertRequest([...parts.map((part) => ({ name: part.name })), ...fonts.map((font) => ({ name: font.name }))]);
 
 	const form = new FormData();
 
@@ -103,6 +107,11 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 
 	for (const part of parts.slice(1)) {
 		form.append('files', new Blob([part.text], { type: part.contentType }), part.name);
+	}
+
+	// A font is bytes, not text: it is appended after the stylesheets, in the same order.
+	for (const font of fonts) {
+		form.append('files', new Blob([exactBuffer(font.bytes)], { type: font.contentType }), font.name);
 	}
 
 	return post({

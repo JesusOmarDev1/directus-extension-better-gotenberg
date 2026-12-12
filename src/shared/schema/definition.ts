@@ -6,13 +6,23 @@ import type { DesiredSchema, ThemeSeed } from './types.ts';
  * They are inserted only when `pdf_themes` is created (or is still empty), never
  * updated: an edited preset survives every restart. Each one only sets custom
  * properties, so a template that references them keeps working after an edit.
+ *
+ * A preset that names a delivered family does it through the variable the composed
+ * `fonts.css` publishes (S13): `--font-<directory>`, for example `--font-inter` for
+ * `fonts/inter/`. Every reference carries a quoted fallback family, because a bare
+ * `var()` that resolves to nothing makes the whole `font-family` declaration invalid at
+ * computed-value time: the text would fall back to the engine default instead of the
+ * preset's stack. With the fallback the same declaration is valid whether the operator
+ * ships `fonts/inter/` or not, and the family is remappable from theme CSS by declaring
+ * `--font-inter` there. Serif presets keep Georgia, which the engine's Chromium carries:
+ * `fonts/` ships no serif family, so a variable there would point at nothing.
  */
 export const THEME_SEEDS: readonly ThemeSeed[] = [
 	{
 		name: 'Professional',
 		description: 'Sans serif sobria, azul marino y titulares en mayúsculas.',
 		css: `:root {
-  --pdf-font-family: "Helvetica Neue", Arial, sans-serif;
+  --pdf-font-family: var(--font-inter, "Inter"), "Helvetica Neue", Arial, sans-serif;
   --pdf-accent: #1f3a5f;
   --pdf-heading-transform: uppercase;
   --pdf-heading-letter-spacing: 0.04em;
@@ -23,7 +33,7 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
 		name: 'Corporate',
 		description: 'Azul corporativo, filas alternas y encabezado de tabla destacado.',
 		css: `:root {
-  --pdf-font-family: "Segoe UI", Arial, sans-serif;
+  --pdf-font-family: var(--font-open-sans, "Open Sans"), "Segoe UI", Arial, sans-serif;
   --pdf-accent: #0f62fe;
   --pdf-heading-transform: none;
   --pdf-table-border: 1px solid #c6d3f0;
@@ -66,7 +76,7 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
 		name: 'Modern',
 		description: 'Sans geométrica, acento violeta y titulares en minúsculas.',
 		css: `:root {
-  --pdf-font-family: "Inter", system-ui, sans-serif;
+  --pdf-font-family: var(--font-inter, "Inter"), system-ui, sans-serif;
   --pdf-accent: #5b21b6;
   --pdf-heading-transform: lowercase;
   --pdf-heading-letter-spacing: 0.01em;

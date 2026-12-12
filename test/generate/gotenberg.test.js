@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from '../../src/generate/gotenberg.ts';
-import { encoder, fakeHttp, filenames, partText, pdfBytes } from './support.js';
+import { loadFonts } from '../../src/generate/fonts.ts';
+import { encoder, fakeFontTree, fakeHttp, filenames, partText, pdfBytes } from './support.js';
 
 const PARTS = {
 	html: '<!DOCTYPE html>\n<html>\n<head>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n',
@@ -138,4 +139,42 @@ test('S4: the merge stage is reported with its own label', async () => {
 			return true;
 		},
 	);
+});
+
+test('S13: font binaries are sent as their own parts, after the stylesheets', async () => {
+	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf'] }));
+	const { calls, http } = fakeHttp();
+
+	await convert(http, { fonts });
+
+	assert.deepEqual(filenames(calls[0].parts), ['index.html', '', 'template.css', 'theme.css', 'fonts/inter/inter-variable.ttf']);
+
+	const font = calls[0].parts.at(-1);
+
+	assert.equal(font.name, 'files', 'a font travels under the same form field');
+	assert.equal(font.type, 'font/ttf');
+	assert.deepEqual([...font.bytes], [...fonts[0].bytes], 'the bytes are sent exactly');
+});
+
+test('S13: a font part name the engine cannot address is refused before the fetch', async () => {
+	const transport = fakeHttp();
+
+	await assert.rejects(
+		() =>
+			convertHtml({
+				http: transport.http,
+				baseUrl: 'http://gotenberg:3000',
+				timeoutMs: 30000,
+				html: '<!DOCTYPE html><html><body><p>x</p></body></html>',
+				assets: [],
+				fonts: [{ name: '../escape.ttf', contentType: 'font/ttf', bytes: encoder.encode('x') }],
+			}),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_PAYLOAD_INVALID');
+			assert.match(error.message, /escape\.ttf/);
+			return true;
+		},
+	);
+
+	assert.deepEqual(transport.calls, []);
 });
