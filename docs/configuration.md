@@ -1,0 +1,81 @@
+# Configuration
+
+Three collections carry the configuration. The initialization hook creates them; they are
+edited in the Studio like any other collection.
+
+## `pdf_settings` (singleton)
+
+One row. Generation reads it as system, so no role needs a permission on it. It is read on
+every run: a changed value applies to the next generation, with no restart.
+
+| Field | Type | Behavior |
+| --- | --- | --- |
+| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdfengines/merge`. Empty or malformed: `PDF_STUDIO_INVALID_CONFIGURATION`, nothing is generated. |
+| `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf`. |
+| `batch_size` | integer | Maximum records per run. Enforced when it is a positive number; empty means no cap of this kind. Above it: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is converted. |
+| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty or not positive falls back to 30 seconds. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
+
+A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
+reading any record.
+
+The bundle's Gotenberg calls are bounded by `timeout_seconds`; the engine's own ceiling is set
+in compose with `--api-timeout=60s`. Keep the engine ceiling above `timeout_seconds` so a slow
+conversion reports a timeout instead of a transport reset.
+
+## Names of generated files
+
+Two names exist per run, and they are different on purpose.
+
+**Operator-facing filename** (`{prefix}{suffix}.{pdf|zip}`):
+
+- Single record or merged output: the readable part is the record's `title`, then
+  `description`, then the record id, first non-empty wins.
+- ZIP of separate PDFs: the readable part is `{count}-documents`.
+- The operation's `Filename suffix` option replaces the readable part only. The configured
+  prefix is always kept.
+- Unsafe characters become `-`, runs collapse, the segment is trimmed and cut at 80 characters.
+  An empty result falls back to `document`.
+
+**Internal entry name** inside the ZIP and behind the merge order: `0001.pdf`, `0002.pdf`, …
+zero padded to four digits (more if the batch is larger). The engine orders a merge by
+filename, so selection order survives.
+
+## Bundled themes
+
+`pdf_themes` holds reusable CSS. A template points at exactly one theme through its `theme`
+field; templates without a theme render with their own `css` only.
+
+- The CSS is editable. A saved change applies to the next generation, because the theme is read
+  per run.
+- Six presets are seeded — Professional, Corporate, Elegant, Executive, Minimal, Modern. They
+  are only inserted into an **empty** collection, so an edited preset survives every restart,
+  and a deleted preset stays deleted while the collection still has any row. (Emptying the whole
+  collection brings the six presets back on the next start.)
+- The presets only set custom properties on `:root`, so a template that references them keeps
+  working after a preset is edited.
+- Copying a theme creates a new row. Templates keep pointing at the original: a copy does not
+  reassign anything.
+
+Deleting a theme that a template still references is **not** blocked yet. It is an open work
+item in the feature document (T6). Until it ships, check `pdf_templates.theme` before deleting.
+
+## What the document is made of
+
+PDF Studio writes the shell; the template supplies the body:
+
+- `index.html` — the composed document: head with `<meta charset="utf-8">`, the stylesheet
+  links, and the rendered template inside `<body>`.
+- `template.css` — the template's `css` field, when it is not empty.
+- `theme.css` — the theme's `css`, when the template has a readable theme.
+
+All three are sent as multipart form data under the field `files`, named exactly as above, to
+`POST {gotenberg_url}/forms/chromium/convert/html`. A merge sends the converted PDFs to
+`POST {gotenberg_url}/forms/pdfengines/merge`.
+
+Two safety rules apply to the template body before it is sent:
+
+- `<script>` elements and inline `on*` handlers are removed.
+- Anything that would make the engine fetch something is refused: a remote URL in an attribute
+  or in a stylesheet (`src`, `href`, `srcset`, `url()`, `@import`) fails the whole generation.
+  A `data:` image is allowed after its media type and base64 payload are validated; PNG, JPEG,
+  GIF, WEBP and AVIF only.

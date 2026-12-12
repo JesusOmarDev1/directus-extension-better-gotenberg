@@ -1,0 +1,153 @@
+# Template syntax
+
+A template is the HTML body of one document. PDF Studio owns everything around it: the
+`<!DOCTYPE>`, the `<head>` with `<meta charset="utf-8">`, the stylesheet links (`template.css`
+and `theme.css`) and the `<body>` wrapper.
+
+So a template contains body markup, not a page. A template that ships a full HTML document is
+not rejected — it is nested inside the body, which produces broken output. Do not paste a whole
+page in; paste what belongs in the body.
+
+Every form on this page is rendered as-is by the test suite, and the complete example below is
+the fixture the tests use.
+
+## A complete template
+
+```html
+<h1>Order {{ $number }}</h1>
+<p>{{ $customer.name }}</p>
+{{#if $notes}}<p class="notes">{{ $notes }}</p>{{else}}<p class="notes">Sin notas</p>{{/if}}
+<table>
+<thead><tr><th>Product</th><th>Quantity</th></tr></thead>
+<tbody>
+{{#each $lines padTo=4}}<tr><td>{{ @item.product }}</td><td>{{ @item.quantity }}</td></tr>
+{{blank}}<tr><td>—</td><td></td></tr>
+{{/each}}</tbody>
+</table>
+```
+
+With the record `{ number: 'OS-104', customer: { name: 'Alicia' }, notes: '', lines: [...] }` and
+two related lines, this renders two real rows and two blank rows, and the notes paragraph comes
+from the `{{else}}` branch.
+
+## Markers
+
+### Field values
+
+| Form | Meaning |
+| --- | --- |
+| `{{ $number }}` | A field of the selected record. |
+| `{{ $customer.name }}` | A dotted path into a nested object. |
+
+- Values print as text. `<`, `&` and `"` are escaped, so field content can never become
+  executable HTML.
+- A field that exists and is `null` prints nothing.
+- Numbers and booleans print as text (`3`, `true`).
+- An object or a list does not print; it is a template error.
+
+Example:
+
+```html
+<p>{{ $customer.name }}</p>
+```
+
+### Conditionals
+
+```html
+{{#if $value}}shown{{else}}hidden{{/if}}
+```
+
+- The first branch renders when the value is present and not empty. Hidden: `null`, `false`,
+  the empty string, whitespace-only strings, and empty lists. Shown: `0`, `true`, non-empty
+  strings, non-empty lists, objects.
+- `{{else}}` is optional:
+
+  ```html
+  {{#if $value}}shown{{/if}}
+  ```
+
+- The condition accepts a dotted path.
+
+### Loops
+
+```html
+{{#each $lines}}[{{ @item.product }}]{{/each}}
+```
+
+- The body repeats once per related item.
+- `{{ @item.product }}` reads the current item. It exists only in the loop body: outside a loop,
+  and inside the `{{else}}` or `{{blank}}` branches, it is rejected.
+- The root record stays reachable with `$field` inside the loop:
+
+  ```html
+  {{#each $lines}}{{ $number }}:{{ @item.product }};{{/each}}
+  ```
+
+- An `{{else}}` branch renders once when the list is empty:
+
+  ```html
+  {{#each $lines}}[{{ @item.n }}]{{else}}empty{{/each}}
+  ```
+
+- An `#if` may sit inside a loop and still sees both `@item` and the root record:
+
+  ```html
+  {{#each $lines}}{{#if @item.active}}{{ $number }}/{{ @item.product }}{{/if}}{{/each}}
+  ```
+
+- Loops cannot be nested.
+
+### Padding a table
+
+```html
+<tbody>{{#each $lines padTo=4}}<tr>{{ @item.n }}</tr>{{blank}}<tr>-</tr>{{/each}}</tbody>
+```
+
+- `padTo=N` with a `{{blank}}` branch renders the blank branch `N − items` times, after the real
+  rows. It never truncates: with `padTo=4`, zero items render four blank rows, two render two,
+  four render none, and six render six real rows and no blank row.
+- `{{blank}}` belongs to the loop body: it is written inside `{{#each}}…{{/each}}`, after the
+  rows.
+- `padTo` without `{{blank}}` is rejected. `padTo=0` is accepted and adds no blank row.
+
+## Whitespace
+
+The rendered output keeps the template's whitespace exactly: spaces, tabs and newlines around
+markers are preserved. If a line must disappear when a value is empty, put the marker and its
+markup on the same line, inside the conditional branch.
+
+## What is rejected, and when
+
+A template is validated **before any record is read**, so a structural mistake costs nothing:
+
+- a marker inside an HTML attribute — `<a href="{{ $name }}">x</a>` is not supported in this
+  cycle, because a marker cannot choose a value inside a tag;
+- a block that is opened and not closed, or closed with the wrong tag;
+- a duplicated `{{else}}`;
+- `{{blank}}` outside a loop with `padTo`;
+- an unknown marker or block type;
+- a marker with no field name (`{{ $ }}`);
+- `@item` outside the real branch of a loop;
+- nested loops;
+- `#each` over something that is not a list;
+- `{{#if}}` or `{{#each}}` without a path.
+
+An empty `html` field is rejected too: a template needs a body.
+
+## Content safety
+
+Before the document is sent to Gotenberg:
+
+- `<script>` elements and inline `on*` handlers are removed from the template body;
+- any reference that would make the engine fetch something is refused: a remote URL in `src`,
+  `href`, `poster`, `data`, `action`, `formaction`, `background` or `srcset`, and `url()` or
+  `@import` in a stylesheet. Referencing a file that is not sent with the request is refused
+  too;
+- a `data:` image is allowed once its media type and base64 payload are validated: PNG, JPEG,
+  GIF, WEBP or AVIF.
+
+## Not documented in this cycle
+
+Date markers and image markers are **not** part of the supported syntax. They are unratified in
+this cycle, so writing them here would document behavior nobody has agreed to keep. Images are
+literal `data:` URIs in the template only; there is no marker that pulls the image of a record.
