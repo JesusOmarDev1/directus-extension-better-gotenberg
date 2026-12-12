@@ -25,11 +25,11 @@ initialization hook that turn collection records into PDFs through Gotenberg.
 
 ## The rule set
 
-[`.agents/`](.agents/README.md) is the rule set this file defers to: architecture boundaries
-(`architecture.md`), conventions (`code.md`), product rules a refactor must not break
+[`.agents/rules/`](.agents/rules/README.md) is the rule set this file defers to: architecture
+boundaries (`architecture.md`), conventions (`code.md`), product rules a refactor must not break
 (`business.md`) and the verification gates (`verification.md`). Precedence is the feature
-document's `## Specs` first, then `.agents/`, then general style. The rules below are the short
-form; where both exist, `.agents/` is the detail.
+document's `## Specs` first, then `.agents/rules/`, then general style. The rules below are the short
+form; where both exist, `.agents/rules/` is the detail.
 
 ## Commands
 

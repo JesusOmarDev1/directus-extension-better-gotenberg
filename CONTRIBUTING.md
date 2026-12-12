@@ -63,7 +63,7 @@ Test-first, and the spec comes before both:
    `description`, and `css` that styles `:root` variables plus only the allowed
    element selectors — `src/shared/schema/preset-css.ts` validates the seed at module
    load and rejects `!important`, `@page` and any selector outside the closed set
-   (see `.agents/business.md` for the list). The preset must name a family that
+   (see `.agents/rules/business.md` for the list). The preset must name a family that
    `fonts/` delivers, through its `--font-*` variable with a quoted fallback.
 2. Update the pinned list and count in the tests that assert the seeds
    (`test/hook/plan.test.js`, `test/hook/initialize.test.js`), then extend
