@@ -63,8 +63,14 @@ field; templates without a theme render with their own `css` only.
 - Copying a theme creates a new row. Templates keep pointing at the original: a copy does not
   reassign anything.
 
-Deleting a theme that a template still references is **not** blocked yet. It is an open work
-item in the feature document (T6). Until it ships, check `pdf_templates.theme` before deleting.
+Deleting a theme that a template still references is blocked in the data path, not only in the
+Studio. The `pdf_templates.theme` foreign key is `ON DELETE RESTRICT`, so the delete fails
+whatever route it takes, and the hook's `pdf_themes.items.delete` filter refuses the whole
+selection with `PDF_STUDIO_THEME_IN_USE` (409) instead of letting a raw foreign-key error
+surface. Select another theme for those templates, then delete it; a theme no template
+references deletes normally. The guard and its limits are in
+[theme references and deletion](permissions.md#theme-references-and-deletion), and the code's
+status and fix are in the [error-code table](troubleshooting.md#error-codes).
 
 ## What the document is made of
 

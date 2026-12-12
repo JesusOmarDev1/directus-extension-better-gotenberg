@@ -69,7 +69,7 @@ function renderEach(node: EachNode, scope: Scope): string {
 	const inner: Scope = { ...scope, block: node.block };
 	const collection = resolveValue(node.path, inner, node);
 
-	if (!Array.isArray(collection)) throw new TemplateError(TEMPLATE_VALUE, 'el bucle espera una lista', node);
+	if (!Array.isArray(collection)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
 
 	if (collection.length === 0) {
 		if (node.alternate !== null) return renderNodes(node.alternate, { ...inner, item: null, hasItem: false });
@@ -134,11 +134,11 @@ function printValue(value: unknown, position: TemplatePosition): string {
 	if (typeof value === 'string') return value;
 	if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
 
-	throw new TemplateError(TEMPLATE_VALUE, 'el marcador no imprime una lista ni un objeto', position);
+	throw new TemplateError(TEMPLATE_VALUE, 'a marker cannot print a list or an object', position);
 }
 
 function unavailable(block: number | null, position: TemplatePosition): TemplateError {
-	const message = block === null ? 'campo no disponible' : `campo no disponible en el ${block}-ésimo bloque`;
+	const message = block === null ? 'field not available' : `field not available in block ${block}`;
 
 	return new TemplateError(TEMPLATE_VALUE, message, position);
 }

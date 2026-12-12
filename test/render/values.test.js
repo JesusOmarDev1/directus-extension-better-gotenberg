@@ -27,14 +27,14 @@ test('S4: a present null field prints nothing', () => {
 	assert.equal(renderTemplate('<p>{{ $notes }}</p>', { notes: null }), '<p></p>');
 });
 
-test('S5: an unavailable field reports campo no disponible without exposing the path', () => {
+test('S5: an unavailable field reports field not available without exposing the path', () => {
 	const template = '<h1>{{ $number }}</h1><p>{{ $missing }}</p>';
 
 	assert.throws(
 		() => renderTemplate(template, { number: 'OS-104' }),
 		(error) => {
 			assert.ok(error instanceof TemplateError);
-			assert.match(error.message, /campo no disponible/);
+			assert.match(error.message, /field not available/);
 			assert.ok(!error.message.includes('missing'), 'the message must not expose the field path');
 			assert.ok(!error.message.includes('<h1>'), 'the message must not expose template text');
 			assert.equal(error.line, 1);
@@ -44,11 +44,11 @@ test('S5: an unavailable field reports campo no disponible without exposing the 
 	);
 });
 
-test('S5: campo no disponible reports the first source block as 1-ésimo bloque', () => {
+test('S5: field not available reports the first source block as block 1', () => {
 	assert.throws(
 		() => renderTemplate('{{#if $a}}{{ $missing }}{{/if}}', { a: true }),
 		(error) => {
-			assert.match(error.message, /campo no disponible en el 1-ésimo bloque/);
+			assert.match(error.message, /field not available in block 1/);
 			assert.ok(!error.message.includes('missing'));
 			return true;
 		},
@@ -61,7 +61,7 @@ test('S5: the block number counts every source block, not the branch index', () 
 	assert.throws(
 		() => renderTemplate(template, { a: true, items: [] }),
 		(error) => {
-			assert.match(error.message, /campo no disponible en el 2-ésimo bloque/);
+			assert.match(error.message, /field not available in block 2/);
 			assert.ok(!error.message.includes('missing'));
 			return true;
 		},
@@ -82,7 +82,7 @@ test('S1: a marker does not print an object or a list', () => {
 });
 
 test('S1: a marker without a field name is rejected', () => {
-	assert.throws(() => validateTemplate('{{ $ }}'), /marcador de campo sin nombre/);
+	assert.throws(() => validateTemplate('{{ $ }}'), /field marker without a name/);
 });
 
 test('S5: validateTemplate accepts a template without loading data', () => {

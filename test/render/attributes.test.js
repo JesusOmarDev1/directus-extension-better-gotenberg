@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { renderTemplate } from '../../src/render/index.ts';
 
-const ATTRIBUTE = /no se permiten marcadores dentro de atributos HTML/;
+const ATTRIBUTE = /markers are not allowed inside HTML attributes/;
 
 /** A record that records every access, so a test can prove no data was read. */
 function spiedRecord(record) {

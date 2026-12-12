@@ -35,36 +35,36 @@ test('S3: a nested #if inside #each still sees @item and the root record', () =>
 });
 
 test('S1: @item outside a loop is rejected', () => {
-	assert.throws(() => validateTemplate('<p>{{ @item.name }}</p>'), /@item fuera de un bucle/);
+	assert.throws(() => validateTemplate('<p>{{ @item.name }}</p>'), /@item outside a loop/);
 });
 
 test('S3: @item is rejected in the else branch', () => {
 	assert.throws(
 		() => validateTemplate('{{#each $lines}}x{{else}}{{ @item.n }}{{/each}}'),
-		/@item no disponible en la rama else/,
+		/@item is not available in the else branch/,
 	);
 });
 
 test('S2: @item is rejected in the blank branch', () => {
 	assert.throws(
 		() => validateTemplate('{{#each $lines padTo=2}}x{{blank}}{{ @item.n }}{{/each}}'),
-		/@item no disponible en la rama blank/,
+		/@item is not available in the blank branch/,
 	);
 });
 
 test('S1: nested loops are rejected', () => {
 	assert.throws(
 		() => validateTemplate('{{#each $lines}}{{#each $other}}x{{/each}}{{/each}}'),
-		/los bucles no se pueden anidar/,
+		/loops cannot be nested/,
 	);
 });
 
 test('S1: an each without a path is rejected', () => {
-	assert.throws(() => validateTemplate('{{#each}}x{{/each}}'), /el bucle each necesita una ruta/);
+	assert.throws(() => validateTemplate('{{#each}}x{{/each}}'), /the each block needs a path/);
 });
 
 test('S1: an unclosed each is rejected', () => {
-	assert.throws(() => validateTemplate('{{#each $lines}}x'), /bloque sin cerrar/);
+	assert.throws(() => validateTemplate('{{#each $lines}}x'), /unclosed block/);
 });
 
 test('S1: #each requires a list', () => {
@@ -72,7 +72,7 @@ test('S1: #each requires a list', () => {
 		() => renderTemplate('{{#each $lines}}x{{/each}}', { lines: 'nope' }),
 		(error) => {
 			assert.ok(error instanceof TemplateError);
-			assert.match(error.message, /el bucle espera una lista/);
+			assert.match(error.message, /the loop expects a list/);
 			assert.ok(!error.message.includes('lines'));
 			return true;
 		},

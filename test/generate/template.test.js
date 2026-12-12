@@ -135,7 +135,7 @@ test('S10: a header that needs @item outside a loop is refused with the existing
 	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
 		assert.match(error.message, /header_html/);
-		assert.match(error.message, /@item fuera de un bucle/, 'the existing diagnostic is reused unchanged');
+		assert.match(error.message, /@item outside a loop/, 'the renderer diagnostic is reused, naming the field');
 		return true;
 	});
 });

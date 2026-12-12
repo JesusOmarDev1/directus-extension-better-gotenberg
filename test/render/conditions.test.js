@@ -35,7 +35,7 @@ test('S1: a duplicated else is rejected', () => {
 		() => validateTemplate('{{#if $a}}1{{else}}2{{else}}3{{/if}}'),
 		(error) => {
 			assert.ok(error instanceof TemplateError);
-			assert.match(error.message, /else duplicado/);
+			assert.match(error.message, /duplicate else/);
 			assert.ok(!error.message.includes('1{{else}}2'), 'the message must not expose template text');
 			return true;
 		},
@@ -43,27 +43,27 @@ test('S1: a duplicated else is rejected', () => {
 });
 
 test('S1: an unclosed block is rejected', () => {
-	assert.throws(() => validateTemplate('{{#if $a}}1'), /bloque sin cerrar/);
+	assert.throws(() => validateTemplate('{{#if $a}}1'), /unclosed block/);
 });
 
 test('S1: a block closed with the wrong marker is rejected', () => {
-	assert.throws(() => validateTemplate('{{#if $a}}1{{/each}}'), /cierre de bloque incorrecto/);
+	assert.throws(() => validateTemplate('{{#if $a}}1{{/each}}'), /block closed with the wrong marker/);
 });
 
 test('S1: a closing marker without an open block is rejected', () => {
-	assert.throws(() => validateTemplate('{{/if}}'), /cierre de bloque sin apertura/);
+	assert.throws(() => validateTemplate('{{/if}}'), /block closed without being opened/);
 });
 
 test('S1: an unknown block type is rejected', () => {
-	assert.throws(() => validateTemplate('{{#when $a}}x{{/when}}'), /tipo de bloque desconocido/);
+	assert.throws(() => validateTemplate('{{#when $a}}x{{/when}}'), /unknown block type/);
 });
 
 test('S1: a condition without a path is rejected', () => {
-	assert.throws(() => validateTemplate('{{#if}}x{{/if}}'), /el bloque if necesita una ruta/);
+	assert.throws(() => validateTemplate('{{#if}}x{{/if}}'), /the if block needs a path/);
 });
 
 test('S1: an else outside a block is rejected', () => {
-	assert.throws(() => validateTemplate('{{else}}'), /else fuera de un bloque/);
+	assert.throws(() => validateTemplate('{{else}}'), /else outside a block/);
 });
 
 test('S1: an unknown marker is rejected without echoing author text', () => {
@@ -71,7 +71,7 @@ test('S1: an unknown marker is rejected without echoing author text', () => {
 		() => validateTemplate('<p>{{ number }}</p>'),
 		(error) => {
 			assert.ok(error instanceof TemplateError);
-			assert.match(error.message, /marcador desconocido/);
+			assert.match(error.message, /unknown marker/);
 			assert.ok(!error.message.includes('number'));
 			return true;
 		},
@@ -82,7 +82,7 @@ test('S1: an unclosed marker is rejected without echoing author text', () => {
 	assert.throws(
 		() => validateTemplate('<p>{{ $number </p>'),
 		(error) => {
-			assert.match(error.message, /marcador sin cerrar/);
+			assert.match(error.message, /unclosed marker/);
 			assert.ok(!error.message.includes('number'));
 			return true;
 		},

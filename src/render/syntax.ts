@@ -88,7 +88,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		const [kind, ...args] = spec.split(/\s+/).filter((part) => part.length > 0);
 
 		if (kind === 'if') {
-			if (args.length !== 1) throw new TemplateError(TEMPLATE_SYNTAX, 'el bloque if necesita una ruta', position);
+			if (args.length !== 1) throw new TemplateError(TEMPLATE_SYNTAX, 'the if block needs a path', position);
 
 			blockCount += 1;
 			const node: IfNode = {
@@ -109,18 +109,18 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (kind === 'each') {
 			if (stack.some((frame) => frame.node.kind === 'each')) {
-				throw new TemplateError(TEMPLATE_SYNTAX, 'los bucles no se pueden anidar', position);
+				throw new TemplateError(TEMPLATE_SYNTAX, 'loops cannot be nested', position);
 			}
 
-			if (args.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'el bucle each necesita una ruta', position);
+			if (args.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'the each block needs a path', position);
 
 			let padTo: number | null = null;
 
 			for (const option of args.slice(1)) {
 				const match = PAD_TO.exec(option);
 
-				if (!match) throw new TemplateError(TEMPLATE_SYNTAX, 'opción desconocida en el bloque each', position);
-				if (padTo !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'padTo repetido', position);
+				if (!match) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown option in the each block', position);
+				if (padTo !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate padTo', position);
 
 				padTo = Number(match[1]);
 			}
@@ -144,17 +144,17 @@ export function parseTemplate(source: string): TemplateNode[] {
 			return;
 		}
 
-		throw new TemplateError(TEMPLATE_SYNTAX, 'tipo de bloque desconocido', position);
+		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown block type', position);
 	};
 
 	const closeBlock = (kind: string, position: TemplatePosition): void => {
 		const frame = stack.pop();
 
-		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'cierre de bloque sin apertura', position);
-		if (frame.node.kind !== kind) throw new TemplateError(TEMPLATE_SYNTAX, 'cierre de bloque incorrecto', position);
+		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed without being opened', position);
+		if (frame.node.kind !== kind) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed with the wrong marker', position);
 
 		if (frame.node.kind === 'each' && frame.node.padTo !== null && frame.node.blank === null) {
-			throw new TemplateError(TEMPLATE_SYNTAX, 'padTo sin {{blank}} en el bucle', {
+			throw new TemplateError(TEMPLATE_SYNTAX, 'padTo without a {{blank}} branch in the loop', {
 				line: frame.node.line,
 				column: frame.node.column,
 			});
@@ -166,8 +166,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 	const startElse = (position: TemplatePosition): void => {
 		const frame = stack[stack.length - 1] as Frame | undefined;
 
-		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'else fuera de un bloque', position);
-		if (frame.node.alternate !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'else duplicado', position);
+		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'else outside a block', position);
+		if (frame.node.alternate !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate else', position);
 
 		frame.node.alternate = [];
 		frame.target = frame.node.alternate;
@@ -179,10 +179,10 @@ export function parseTemplate(source: string): TemplateNode[] {
 		const node = frame ? frame.node : null;
 
 		if (!frame || node === null || node.kind !== 'each' || node.padTo === null) {
-			throw new TemplateError(TEMPLATE_SYNTAX, '{{blank}} fuera de un bucle con relleno', position);
+			throw new TemplateError(TEMPLATE_SYNTAX, '{{blank}} outside a loop with padding', position);
 		}
 
-		if (node.blank !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'blank duplicado en el bucle', position);
+		if (node.blank !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate blank in the loop', position);
 
 		node.blank = [];
 		frame.target = node.blank;
@@ -203,17 +203,17 @@ export function parseTemplate(source: string): TemplateNode[] {
 			}
 		}
 
-		if (!loop) throw new TemplateError(TEMPLATE_SYNTAX, '@item fuera de un bucle', position);
+		if (!loop) throw new TemplateError(TEMPLATE_SYNTAX, '@item outside a loop', position);
 
 		const node = loop.node;
 
 		if (node.kind !== 'each') return;
 		if (node.blank !== null && loop.target === node.blank) {
-			throw new TemplateError(TEMPLATE_SYNTAX, '@item no disponible en la rama blank', position);
+			throw new TemplateError(TEMPLATE_SYNTAX, '@item is not available in the blank branch', position);
 		}
 
 		if (node.alternate !== null && loop.target === node.alternate) {
-			throw new TemplateError(TEMPLATE_SYNTAX, '@item no disponible en la rama else', position);
+			throw new TemplateError(TEMPLATE_SYNTAX, '@item is not available in the else branch', position);
 		}
 	};
 
@@ -227,19 +227,19 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (text.startsWith('$')) {
 			const segments = readSegments(text.slice(1), false, position);
 
-			if (segments.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'marcador de campo sin nombre', position);
+			if (segments.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'field marker without a name', position);
 
 			return { scope: 'root', segments };
 		}
 
-		throw new TemplateError(TEMPLATE_SYNTAX, 'marcador desconocido', position);
+		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	};
 
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
 		const position = positionAt(source, offset);
 
-		if (marker === '') throw new TemplateError(TEMPLATE_SYNTAX, 'marcador vacío', position);
+		if (marker === '') throw new TemplateError(TEMPLATE_SYNTAX, 'empty marker', position);
 
 		if (marker.startsWith('#')) {
 			openBlock(marker.slice(1).trim(), offset, position);
@@ -277,7 +277,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			if (char === '{' && source[cursor + 1] === '{') {
 				throw new TemplateError(
 					TEMPLATE_SYNTAX,
-					'no se permiten marcadores dentro de atributos HTML',
+					'markers are not allowed inside HTML attributes',
 					positionAt(source, cursor),
 				);
 			}
@@ -299,7 +299,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 			const close = source.indexOf('}}', cursor + 2);
 
-			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'marcador sin cerrar', positionAt(source, cursor));
+			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed marker', positionAt(source, cursor));
 
 			handleMarker(source.slice(cursor + 2, close), cursor);
 			textStart = close + 2;
@@ -317,7 +317,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 	const unclosed = stack[stack.length - 1] as Frame | undefined;
 
 	if (unclosed) {
-		throw new TemplateError(TEMPLATE_SYNTAX, 'bloque sin cerrar', positionAt(source, unclosed.offset));
+		throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed block', positionAt(source, unclosed.offset));
 	}
 
 	return nodes;
@@ -332,14 +332,14 @@ function readSegments(rest: string, dotted: boolean, position: TemplatePosition)
 	if (rest === '') return [];
 
 	if (dotted) {
-		if (!rest.startsWith('.')) throw new TemplateError(TEMPLATE_SYNTAX, 'marcador desconocido', position);
+		if (!rest.startsWith('.')) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 		rest = rest.slice(1);
 	}
 
 	const segments = rest.split('.');
 
 	for (const segment of segments) {
-		if (!SEGMENT.test(segment)) throw new TemplateError(TEMPLATE_SYNTAX, 'marcador desconocido', position);
+		if (!SEGMENT.test(segment)) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	}
 
 	return segments;

@@ -53,7 +53,7 @@ services:
       EXTENSIONS_AUTO_RELOAD: 'true'
       # Instance-wide: admits API extensions that are not sandboxed anywhere in this instance.
       MARKETPLACE_TRUST: 'all'
-      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      TZ: ${TZ:-America/Mexico/Mexico_City}
     volumes:
       - uploads:/directus/uploads
       - ./package.json:/directus/extensions/directus-extension-better-gotenberg/package.json:ro
@@ -69,6 +69,7 @@ services:
       - gotenberg
       - --api-timeout=60s
       - --chromium-auto-start
+      - --gotenberg-hide-banner
 
 volumes:
   db_data:

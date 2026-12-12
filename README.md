@@ -2,11 +2,11 @@
 
 [![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
 [![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
-[![tests: current suite, 251 passing](https://img.shields.io/badge/tests-251%20passing-blue)](CONTRIBUTING.md)
+[![tests: current suite, 279 passing](https://img.shields.io/badge/tests-279%20passing-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
 [![docs: 6 pages](https://img.shields.io/badge/docs-6%20pages-informational)](docs/)
 
-The badges are static, not a CI result: `251 passing` is what `node --test test/` reports on
+The badges are static, not a CI result: `279 passing` is what `node --test test/` reports on
 this repository right now.
 
 A Directus extension bundle that turns collection records into PDF documents through

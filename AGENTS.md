@@ -9,8 +9,9 @@ initialization hook that turn collection records into PDFs through Gotenberg.
 ## Where the truth lives
 
 1. **`odd/tasks/pdf-studio-bundle.md` is the spec.** Read it from the top and stop at
-   `## Log`. Its `## Specs` (`S1`…`S12`) are authoritative, and the quoted strings, error
-   messages and examples in them are exact. Everything from `## Log` down is append-only
+   `## Log`. Its `## Specs` (`S1`…`S9`) are authoritative, and the quoted strings, error
+   messages and examples in them are exact; a later unit (`S10`…`S13`) gets its spec inside the
+   log entry that introduces it. Everything from `## Log` down is append-only
    history: entries record what was decided, what was observed on a live host, and what was
    deliberately left out. Read the latest entries before changing behavior — an entry usually
    explains why the code looks the way it does.
@@ -21,6 +22,14 @@ initialization hook that turn collection records into PDFs through Gotenberg.
    by a test, and the complete example there is byte-for-byte the `TEMPLATE` constant in
    `test/render/fixture.test.js`. Change one side without the other and the contract is broken,
    even when the suite is green.
+
+## The rule set
+
+[`.agents/`](.agents/README.md) is the rule set this file defers to: architecture boundaries
+(`architecture.md`), conventions (`code.md`), product rules a refactor must not break
+(`business.md`) and the verification gates (`verification.md`). Precedence is the feature
+document's `## Specs` first, then `.agents/`, then general style. The rules below are the short
+form; where both exist, `.agents/` is the detail.
 
 ## Commands
 

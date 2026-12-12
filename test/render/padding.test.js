@@ -42,13 +42,13 @@ test('S2: padTo=0 is an accepted token that adds no blank row', () => {
 });
 
 test('S2: padTo is the exact token, not a loose assignment', () => {
-	assert.throws(() => validateTemplate('{{#each $lines padTo = 4}}x{{blank}}{{/each}}'), /opción desconocida/);
-	assert.throws(() => validateTemplate('{{#each $lines padto=4}}x{{blank}}{{/each}}'), /opción desconocida/);
-	assert.throws(() => validateTemplate('{{#each $lines padTo=4.0}}x{{blank}}{{/each}}'), /opción desconocida/);
+	assert.throws(() => validateTemplate('{{#each $lines padTo = 4}}x{{blank}}{{/each}}'), /unknown option/);
+	assert.throws(() => validateTemplate('{{#each $lines padto=4}}x{{blank}}{{/each}}'), /unknown option/);
+	assert.throws(() => validateTemplate('{{#each $lines padTo=4.0}}x{{blank}}{{/each}}'), /unknown option/);
 });
 
 test('S1: {{blank}} outside a padded loop is rejected', () => {
-	const blankOutside = /\{\{blank\}\} fuera de un bucle con relleno/;
+	const blankOutside = /\{\{blank\}\} outside a loop with padding/;
 
 	assert.throws(() => validateTemplate('{{blank}}'), blankOutside);
 	assert.throws(() => validateTemplate('{{#each $lines}}a{{blank}}{{/each}}'), blankOutside);
@@ -56,13 +56,13 @@ test('S1: {{blank}} outside a padded loop is rejected', () => {
 });
 
 test('S1: padTo without {{blank}} is rejected', () => {
-	assert.throws(() => validateTemplate('{{#each $lines padTo=4}}a{{/each}}'), /padTo sin \{\{blank\}\}/);
+	assert.throws(() => validateTemplate('{{#each $lines padTo=4}}a{{/each}}'), /padTo without a \{\{blank\}\} branch/);
 });
 
 test('S1: a duplicated blank marker is rejected', () => {
 	assert.throws(
 		() => validateTemplate('{{#each $lines padTo=2}}a{{blank}}b{{blank}}c{{/each}}'),
-		/blank duplicado/,
+		/duplicate blank/,
 	);
 });
 
