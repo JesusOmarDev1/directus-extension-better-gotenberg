@@ -9,7 +9,7 @@ const ROUTES = ['/preview/:collection/:id', '/document/:collection/:id', '/docum
 
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 
-const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: null };
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
 
 /** A router that keeps the registered handlers instead of matching requests. */
 function fakeRouter() {
@@ -101,7 +101,7 @@ function fakeHost(config = {}) {
 			readOneCalls.push(`${this.collection}:${String(key)}`);
 
 			if (this.collection === 'pdf_templates') return (config.templatesById ?? {})[String(key)] ?? null;
-			if (this.collection === 'pdf_themes') return (config.themesById ?? {})[String(key)] ?? null;
+			if (this.collection === 'pdf_themes') return (config.themesById ?? { 3: { id: 3, name: 'Professional', css: '' } })[String(key)] ?? null;
 
 			return null;
 		}
@@ -278,7 +278,7 @@ test('S7: an editor without pdf_settings access can still generate and stream a 
 	markReady();
 
 	const host = fakeHost({
-		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: null }],
+		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 }],
 		records: { 1: { title: 'Probe' } },
 		settingsRequiresSystem: true,
 	});
@@ -391,7 +391,7 @@ test('S6: a selection streams one ZIP, from a repeated id and from a comma separ
 	}
 });
 
-test('S6: the template query parameter selects the template for both delivery routes', async () => {
+test('S2/S6: the template query parameter selects the template and reads its required theme', async () => {
 	resetReadiness();
 	markReady();
 
@@ -407,7 +407,7 @@ test('S6: the template query parameter selects the template for both delivery ro
 		request({ params: { collection: 'invoices', id: 'r1' }, query: { template: '9' } }),
 	);
 
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:9']);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:9', 'pdf_themes:3']);
 });
 
 test('S6: a generation failure answers a neutral error and never a half written document', async () => {

@@ -46,22 +46,23 @@ test('S4: html conversion is a multipart POST to the chromium endpoint with inde
 
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
-	assert.deepEqual(filenames(calls[0].parts), ['index.html', 'template.css', 'theme.css']);
+	assert.deepEqual(filenames(calls[0].parts), ['index.html', '', 'template.css', 'theme.css']);
+	assert.equal(partText(calls[0].parts[1]), 'true', 'CSS page-size preference is enabled');
 	assert.ok(
-		calls[0].parts.every((part) => part.name === 'files'),
+		calls[0].parts.filter((part) => part.filename !== '').every((part) => part.name === 'files'),
 		'every file is sent under the files form field',
 	);
 	assert.deepEqual(
-		calls[0].parts.map((part) => part.type),
+		calls[0].parts.filter((part) => part.filename !== '').map((part) => part.type),
 		['text/html', 'text/css', 'text/css'],
 	);
 	assert.equal(partText(calls[0].parts[0]), PARTS.html);
-	assert.equal(partText(calls[0].parts[1]), 'p{}');
+	assert.equal(partText(calls[0].parts[2]), 'p{}');
 	assert.ok(calls[0].signal instanceof AbortSignal, 'the request carries the timeout signal');
 	assert.deepEqual([...bytes], [...pdfBytes('out')]);
 });
 
-test('S4: merging posts the converted PDFs in selection order', async () => {
+test('S1: merging uses the PDF pipe merge stage and preserves ordered filenames', async () => {
 	const { calls, http } = fakeHttp();
 
 	const first = { name: '0001.pdf', bytes: pdfBytes('one') };
@@ -70,9 +71,10 @@ test('S4: merging posts the converted PDFs in selection order', async () => {
 	const bytes = await mergePdfs({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, files: [first, second] });
 
 	assert.equal(calls.length, 1);
-	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/pdfengines/merge');
-	assert.deepEqual(filenames(calls[0].parts), ['0001.pdf', '0002.pdf']);
-	assert.ok(calls[0].parts.every((part) => part.name === 'files' && part.type === 'application/pdf'));
+	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/pdf/pipe');
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['0001.pdf', '0002.pdf']);
+	assert.deepEqual(calls[0].parts.filter((part) => part.name === 'stages').map(partText), ['[{"op":"merge"}]']);
+	assert.ok(calls[0].parts.filter((part) => part.filename !== '').every((part) => part.name === 'files' && part.type === 'application/pdf'));
 	assert.deepEqual([...calls[0].parts[0].bytes], [...first.bytes]);
 	assert.deepEqual([...bytes], [...pdfBytes('out')]);
 });

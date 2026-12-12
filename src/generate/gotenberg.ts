@@ -6,10 +6,10 @@ import type { DocumentAsset } from './document.ts';
  * The Gotenberg contract this bundle consumes (T4 risk item 3).
  *
  * Conversion is `POST /forms/chromium/convert/html` as multipart form data: every
- * file, including the document itself, is sent under the form field `files` and is
- * addressed by name, so `index.html` can link `template.css` and `theme.css`. Merging
- * is `POST /forms/pdfengines/merge` with the same shape; the engine orders the PDFs
- * by filename, which is why the internal names are zero padded.
+ * file, including the document and CSS assets, is sent under `files` and addressed
+ * by name. `preferCssPageSize=true` lets template `@page` rules control print output.
+ * Merging is `POST /forms/pdf/pipe` with a `stages` field; the engine orders its PDF
+ * inputs by filename, which is why the internal names are zero padded.
  *
  * The URL, the timeout and every header come from this module, never from template
  * content. The engine's trace id is reported on failure and on timeout.
@@ -88,6 +88,7 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 	const form = new FormData();
 
 	form.append('files', new Blob([input.html], { type: 'text/html' }), 'index.html');
+	form.append('preferCssPageSize', 'true');
 
 	for (const asset of input.assets) {
 		form.append('files', new Blob([asset.text], { type: asset.contentType }), asset.name);
@@ -118,9 +119,11 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		form.append('files', new Blob([exactBuffer(file.bytes)], { type: 'application/pdf' }), file.name);
 	}
 
+	form.append('stages', JSON.stringify([{ op: 'merge' }]));
+
 	return post({
 		http: input.http,
-		url: `${input.baseUrl}/forms/pdfengines/merge`,
+		url: `${input.baseUrl}/forms/pdf/pipe`,
 		form,
 		timeoutMs: input.timeoutMs,
 		label: 'the merge',

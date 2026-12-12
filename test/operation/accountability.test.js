@@ -16,7 +16,7 @@ import { fakeHttp } from '../generate/support.js';
 
 const TRIGGER = { user: 'u2', role: 'editor', admin: false };
 
-const TEMPLATE = { id: 11, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: null };
+const TEMPLATE = { id: 11, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 };
 
 function fakeHost(config = {}) {
 	const created = [];
@@ -61,6 +61,7 @@ function fakeHost(config = {}) {
 
 		async readOne(key) {
 			if (this.collection === 'pdf_templates') return (config.templatesById ?? {})[String(key)] ?? null;
+			if (this.collection === 'pdf_themes') return (config.themesById ?? { 3: { id: 3, name: 'Professional', css: '' } })[String(key)] ?? null;
 
 			return null;
 		}

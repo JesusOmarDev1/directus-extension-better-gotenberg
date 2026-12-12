@@ -10,7 +10,7 @@ every run: a changed value applies to the next generation, with no restart.
 
 | Field | Type | Behavior |
 | --- | --- | --- |
-| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdfengines/merge`. Empty or malformed: `PDF_STUDIO_INVALID_CONFIGURATION`, nothing is generated. |
+| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_INVALID_CONFIGURATION`, nothing is generated. |
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf`. |
 | `batch_size` | integer | Maximum records per run. Enforced when it is a positive number; empty means no cap of this kind. Above it: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is converted. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty or not positive falls back to 30 seconds. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
@@ -65,12 +65,18 @@ PDF Studio writes the shell; the template supplies the body:
 
 - `index.html` — the composed document: head with `<meta charset="utf-8">`, the stylesheet
   links, and the rendered template inside `<body>`.
-- `template.css` — the template's `css` field, when it is not empty.
+- `global.css` — PDF Studio's print defaults: Letter portrait with 15 mm margins on every side.
 - `theme.css` — the theme's `css`, when the template has a readable theme.
+- `template.css` — the template's `css` field, when it is not empty.
 
-All three are sent as multipart form data under the field `files`, named exactly as above, to
-`POST {gotenberg_url}/forms/chromium/convert/html`. A merge sends the converted PDFs to
-`POST {gotenberg_url}/forms/pdfengines/merge`.
+The assets are sent as multipart form data under `files`, in the order `global.css`,
+`theme.css`, then `template.css`, to `POST {gotenberg_url}/forms/chromium/convert/html` with
+`preferCssPageSize=true`. This lets Chromium honor page settings from the template stylesheet.
+A theme cannot define `@page`; generation fails with an actionable `PDF_STUDIO_TEMPLATE_INVALID`
+diagnostic so page rules belong to template CSS. A template that omits `@page` inherits the
+Letter portrait and 15 mm defaults. A merge sends the converted PDFs to
+`POST {gotenberg_url}/forms/pdf/pipe` with `stages=[{"op":"merge"}]`; inputs retain their
+zero-padded filenames so page order follows selection order.
 
 Two safety rules apply to the template body before it is sent:
 

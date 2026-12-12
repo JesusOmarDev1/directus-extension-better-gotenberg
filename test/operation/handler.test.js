@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import { runFlowOperation } from '../../src/operation/handler.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import { fakeDataPort, fakeHttp, filenames, pdfBytes, settings } from '../generate/support.js';
+import { fakeDataPort, fakeHttp, filenames, partText, pdfBytes, settings } from '../generate/support.js';
 
-const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: null };
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 };
 
 function fakeFiles({ failUpload = null, failFolder = null } = {}) {
 	const calls = { folders: [], uploads: [] };
@@ -36,7 +36,7 @@ function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE
 	resetReadiness();
 	markReady();
 
-	const data = fakeDataPort({ templatesForCollection: templates, records });
+	const data = fakeDataPort({ templatesForCollection: templates, themesById: { 3: { id: 3, name: 'Professional', css: '' } }, records });
 	const t = transport ?? fakeHttp();
 	const files = fakeFiles({ failUpload, failFolder });
 
@@ -96,7 +96,7 @@ test('S5: a batch run uploads a single ZIP for the whole selection', async () =>
 });
 
 test('S4: the merged output option reaches the merge stage', async () => {
-	const transport = fakeHttp((call) => (call.url.endsWith('/merge') ? { bytes: pdfBytes('merged') } : undefined));
+	const transport = fakeHttp((call) => (call.url.endsWith('/pdf/pipe') ? { bytes: pdfBytes('merged') } : undefined));
 	const { overrides, httpCalls, files } = harness({
 		records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }],
 		transport,
@@ -104,8 +104,10 @@ test('S4: the merged output option reaches the merge stage', async () => {
 
 	await runFlowOperation({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, context, overrides);
 
-	assert.equal(httpCalls.at(-1).url, 'http://gotenberg:3000/forms/pdfengines/merge');
-	assert.deepEqual(filenames(httpCalls.at(-1).parts), ['0001.pdf', '0002.pdf']);
+	const mergeCall = httpCalls.at(-1);
+	assert.equal(mergeCall.url, 'http://gotenberg:3000/forms/pdf/pipe');
+	assert.deepEqual(filenames(mergeCall.parts.filter((part) => part.name === 'files')), ['0001.pdf', '0002.pdf']);
+	assert.deepEqual(mergeCall.parts.filter((part) => part.name === 'stages').map(partText), ['[{"op":"merge"}]']);
 	assert.deepEqual([...files.calls.uploads[0].bytes], [...pdfBytes('merged')]);
 	assert.equal(files.calls.uploads[0].contentType, 'application/pdf');
 });

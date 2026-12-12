@@ -11,6 +11,7 @@ export type SchemaPort = {
 	createField(collection: string, definition: DesiredField): Promise<void>;
 	createRelation(relation: DesiredRelation): Promise<void>;
 	seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void>;
+	ensureThemeDeleteRestricted(): Promise<void>;
 };
 
 /**

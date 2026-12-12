@@ -105,9 +105,13 @@ test('S7: a theme the user cannot read is a diagnostic, not an empty stylesheet'
 	assert.equal(theme.css, ':root{}');
 });
 
-test('S7: a template without a theme loads no theme at all', async () => {
+test('S2: a template without a theme is refused before generation', async () => {
 	const data = fakeDataPort({ templatesById: { 7: TEMPLATE } });
 
-	assert.equal(await loadTheme(data, null), null);
+	await assert.rejects(() => loadTheme(data, null), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_THEME_UNAVAILABLE');
+		assert.match(error.message, /theme/);
+		return true;
+	});
 	assert.deepEqual(data.calls.themesById, []);
 });

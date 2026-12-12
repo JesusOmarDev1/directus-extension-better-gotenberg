@@ -55,6 +55,7 @@ export async function runInitialization(port: SchemaPort, options: Initializatio
 		}
 
 		await applyPlan(plan, port);
+		await port.ensureThemeDeleteRestricted();
 		markReady();
 		logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
 	} catch (error) {

@@ -19,8 +19,8 @@ the records, the template, the theme, and any related items reached through a fi
   `PDF_STUDIO_RECORD_UNREADABLE` (403), and nothing is generated or uploaded.
 - A field the template reads but the editor's permissions hide fails the generation with
   `PDF_STUDIO_FIELD_UNAVAILABLE`. A hidden field is never rendered as empty.
-- A template whose theme the editor cannot read fails with `PDF_STUDIO_THEME_UNAVAILABLE`
-  (403). Make the theme readable or clear the template's `theme`.
+- A template without a readable theme fails with `PDF_STUDIO_THEME_UNAVAILABLE` (403).
+  Select a readable theme or grant access to the existing one.
 - A template the editor cannot read is treated as missing: `PDF_STUDIO_INVALID_CONFIGURATION`.
 
 Editors need **no** permission on `directus_files` or `directus_folders`: the endpoint builds
@@ -77,8 +77,40 @@ both paths fail closed:
 - every other requester gets a neutral unavailable message that names no part of the schema;
 - the conflict is always logged, so hiding it never loses it.
 
-## Not implemented yet
+## Theme references and deletion
 
-Blocking deletion of a theme that a template still references is an open work item (T6 of the
-feature document). It is not enforced today in the data or the API path, so treat
-`pdf_templates.theme` as a manual check before deleting a theme.
+A template must reference a readable theme to generate. Saving an incomplete template remains
+allowed, but generation with an empty, missing, or unreadable theme fails with
+`PDF_STUDIO_THEME_UNAVAILABLE`.
+
+The database FK from `pdf_templates.theme` to `pdf_themes.id` uses `RESTRICT` (or the equivalent
+non-deferred `NO ACTION`). Directus 12.2.0's ItemsService delete path deletes selected keys
+without nullifying related fields, so deleting a referenced theme through the data API fails
+and leaves the template reference intact. Unreferenced themes remain deletable subject to the
+caller’s Directus permissions. The FK is the concurrency-safe guard; it does not depend on
+permissions bypasses or a preflight query.
+
+The hook adds the message layer on top of that invariant, never a replacement for it. It
+registers a `pdf_themes.items.delete` filter that, before the delete reaches the database,
+reads `pdf_templates` as system for any template referencing a selected theme. When one does,
+the whole request is refused with `PDF_STUDIO_THEME_IN_USE` (409):
+
+> This theme is used by one or more PDF templates, so it cannot be deleted. Select another theme
+> for those templates first.
+
+- A mixed selection is refused as a whole when any key is referenced, exactly as the FK would
+  refuse it; keys nobody references delete normally on their own.
+- The read is system-accountability on purpose: refusing the delete must not depend on whether
+  the caller can read `pdf_templates`, and the message carries no template body or user data.
+- While the readiness gate is closed the filter reads nothing and lets the delete through,
+  because initialization has not vouched for the collections yet. The FK still refuses it.
+- A gap the filter cannot close is intentional: a concurrent delete, raw SQL, or an internal
+  path that does not emit `items.delete` meets `RESTRICT` and answers the raw database error.
+  That is why `RESTRICT`, not the filter, is the invariant.
+
+On startup, PDF Studio upgrades its exact owned `pdf_templates.theme` FK from the older `SET NULL` behavior in a transaction. The transition changes only the FK action, not template rows;
+unknown relation/constraint state or a failed verification keeps schema readiness closed. The
+transition is idempotent. To roll back the behavior, first stop generation/startup of the
+extension, then restore that same FK to `SET NULL` using the database's schema tooling. Do not
+clear or rewrite `pdf_templates.theme` values as part of rollback. Re-enabling the extension
+will restore `RESTRICT`.

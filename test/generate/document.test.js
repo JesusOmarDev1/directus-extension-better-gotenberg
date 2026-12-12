@@ -14,12 +14,12 @@ function codeOf(error) {
 test('S4: the rendered body is wrapped in the document shell the converter receives', () => {
 	const document = composeDocument({ renderedHtml: '<h1>Factura</h1>', templateCss: null, themeCss: null });
 
-	assert.match(document.html, /^<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<\/head>\n<body>\n/);
+	assert.match(document.html, /^<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<link rel="stylesheet" href="global.css">\n<\/head>\n<body>\n/);
 	assert.match(document.html, /<h1>Factura<\/h1>/);
 	assert.match(document.html, /\n<\/body>\n<\/html>\n$/);
 });
 
-test('S4: the CSS assets the template needs are linked by name and sent', () => {
+test('S3: print defaults precede theme and template styles, which retain override order', () => {
 	const document = composeDocument({
 		renderedHtml: '<p>x</p>',
 		templateCss: ':root { --pdf-accent: #123; }',
@@ -28,20 +28,49 @@ test('S4: the CSS assets the template needs are linked by name and sent', () => 
 
 	assert.deepEqual(
 		document.assets.map((asset) => asset.name),
-		['template.css', 'theme.css'],
+		['global.css', 'theme.css', 'template.css'],
 	);
-	assert.equal(document.assets[0].contentType, 'text/css');
-	assert.equal(document.assets[0].text, ':root { --pdf-accent: #123; }');
+	assert.equal(document.assets[0].text, '@page { size: Letter portrait; margin: 15mm; }');
 	assert.equal(document.assets[1].text, 'body { margin: 0; }');
-	assert.match(document.html, /<link rel="stylesheet" href="template.css">/);
-	assert.match(document.html, /<link rel="stylesheet" href="theme.css">/);
+	assert.equal(document.assets[2].text, ':root { --pdf-accent: #123; }');
+	assert.ok(document.html.indexOf('global.css') < document.html.indexOf('theme.css'));
+	assert.ok(document.html.indexOf('theme.css') < document.html.indexOf('template.css'));
 });
 
-test('S4: a blank template or theme CSS is not sent and not linked', () => {
+test('S3: blank theme and template CSS leave the baseline print stylesheet', () => {
 	const document = composeDocument({ renderedHtml: '<p>x</p>', templateCss: '   ', themeCss: null });
 
-	assert.deepEqual(document.assets, []);
-	assert.doesNotMatch(document.html, /<link/);
+	assert.deepEqual(document.assets.map((asset) => asset.name), ['global.css']);
+	assert.match(document.html, /href="global.css"/);
+});
+
+test('S3: theme @page rules are rejected while template @page rules remain available', () => {
+	for (const themeCss of ['@page { size: A4; margin: 0; }', '@\\70 age { size: A4; }']) {
+		assert.throws(
+			() => composeDocument({ renderedHtml: '<p>x</p>', themeCss }),
+			(error) => {
+				assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+				assert.equal(error.message, 'Theme CSS cannot define @page; set print page rules in template CSS.');
+				return true;
+			},
+		);
+	}
+
+	const document = composeDocument({
+		renderedHtml: '<p>x</p>',
+		themeCss: '/* @page { ignored } */ .label::after { content: "@page { ignored }"; }',
+		templateCss: '@page { size: A4 landscape; margin: 5mm; }',
+	});
+
+	assert.match(document.assets.find((asset) => asset.name === 'theme.css').text, /@page/);
+	assert.match(document.assets.find((asset) => asset.name === 'template.css').text, /@page/);
+});
+
+test('S3: omitted CSS values retain the default print contract', () => {
+	const document = composeDocument({ renderedHtml: '<p>x</p>' });
+
+	assert.deepEqual(document.assets.map((asset) => asset.name), ['global.css']);
+	assert.match(document.assets[0].text, /size: Letter portrait; margin: 15mm/);
 });
 
 test('S4: template content cannot run scripts', () => {

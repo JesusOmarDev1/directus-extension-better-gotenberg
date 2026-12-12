@@ -1,4 +1,4 @@
-import { assetInvalid, assetMissing, remoteResource } from './diagnostics.ts';
+import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './diagnostics.ts';
 
 /**
  * Document composition.
@@ -14,8 +14,10 @@ import { assetInvalid, assetMissing, remoteResource } from './diagnostics.ts';
  *   are removed before the document is sent.
  */
 
+const GLOBAL_STYLESHEET = 'global.css';
 const TEMPLATE_STYLESHEET = 'template.css';
 const THEME_STYLESHEET = 'theme.css';
+const PRINT_DEFAULTS = '@page { size: Letter portrait; margin: 15mm; }';
 
 /** Image types Chromium can rasterize and that cannot carry script. */
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -77,15 +79,87 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 }
 
 function buildAssets(input: ComposeInput): DocumentAsset[] {
-	const assets: DocumentAsset[] = [];
+	const assets: DocumentAsset[] = [
+		{ name: GLOBAL_STYLESHEET, contentType: 'text/css', text: PRINT_DEFAULTS },
+	];
 	const templateCss = asStylesheet(input.templateCss);
 	const themeCss = asStylesheet(input.themeCss);
 
+	if (themeCss !== null) {
+		if (containsPageAtRule(themeCss)) {
+			throw templateInvalid('Theme CSS cannot define @page; set print page rules in template CSS.');
+		}
+
+		assets.push({ name: THEME_STYLESHEET, contentType: 'text/css', text: themeCss });
+	}
+
 	if (templateCss !== null) assets.push({ name: TEMPLATE_STYLESHEET, contentType: 'text/css', text: templateCss });
 
-	if (themeCss !== null) assets.push({ name: THEME_STYLESHEET, contentType: 'text/css', text: themeCss });
-
 	return assets;
+}
+
+function containsPageAtRule(css: string): boolean {
+	const identifiers = maskCssCommentsAndStrings(css).matchAll(/@((?:\\[0-9a-f]{1,6}\s?|\\[^\r\n]|[-_a-z0-9])+)/gi);
+
+	for (const [, identifier] of identifiers) {
+		const decoded = (identifier ?? '').replace(/\\([0-9a-f]{1,6})\s?|\\([^\r\n])/gi, (_match, hexadecimal: string | undefined, escaped: string | undefined) =>
+			hexadecimal === undefined ? escaped ?? '' : String.fromCodePoint(Number.parseInt(hexadecimal, 16)),
+		);
+
+		if (decoded.toLowerCase() === 'page') return true;
+	}
+
+	return false;
+}
+
+function maskCssCommentsAndStrings(css: string): string {
+	let masked = '';
+	let quote: '"' | "'" | null = null;
+
+	for (let index = 0; index < css.length; index += 1) {
+		const current = css[index] ?? '';
+		const next = css[index + 1] ?? '';
+
+		if (quote !== null) {
+			masked += ' ';
+
+			if (current === '\\') {
+				masked += next === '' ? '' : ' ';
+				index += 1;
+			} else if (current === quote) {
+				quote = null;
+			}
+
+			continue;
+		}
+
+		if (current === '/' && next === '*') {
+			masked += '  ';
+			index += 1;
+
+			while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) {
+				masked += ' ';
+				index += 1;
+			}
+
+			if (index + 1 < css.length) {
+				masked += '  ';
+				index += 1;
+			}
+
+			continue;
+		}
+
+		if (current === '"' || current === "'") {
+			quote = current;
+			masked += ' ';
+			continue;
+		}
+
+		masked += current;
+	}
+
+	return masked;
 }
 
 function asStylesheet(value: string | null | undefined): string | null {

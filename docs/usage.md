@@ -84,8 +84,10 @@ Downloads are sent as `Content-Disposition: attachment` with both a plain `filen
 5987 `filename*`, so accented names survive. `Cache-Control: no-store` is set on every answer.
 
 The preview sets a restrictive `Content-Security-Policy` — inline styles, `data:` images, no
-scripts, no forms — because it renders in an editor's browser. A remote stylesheet or script in
-a template would not load there, and composition already refuses it.
+scripts, no forms — because it renders in an editor's browser. It embeds composed stylesheets in
+order, including PDF Studio's Letter portrait/15 mm print defaults. Generated PDFs use those
+defaults unless template CSS defines `@page`; themes cannot define `@page`. A remote stylesheet or
+script in a template would not load there, and composition already refuses it.
 
 Nothing on this path is persisted: there is no Files write, and a failed run sends no bytes.
 

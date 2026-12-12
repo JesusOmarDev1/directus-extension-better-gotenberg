@@ -78,9 +78,9 @@ export function fakeHttp(respond = () => undefined) {
 		for (const [name, value] of form.entries()) {
 			parts.push({
 				name,
-				filename: value.name,
-				type: value.type,
-				bytes: new Uint8Array(await value.arrayBuffer()),
+				filename: typeof value === 'string' ? '' : value.name,
+				type: typeof value === 'string' ? 'text/plain' : value.type,
+				bytes: typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(await value.arrayBuffer()),
 			});
 		}
 

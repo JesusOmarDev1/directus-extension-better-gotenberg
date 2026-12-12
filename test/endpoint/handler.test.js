@@ -13,9 +13,9 @@ import { PdfStudioError } from '../../src/shared/errors.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { fakeDataPort, fakeHttp, pdfBytes, settings } from '../generate/support.js';
 
-const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: null };
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
 
-function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE], themesById = {}, settingsRow, transport } = {}) {
+function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE], themesById = { 3: { id: 3, name: 'Test', css: '' } }, settingsRow, transport } = {}) {
 	resetReadiness();
 	markReady();
 
@@ -125,8 +125,11 @@ test('S6: preview renders the record as HTML without reading settings and withou
 	assert.match(result.contentType, /^text\/html; charset=utf-8$/);
 	assert.match(result.html, /^<!DOCTYPE html>/);
 	assert.match(result.html, /<h1>Uno<\/h1>/, 'the field value is rendered');
+	assert.match(result.html, /<style data-asset="global\.css">/);
+	assert.match(result.html, /@page \{ size: Letter portrait; margin: 15mm; \}/);
 	assert.match(result.html, /<style data-asset="template\.css">/);
 	assert.match(result.html, /h1\{color:red\}/);
+	assert.ok(result.html.indexOf('global.css') < result.html.indexOf('template.css'), 'preview inlines returned assets in order');
 	assert.doesNotMatch(result.html, /<link rel="stylesheet"/, 'the preview embeds its styles instead of linking them');
 
 	assert.equal(data.calls.settings, 0, 'preview never reads pdf_settings: it does not need Gotenberg');
@@ -174,6 +177,7 @@ test('S6/S7: a record the requester cannot read is refused instead of previewing
 test('S6: the template query option selects the template, and a blank collection or id is refused before any read', async () => {
 	const data = fakeDataPort({
 		templatesById: { 9: TEMPLATE },
+		themesById: { 3: { id: 3, name: 'Test', css: '' } },
 		records: [{ id: 'r1', title: 'Uno' }],
 	});
 

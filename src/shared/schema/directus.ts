@@ -23,7 +23,12 @@ import type {
 /** The parts of `SchemaOverview` this module reads. */
 type SchemaOverviewLike = {
 	collections: Record<string, { primary: string; singleton: boolean }>;
-	relations: readonly { collection: string; field: string; related_collection: string | null }[];
+	relations: readonly {
+		collection: string;
+		field: string;
+		related_collection: string | null;
+		schema?: { constraint_name?: string | null; on_delete?: string | null } | null;
+	}[];
 };
 
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema: unknown };
@@ -40,6 +45,18 @@ type FieldsApi = {
 	createField(collection: string, field: unknown, table?: unknown, options?: unknown): Promise<unknown>;
 };
 type RelationsApi = { createOne(relation: unknown): Promise<unknown> };
+type ForeignKeyBuilder = {
+	references(column: string): ForeignKeyBuilder;
+	inTable(table: string): ForeignKeyBuilder;
+	onDelete(action: string): ForeignKeyBuilder;
+	onUpdate(action: string): ForeignKeyBuilder;
+};
+type AlterTableBuilder = {
+	dropForeign(column: string, constraintName: string): void;
+	foreign(column: string, constraintName: string): ForeignKeyBuilder;
+};
+type TransactionLike = { schema: { alterTable(table: string, callback: (builder: AlterTableBuilder) => void): unknown } };
+type DatabaseLike = { transaction<T>(callback: (transaction: TransactionLike) => Promise<T>): Promise<T> };
 type ItemsApi = {
 	createMany(rows: unknown[], options?: unknown): Promise<unknown>;
 	readByQuery(query: unknown, options?: unknown): Promise<unknown[]>;
@@ -131,6 +148,41 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		async seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void> {
 			await itemsService(collection).createMany(rows.map((row) => ({ ...row })));
 		},
+
+		async ensureThemeDeleteRestricted(): Promise<void> {
+			const current = await refresh();
+			const relation = current.relations.find(
+				(entry) => entry.collection === 'pdf_templates' && entry.field === 'theme' && entry.related_collection === 'pdf_themes',
+			);
+
+			if (!relation) throw new Error('the owned relation pdf_templates.theme -> pdf_themes is missing or conflicting');
+
+			const onDelete = relation.schema?.on_delete?.toUpperCase();
+			const constraintName = relation.schema?.constraint_name;
+
+			if (!constraintName) throw new Error('the owned relation pdf_templates.theme has no identifiable database constraint');
+			if (onDelete === 'RESTRICT') return;
+			if (onDelete !== 'SET NULL') {
+				throw new Error(`the owned relation pdf_templates.theme has unsupported on_delete action "${onDelete ?? '(unknown)'}"`);
+			}
+
+			await (context.database as DatabaseLike).transaction(async (transaction) => {
+				await transaction.schema.alterTable('pdf_templates', (table) => {
+					table.dropForeign('theme', constraintName);
+					table.foreign('theme', constraintName).references('id').inTable('pdf_themes').onDelete('RESTRICT').onUpdate('NO ACTION');
+				});
+			});
+
+			const updated = await refresh();
+			const verified = updated.relations.find(
+				(entry) => entry.collection === 'pdf_templates' && entry.field === 'theme' && entry.related_collection === 'pdf_themes',
+			);
+
+			if (!verified || !['RESTRICT', 'NO ACTION'].includes(verified.schema?.on_delete?.toUpperCase() ?? '')) {
+				throw new Error('the owned relation pdf_templates.theme delete restriction could not be verified after migration');
+			}
+		},
+
 	};
 }
 
@@ -194,17 +246,13 @@ function fieldPayload(definition: DesiredField, sort: number | null): Record<str
 	};
 }
 
-/**
- * A template that lost its theme keeps existing: `SET NULL` on delete is the
- * database-level fallback. Blocking deletion of a referenced theme is the data-path
- * guard of S7, not a foreign-key cascade.
- */
+/** A referenced theme cannot be deleted; this FK also protects concurrent data-API deletes. */
 function relationPayload(relation: DesiredRelation): Record<string, unknown> {
 	return {
 		collection: relation.collection,
 		field: relation.field,
 		related_collection: relation.relatedCollection,
-		schema: { on_delete: 'SET NULL', on_update: 'NO ACTION' },
+		schema: { on_delete: 'RESTRICT', on_update: 'NO ACTION' },
 		meta: {
 			many_collection: relation.collection,
 			many_field: relation.field,

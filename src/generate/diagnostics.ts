@@ -15,11 +15,12 @@ export function templateInvalid(detail: string): PdfStudioError {
 }
 
 /** A template points at a theme the requesting user cannot read. */
-export function themeUnavailable(id: string | number): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_THEME_UNAVAILABLE',
-		`pdf_templates.theme points at theme ${id}, which was not found or is not readable with this request's permissions. Make the theme readable or clear the template's theme.`,
-	);
+export function themeUnavailable(id: string | number | null): PdfStudioError {
+	const detail = id === null
+		? 'pdf_templates.theme is empty. Select a readable theme before generating a PDF.'
+		: `pdf_templates.theme points at theme ${id}, which was not found or is not readable with this request's permissions. Make the theme readable or select another theme.`;
+
+	return new PdfStudioError('PDF_STUDIO_THEME_UNAVAILABLE', detail);
 }
 
 /** Some of the selected ids came back empty, which means "not readable", not "empty record". */

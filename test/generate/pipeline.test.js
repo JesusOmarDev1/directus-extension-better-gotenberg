@@ -4,13 +4,22 @@ import assert from 'node:assert/strict';
 import { generate } from '../../src/generate/pipeline.ts';
 import { fakeDataPort, fakeHttp, filenames, pdfBytes, partText, settings } from './support.js';
 
-const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: null };
+const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
+const THEME = { 3: { id: 3, name: 'Test', css: '' } };
+
+function dataWithTheme(config = {}) {
+	return fakeDataPort({ themesById: THEME, ...config });
+}
 
 function deps(overrides = {}) {
-	const data = overrides.data ?? fakeDataPort({ templatesForCollection: [TEMPLATE], records: [], ...(overrides.config ?? {}) });
+	const data = overrides.data ?? dataWithTheme({ templatesForCollection: [TEMPLATE], records: [], ...(overrides.config ?? {}) });
 	const transport = overrides.transport ?? fakeHttp(overrides.respond);
 
 	return { data, http: transport.http, calls: transport.calls };
+}
+
+function filePart(parts, name) {
+	return parts.find((part) => part.filename === name);
 }
 
 function zipEntryNames(bytes) {
@@ -43,9 +52,10 @@ test('S4: one record returns one PDF named after its title', async () => {
 	assert.deepEqual([...result.bytes], [...pdfBytes('out')]);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
-	assert.deepEqual(filenames(calls[0].parts), ['index.html', 'template.css']);
-	assert.match(partText(calls[0].parts[0]), /<h1>Factura 2024\/05<\/h1>/);
-	assert.equal(partText(calls[0].parts[1]), 'h1{}');
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
+	assert.match(partText(filePart(calls[0].parts, 'index.html')), /<h1>Factura 2024\/05<\/h1>/);
+	assert.equal(partText(filePart(calls[0].parts, 'global.css')), '@page { size: Letter portrait; margin: 15mm; }');
+	assert.equal(partText(filePart(calls[0].parts, 'template.css')), 'h1{}');
 });
 
 test('S4: several records return separate PDFs in one ZIP by default', async () => {
@@ -61,22 +71,23 @@ test('S4: several records return separate PDFs in one ZIP by default', async () 
 	assert.deepEqual(zipEntryNames(result.bytes), ['0001.pdf', '0002.pdf']);
 	assert.equal(calls.length, 2, 'one conversion per record');
 	assert.ok(calls.every((call) => call.url.endsWith('/forms/chromium/convert/html')));
-	assert.match(partText(calls[1].parts[0]), /<h1>Dos<\/h1>/);
+	assert.match(partText(filePart(calls[1].parts, 'index.html')), /<h1>Dos<\/h1>/);
 });
 
 test('S4: a merged PDF goes through the merge stage ordered by internal filenames', async () => {
 	const { data, http, calls } = deps({
 		config: { records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] },
 		transport: fakeHttp((call) =>
-			call.url.endsWith('/merge') ? { bytes: pdfBytes('merged') } : { bytes: pdfBytes(call.parts[0] ? 'first' : 'x') },
+			call.url.endsWith('/pipe') ? { bytes: pdfBytes('merged') } : { bytes: pdfBytes(call.parts[0] ? 'first' : 'x') },
 		),
 	});
 
 	const result = await generate({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, { data, http });
 
 	assert.equal(calls.length, 3, 'two conversions and one merge');
-	assert.equal(calls[2].url, 'http://gotenberg:3000/forms/pdfengines/merge');
-	assert.deepEqual(filenames(calls[2].parts), ['0001.pdf', '0002.pdf']);
+	assert.equal(calls[2].url, 'http://gotenberg:3000/forms/pdf/pipe');
+	assert.deepEqual(filenames(calls[2].parts).filter(Boolean), ['0001.pdf', '0002.pdf']);
+	assert.equal(partText(calls[2].parts.at(-1)), '[{"op":"merge"}]');
 	assert.deepEqual([...calls[2].parts[0].bytes], [...pdfBytes('first')], 'the merge carries the first converted PDF');
 	assert.equal(result.contentType, 'application/pdf');
 	assert.equal(result.filename, 'acme-Uno.pdf');
@@ -86,7 +97,7 @@ test('S4: a merged PDF goes through the merge stage ordered by internal filename
 test('S4: empty permitted values do not block generation', async () => {
 	const template = { ...TEMPLATE, html: '<h1>{{ $title }}</h1>{{#if $notes}}<p>{{ $notes }}</p>{{else}}<p>sin notas</p>{{/if}}' };
 	const { data, http } = deps({
-		data: fakeDataPort({ templatesForCollection: [template], records: [{ id: 'r1', title: null, notes: '' }] }),
+		data: dataWithTheme({ templatesForCollection: [template], records: [{ id: 'r1', title: null, notes: '' }] }),
 	});
 
 	const result = await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
@@ -97,7 +108,7 @@ test('S4: empty permitted values do not block generation', async () => {
 test('S4: a field the reader cannot see is a diagnostic naming the record, not an empty render', async () => {
 	const template = { ...TEMPLATE, html: '<h1>{{ $title }}</h1><p>{{ $secret }}</p>' };
 	const { data, http, calls } = deps({
-		data: fakeDataPort({ templatesForCollection: [template], records: [{ id: 'r1', title: 'SECRET TITLE' }] }),
+		data: dataWithTheme({ templatesForCollection: [template], records: [{ id: 'r1', title: 'SECRET TITLE' }] }),
 	});
 
 	await assert.rejects(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http }), (error) => {
@@ -137,8 +148,9 @@ test('S4: a readable theme stylesheet is sent with the document', async () => {
 
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
-	assert.deepEqual(filenames(calls[0].parts), ['index.html', 'template.css', 'theme.css']);
-	assert.equal(partText(calls[0].parts[2]), ':root{--pdf-accent:#123;}');
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'theme.css', 'template.css']);
+	assert.equal(partText(calls[0].parts[2]), '@page { size: Letter portrait; margin: 15mm; }');
+	assert.equal(partText(calls[0].parts[3]), ':root{--pdf-accent:#123;}');
 });
 
 test('S4: a record the reader cannot see is a diagnostic, not a silent gap', async () => {
@@ -229,7 +241,7 @@ test('S4: a failing conversion discards the whole run', async () => {
 	});
 
 	const { data, http } = deps({
-		data: fakeDataPort({ templatesForCollection: [TEMPLATE], records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] }),
+		data: dataWithTheme({ templatesForCollection: [TEMPLATE], records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] }),
 		transport,
 	});
 
@@ -242,7 +254,7 @@ test('S4: a failing conversion discards the whole run', async () => {
 
 	assert.equal(transport.calls.length, 2, 'the run stops at the failing record');
 	assert.ok(
-		transport.calls.every((call) => !call.url.endsWith('/merge')),
+		transport.calls.every((call) => !call.url.endsWith('/pipe')),
 		'nothing is merged',
 	);
 });

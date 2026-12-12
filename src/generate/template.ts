@@ -102,8 +102,8 @@ function validated(template: TemplateRow): LoadedTemplate {
  * A template that points at a theme the requester cannot read is a diagnostic: the
  * document is never silently rendered without the styles it asks for.
  */
-export async function loadTheme(data: DataPort, themeId: string | number | null | undefined): Promise<ThemeRow | null> {
-	if (themeId === null || themeId === undefined || String(themeId).trim() === '') return null;
+export async function loadTheme(data: DataPort, themeId: string | number | null | undefined): Promise<ThemeRow> {
+	if (themeId === null || themeId === undefined || String(themeId).trim() === '') throw themeUnavailable(null);
 
 	const theme = await data.readThemeById(themeId);
 

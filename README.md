@@ -143,7 +143,10 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
 
 - `pdf_themes.css` is editable CSS. A saved change applies to the next generation, because the
   theme is read per run. Editing a seeded preset survives restarts. Copying a theme creates a
-  new row and does not reassign the templates that point at the original.
+  new row and does not reassign the templates that point at the original. Preview and generation
+  require a readable theme; referenced themes cannot be deleted.
+- PDF printing defaults to Letter portrait and 15 mm margins. Override page settings with
+  `@page` in template CSS, not in theme CSS.
 - `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch cap and the
   timeout. All four are read per run, so a change applies to the next generation.
 
@@ -176,10 +179,6 @@ Not in this cycle:
 
 - **No image markers.** There is no syntax for images of a record; a template can only embed a
   literal `data:` image.
-- **Merged output is unit-tested only.** `output: "merged"` has no live host verification; the
-  single-PDF and ZIP paths do.
-- **No theme-deletion guard.** Deleting a theme a template still points at is not blocked yet;
-  it is an open work item (T6 of the feature document).
 - **No generation history.** Nothing is stored beyond the Flow log.
 
 ## Documentation

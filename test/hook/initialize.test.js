@@ -85,6 +85,10 @@ function fakeDirectus(initial = {}) {
 
 				state.items[collection] = [...(state.items[collection] ?? []), ...structuredClone(rows)];
 			},
+
+			async ensureThemeDeleteRestricted() {
+				if (failOn === 'ensureThemeDeleteRestricted') throw new Error(failure);
+			},
 		};
 	}
 
@@ -161,6 +165,19 @@ test('S3: a clean install creates the schema, seeds the six presets and opens th
 	assert.deepEqual(directus.state.items.pdf_templates, [], 'no example templates are seeded');
 	assert.equal(directus.state.collections.pdf_templates.fields.css.interface, 'input-code');
 	assert.equal(directus.state.collections.pdf_settings.singleton, true);
+});
+
+test('S2: a failed theme-delete constraint transition keeps initialization unready', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus(installedState());
+	const { entries, logger } = captureLogger();
+
+	await runInitialization(directus.port({ failOn: 'ensureThemeDeleteRestricted', failure: 'unsupported constraint state' }), { logger });
+
+	assert.equal(isReady(), false);
+	assert.match(getFailure(), /unsupported constraint state/);
+	assert.equal(entries.filter((entry) => entry.level === 'error').length, 1);
 });
 
 test('S3: a second run after a successful first run writes nothing', async () => {
