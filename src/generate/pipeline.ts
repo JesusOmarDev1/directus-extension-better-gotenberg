@@ -1,5 +1,6 @@
 import { renderTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
+import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
 import { composeDocument } from './document.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
@@ -31,6 +32,8 @@ export type GenerateRequest = {
 	output?: 'zip' | 'merged' | string | null;
 	/** The operator's filename suffix override. */
 	filenameSuffix?: string | null;
+	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 export type GenerateDependencies = {
@@ -39,6 +42,7 @@ export type GenerateDependencies = {
 };
 
 export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
+	const locale = request.locale;
 	const collection = request.collection.trim();
 
 	if (collection === '') {
@@ -47,29 +51,34 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const ids = uniqueIds(request.ids);
 
-	if (ids.length === 0) throw noRecords();
+	if (ids.length === 0) throw noRecords(locale);
 
-	const settings = await dependencies.data.readSettings();
+	const row = await dependencies.data.readSettings();
 
-	if (settings === null) {
+	if (row === null) {
 		throw invalidConfiguration(
 			'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
 		);
 	}
 
+	// The row is untyped at the boundary, so it is parsed before a single value is used
+	// (S12); a malformed setting is reported by field instead of reaching the engine.
+	const settings = parsePdfSettings(row);
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
 	const batchSize = settings.batch_size;
 
-	if (typeof batchSize === 'number' && batchSize > 0 && ids.length > batchSize) throw batchTooLarge(ids.length, batchSize);
+	if (typeof batchSize === 'number' && batchSize > 0 && ids.length > batchSize) {
+		throw batchTooLarge(ids.length, batchSize, locale);
+	}
 
-	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
-	const theme = await loadTheme(dependencies.data, template.theme);
+	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId, locale });
+	const theme = await loadTheme(dependencies.data, template.theme, locale);
 
 	const rows = await dependencies.data.readRecords(collection, ids);
 	const missing = ids.filter((id, index) => rows[index] === null || rows[index] === undefined);
 
-	if (missing.length > 0) throw recordUnreadable(ids.length, missing);
+	if (missing.length > 0) throw recordUnreadable(ids.length, missing, locale);
 
 	const records = rows.map((row) => row as RecordRow);
 
@@ -82,7 +91,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			try {
 				return renderTemplate(source, record);
 			} catch (error) {
-				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)));
+				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
 			}
 		};
 
@@ -96,6 +105,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				footerHtml: template.footerHtml === null ? null : render(template.footerHtml),
 				templateCss: template.css,
 				themeCss: theme?.css ?? null,
+				locale,
 			}),
 		};
 	});

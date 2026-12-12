@@ -214,10 +214,12 @@ test('S4: missing settings and a missing engine URL are actionable configuration
 		return true;
 	});
 
+	// An empty engine URL is now refused by the settings boundary (S12) instead of by the
+	// URL resolver: same field, same fix, a code that names which boundary rejected it.
 	const noUrl = fakeDataPort({ settings: settings({ gotenberg_url: '' }) });
 
 	await assert.rejects(() => generate({ collection: 'invoices', ids: ['r1'] }, { data: noUrl, http: fakeHttp().http }), (error) => {
-		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.equal(error.code, 'PDF_STUDIO_SETTINGS_INVALID');
 		assert.match(error.message, /gotenberg_url/);
 		return true;
 	});

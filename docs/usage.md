@@ -34,7 +34,8 @@ The other options:
 | `Record IDs` | Accepts the key array, a JSON document, a comma separated list, a bare key list, or the whole payload object. Blanks and repeats are dropped and selection order is kept. |
 | `Template` | A template id. Leave empty to resolve the template from the record's collection. |
 | `Batch output` | `Separate PDFs in a ZIP` (default) or `One merged PDF`. A single record always produces one PDF. |
-| `Filename suffix` | Replaces the readable part of the filename; the configured prefix stays. |
+| `Filename suffix` | Replaces the readable part of the filename; the configured prefix stays. Up to 80 characters. |
+| `Message language` | `en-US` (default) or `es-MX`: the language of the diagnostics this run reports. Codes and statuses are unchanged; see [message language](troubleshooting.md#message-language). |
 
 The operation returns `{ file_id, filename, count }`. Generated output is uploaded to Directus
 Files, inside a `PDF Studio` folder, one `run-<timestamp>` folder per run. The flow log shows the
@@ -52,6 +53,17 @@ The endpoint is mounted at `/pdf-studio`.
 
 Every route accepts `?template=<id>`; without it the template is resolved from the record's
 collection.
+
+Failures answer in `en-US` unless the request carries a `Directus-Locale` header with a supported
+locale (`es-MX` or `en-US`). Directus does not send it by itself, so add it from your client:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -H "Directus-Locale: es-MX" \
+  "https://directus.example.com/pdf-studio/document/invoices/42"
+```
+
+The header only chooses the message language; codes and statuses are the same in both. The full
+rule is under [message language](troubleshooting.md#message-language).
 
 The `id` query parameter may be repeated (`?id=42&id=43`) or comma separated (`?id=42,43`), and
 both may be mixed. Blanks and repeats are dropped, order is kept. A selection larger than
@@ -101,11 +113,11 @@ Failures answer JSON in the Directus error shape:
 
 | Status | Codes |
 | --- | --- |
-| 400 | `PDF_STUDIO_REQUEST_INVALID`, `PDF_STUDIO_NO_RECORDS` |
+| 400 | `PDF_STUDIO_REQUEST_INVALID`, `PDF_STUDIO_NO_RECORDS`, `PDF_STUDIO_OPTIONS_INVALID` |
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` |
 | 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
-| 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_INTERNAL_ERROR` |
+| 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
 | 503 | `PDF_STUDIO_NOT_READY` |
 | 504 | `PDF_STUDIO_ENGINE_TIMEOUT` |

@@ -10,13 +10,20 @@ every run: a changed value applies to the next generation, with no restart.
 
 | Field | Type | Behavior |
 | --- | --- | --- |
-| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_INVALID_CONFIGURATION`, nothing is generated. |
+| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf`. |
-| `batch_size` | integer | Maximum records per run. Enforced when it is a positive number; empty means no cap of this kind. Above it: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is converted. |
-| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty or not positive falls back to 30 seconds. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
+| `batch_size` | integer | Maximum records per run. Enforced when set; empty means no cap of this kind. Above it: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is converted. Below 1: `PDF_STUDIO_SETTINGS_INVALID`. |
+| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
 reading any record.
+
+The row is validated on every run, before any template or record is read, and nothing is coerced.
+`gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at
+most 64 characters; `batch_size` and `timeout_seconds` are positive whole numbers when set. A value
+that fails is refused with `PDF_STUDIO_SETTINGS_INVALID`, whose message names the exact field (for
+example `pdf_settings.batch_size is invalid: it must be a positive whole number`) and never the
+validator's own error. Correcting the row applies to the next run; nothing needs a restart.
 
 The bundle's Gotenberg calls are bounded by `timeout_seconds`; the engine's own ceiling is set
 in compose with `--api-timeout=60s`. Keep the engine ceiling above `timeout_seconds` so a slow

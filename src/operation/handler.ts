@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE } from '../shared/i18n/index.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { invalidConfiguration, notReady } from '../shared/errors.ts';
 import { noRecords, uploadFailed } from '../generate/diagnostics.ts';
@@ -5,6 +6,7 @@ import { createHttpPort } from '../generate/http.ts';
 import { generate } from '../generate/pipeline.ts';
 import { operationDataPort } from './data.ts';
 import { createFilesPort } from './files.ts';
+import { parseOperationOptions } from '../shared/validation.ts';
 import { parseRecordIds, runFolderName } from './options.ts';
 import type { DataPort } from '../generate/types.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
@@ -30,6 +32,8 @@ export type FlowOperationOptions = {
 	output?: 'zip' | 'merged' | string | null;
 	/** Operator override for the readable part of the filename. */
 	filename_suffix?: string | null;
+	/** Language of the diagnostics this run reports (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 /** What the operation needs from the context the host passes to `handler`. */
@@ -50,12 +54,16 @@ export type FlowOperationResult = {
 };
 
 export async function runFlowOperation(
-	options: FlowOperationOptions,
+	rawOptions: FlowOperationOptions,
 	context: FlowOperationContext,
 	ports: OperationPorts = {},
 ): Promise<FlowOperationResult> {
 	if (!isReady()) throw notReady(getFailure());
 
+	// The Flow supplies these, so they are parsed before use (S12): an option the
+	// operation cannot honour is a caller diagnostic, not a generation attempt.
+	const options = parseOperationOptions(rawOptions);
+	const locale = (options.locale ?? '').trim() || DEFAULT_LOCALE;
 	const parsed = parseRecordIds(options.ids);
 	const collection = (options.collection ?? parsed.collection ?? '').trim();
 
@@ -65,7 +73,7 @@ export async function runFlowOperation(
 		);
 	}
 
-	if (parsed.ids.length === 0) throw noRecords();
+	if (parsed.ids.length === 0) throw noRecords(locale);
 
 	// One composed port: `pdf_settings` is read as system, every user data read keeps
 	// the trigger's accountability (see `./data.ts`).
@@ -82,6 +90,7 @@ export async function runFlowOperation(
 			templateId: options.template ?? null,
 			output: options.output ?? null,
 			filenameSuffix: options.filename_suffix ?? null,
+			locale,
 		},
 		{ data, http },
 	);
@@ -97,6 +106,6 @@ export async function runFlowOperation(
 
 		return { file_id: fileId, filename: result.filename, count: result.count };
 	} catch (error) {
-		throw uploadFailed(error instanceof Error ? error : new Error(String(error)));
+		throw uploadFailed(error instanceof Error ? error : new Error(String(error)), locale);
 	}
 }

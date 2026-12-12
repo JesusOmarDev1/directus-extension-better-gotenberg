@@ -54,5 +54,8 @@
 		"@directus/extensions-sdk": "18.1.2",
 		"@types/node": "^22.10.2",
 		"typescript": "^5.7.2"
+	},
+	"dependencies": {
+		"valibot": "^1.6.0"
 	}
 }

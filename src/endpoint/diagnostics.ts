@@ -1,4 +1,5 @@
 import { PdfStudioError } from '../shared/errors.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * Diagnostics that only the endpoint can raise.
@@ -22,11 +23,8 @@ export function requestInvalid(detail: string): PdfStudioError {
  * every other requester. This keeps the same code, so the status does not change, with
  * a message that names no part of the schema.
  */
-export function notReadyForRequester(): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_NOT_READY',
-		'PDF Studio is not available on this instance yet: the document schema has not been initialized. Ask an administrator to complete the PDF Studio setup and restart Directus, then try again. Nothing was read and no document was generated.',
-	);
+export function notReadyForRequester(locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_NOT_READY', t(locale, 'not_ready.neutral'));
 }
 
 /**

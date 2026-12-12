@@ -1,6 +1,7 @@
 import { templateInvalid, themeUnavailable } from './diagnostics.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
+import { t } from '../shared/i18n/index.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
 
 /**
@@ -27,6 +28,8 @@ export type LoadTemplateInput = {
 	collection: string;
 	/** The operation's `template` option; empty means "resolve from the collection". */
 	templateId?: string | null;
+	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Promise<LoadedTemplate> {
@@ -39,7 +42,7 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 		);
 	}
 
-	return validated(template);
+	return validated(template, input.locale);
 }
 
 async function byId(data: DataPort, id: string): Promise<TemplateRow> {
@@ -73,13 +76,11 @@ async function fromCollection(data: DataPort, collection: string): Promise<Templ
 }
 
 /** A template that cannot render is refused before any record is read. */
-function validated(template: TemplateRow): LoadedTemplate {
+function validated(template: TemplateRow, locale?: string | null): LoadedTemplate {
 	const html = template.html ?? '';
 
 	if (html.trim() === '') {
-		throw templateInvalid(
-			`pdf_templates.${template.id}.html is empty. A template needs an HTML body with the PDF Studio syntax.`,
-		);
+		throw templateInvalid(t(locale, 'template.empty', { id: template.id }));
 	}
 
 	// A header and a footer are optional, but when present they carry the body syntax,
@@ -87,9 +88,9 @@ function validated(template: TemplateRow): LoadedTemplate {
 	const headerHtml = optionalMarkup(template.header_html);
 	const footerHtml = optionalMarkup(template.footer_html);
 
-	assertRenderable(template.id, html, null);
-	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html');
-	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html');
+	assertRenderable(template.id, html, null, locale);
+	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html', locale);
+	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html', locale);
 
 	return {
 		id: template.id,
@@ -102,14 +103,19 @@ function validated(template: TemplateRow): LoadedTemplate {
 	};
 }
 
-function assertRenderable(id: string | number, source: string, field: 'header_html' | 'footer_html' | null): void {
+function assertRenderable(
+	id: string | number,
+	source: string,
+	field: 'header_html' | 'footer_html' | null,
+	locale?: string | null,
+): void {
 	try {
 		validateTemplate(source);
 	} catch (error) {
 		if (error instanceof TemplateError) {
 			const where = field === null ? '' : `pdf_templates.${field}: `;
 
-			throw templateInvalid(`The PDF Studio template "${id}" cannot be rendered: ${where}${error.message}`);
+			throw templateInvalid(t(locale, 'template.unrenderable', { id, field: where, detail: error.message }));
 		}
 
 		throw error;
@@ -126,12 +132,16 @@ function optionalMarkup(value: string | null | undefined): string | null {
  * A template that points at a theme the requester cannot read is a diagnostic: the
  * document is never silently rendered without the styles it asks for.
  */
-export async function loadTheme(data: DataPort, themeId: string | number | null | undefined): Promise<ThemeRow> {
-	if (themeId === null || themeId === undefined || String(themeId).trim() === '') throw themeUnavailable(null);
+export async function loadTheme(
+	data: DataPort,
+	themeId: string | number | null | undefined,
+	locale?: string | null,
+): Promise<ThemeRow> {
+	if (themeId === null || themeId === undefined || String(themeId).trim() === '') throw themeUnavailable(null, locale);
 
 	const theme = await data.readThemeById(themeId);
 
-	if (theme === null) throw themeUnavailable(themeId);
+	if (theme === null) throw themeUnavailable(themeId, locale);
 
 	return theme;
 }

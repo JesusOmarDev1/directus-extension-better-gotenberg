@@ -53,6 +53,8 @@ export type Requester = {
 	admin?: boolean;
 	/** Receives the exact initialization detail whenever the gate is closed. */
 	report?: (detail: string) => void;
+	/** The locale its messages are written in (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 /** The readiness gate, evaluated before anything else a route does (S3). */
@@ -64,7 +66,7 @@ export function assertReady(requester: Requester = {}): void {
 	requester.report?.(detail);
 
 	// The same code either way, so the status is unchanged: only the wording differs.
-	throw requester.admin === true ? notReady(detail) : notReadyForRequester();
+	throw requester.admin === true ? notReady(detail) : notReadyForRequester(requester.locale);
 }
 
 export type PreviewRequest = {
@@ -95,12 +97,16 @@ export async function previewRecord(
 	const collection = required(request.collection, 'The preview needs a collection in the path: /pdf-studio/preview/:collection/:id.');
 	const id = required(request.id, 'The preview needs a record id in the path: /pdf-studio/preview/:collection/:id.');
 
-	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
-	const theme = await loadTheme(data, template.theme);
+	const template = await loadTemplate(data, {
+		collection,
+		templateId: request.templateId ?? null,
+		locale: requester.locale,
+	});
+	const theme = await loadTheme(data, template.theme, requester.locale);
 	const rows = await data.readRecords(collection, [id]);
 	const record = rows[0];
 
-	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
+	if (record === null || record === undefined) throw recordUnreadable(1, [id], requester.locale);
 
 	let rendered: string;
 	let header: string | null;
@@ -111,7 +117,7 @@ export async function previewRecord(
 		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record);
 		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record);
 	} catch (error) {
-		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
+		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), requester.locale);
 	}
 
 	const composed = composeDocument({
@@ -120,6 +126,7 @@ export async function previewRecord(
 		footerHtml: footer,
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
+		locale: requester.locale,
 	});
 
 	return { html: inlineStylesheets(composed), contentType: PREVIEW_CONTENT_TYPE };
@@ -161,7 +168,17 @@ export async function streamDocument(
 		);
 	}
 
-	return generate({ collection, ids, templateId: request.templateId ?? null, output: null, filenameSuffix: null }, dependencies);
+	return generate(
+		{
+			collection,
+			ids,
+			templateId: request.templateId ?? null,
+			output: null,
+			filenameSuffix: null,
+			locale: requester.locale,
+		},
+		dependencies,
+	);
 }
 
 /**
@@ -240,6 +257,9 @@ const STATUS_BY_CODE: Record<string, number> = {
 	PDF_STUDIO_ASSET_MISSING: 500,
 	PDF_STUDIO_ASSET_INVALID: 500,
 	PDF_STUDIO_INVALID_CONFIGURATION: 500,
+	PDF_STUDIO_SETTINGS_INVALID: 500,
+	PDF_STUDIO_OPTIONS_INVALID: 400,
+	PDF_STUDIO_PAYLOAD_INVALID: 500,
 	PDF_STUDIO_ENGINE_FAILED: 502,
 	PDF_STUDIO_ENGINE_TIMEOUT: 504,
 	PDF_STUDIO_UPLOAD_FAILED: 500,

@@ -91,6 +91,8 @@ export type ComposeInput = {
 	footerHtml?: string | null;
 	templateCss?: string | null;
 	themeCss?: string | null;
+	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 export function composeDocument(input: ComposeInput): ComposedDocument {
@@ -102,9 +104,9 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 	const footer = composeSection(input.footerHtml, 'pdf-studio-footer');
 	const content = [header, body, footer].filter((part): part is string => part !== null).join('\n');
 
-	assertReferences(content, assets, 'an attribute of the template');
+	assertReferences(content, assets, 'an attribute of the template', input.locale);
 
-	for (const asset of assets) assertStylesheetReferences(asset.text, assets, asset.name);
+	for (const asset of assets) assertStylesheetReferences(asset.text, assets, asset.name, input.locale);
 
 	const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
 
@@ -211,7 +213,12 @@ function asStylesheet(value: string | null | undefined): string | null {
 	return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-function assertReferences(html: string, assets: readonly DocumentAsset[], origin: string): void {
+function assertReferences(
+	html: string,
+	assets: readonly DocumentAsset[],
+	origin: string,
+	locale?: string | null,
+): void {
 	const names = new Set(assets.map((asset) => asset.name));
 
 	for (const match of html.matchAll(REFERENCE_ATTRIBUTE)) {
@@ -220,52 +227,57 @@ function assertReferences(html: string, assets: readonly DocumentAsset[], origin
 
 		if (attribute === 'srcset') {
 			for (const candidate of value.matchAll(SRCSET_CANDIDATE)) {
-				resolveReference(candidate[1] ?? '', names, `<${attribute}> ${origin}`);
+				resolveReference(candidate[1] ?? '', names, `<${attribute}> ${origin}`, locale);
 			}
 
 			continue;
 		}
 
-		resolveReference(value, names, `<${attribute}> ${origin}`);
+		resolveReference(value, names, `<${attribute}> ${origin}`, locale);
 	}
 }
 
-function assertStylesheetReferences(css: string, assets: readonly DocumentAsset[], origin: string): void {
+function assertStylesheetReferences(
+	css: string,
+	assets: readonly DocumentAsset[],
+	origin: string,
+	locale?: string | null,
+): void {
 	const names = new Set(assets.map((asset) => asset.name));
 
 	for (const match of css.matchAll(STYLESHEET_URL)) {
-		resolveReference(match[1] ?? match[2] ?? match[3] ?? '', names, `url() in ${origin}`);
+		resolveReference(match[1] ?? match[2] ?? match[3] ?? '', names, `url() in ${origin}`, locale);
 	}
 
 	for (const match of css.matchAll(STYLESHEET_IMPORT)) {
-		resolveReference(match[1] ?? match[2] ?? '', names, `@import in ${origin}`);
+		resolveReference(match[1] ?? match[2] ?? '', names, `@import in ${origin}`, locale);
 	}
 }
 
 /** Classifies one reference: local, embedded, remote or missing. */
-function resolveReference(raw: string, names: ReadonlySet<string>, where: string): void {
+function resolveReference(raw: string, names: ReadonlySet<string>, where: string, locale?: string | null): void {
 	const reference = raw.trim();
 
 	if (reference === '' || reference.startsWith('#')) return;
 
 	if (/^data:/i.test(reference)) {
-		assertEmbeddedImage(reference);
+		assertEmbeddedImage(reference, locale);
 
 		return;
 	}
 
-	if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('//')) throw remoteResource(where);
+	if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('//')) throw remoteResource(where, locale);
 
 	const name = reference.replace(/^\.\//, '').replace(/^\/+/, '');
 
-	if (!names.has(name)) throw assetMissing(name, where);
+	if (!names.has(name)) throw assetMissing(name, where, locale);
 }
 
 /** A `data:` image is bytes on the server, so its payload is validated before sending. */
-function assertEmbeddedImage(uri: string): void {
+function assertEmbeddedImage(uri: string, locale?: string | null): void {
 	const comma = uri.indexOf(',');
 
-	if (comma < 0) throw assetInvalid('the data: URI has no payload.');
+	if (comma < 0) throw assetInvalid('the data: URI has no payload.', locale);
 
 	const meta = uri.slice('data:'.length, comma);
 	const payload = uri.slice(comma + 1).replace(/\s+/g, '');
@@ -273,14 +285,14 @@ function assertEmbeddedImage(uri: string): void {
 	const mediaType = (rawType ?? '').trim().toLowerCase();
 	const encoded = parameters.some((parameter) => parameter.trim().toLowerCase() === 'base64');
 
-	if (!encoded) throw assetInvalid('a data: image must be base64 encoded.');
+	if (!encoded) throw assetInvalid('a data: image must be base64 encoded.', locale);
 
 	if (!ALLOWED_IMAGE_TYPES.has(mediaType)) {
-		throw assetInvalid(`the type "${mediaType === '' ? 'unknown' : mediaType}" is not allowed.`);
+		throw assetInvalid(`the type "${mediaType === '' ? 'unknown' : mediaType}" is not allowed.`, locale);
 	}
 
 	if (payload === '' || payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
-		throw assetInvalid('its base64 payload is empty or malformed.');
+		throw assetInvalid('its base64 payload is empty or malformed.', locale);
 	}
 
 	let decoded: string;
@@ -288,10 +300,10 @@ function assertEmbeddedImage(uri: string): void {
 	try {
 		decoded = atob(payload);
 	} catch {
-		throw assetInvalid('its base64 payload cannot be decoded.');
+		throw assetInvalid('its base64 payload cannot be decoded.', locale);
 	}
 
-	if (decoded === '') throw assetInvalid('its base64 payload is empty.');
+	if (decoded === '') throw assetInvalid('its base64 payload is empty.', locale);
 }
 
 /** Removes script elements and inline handlers; the body is otherwise untouched. */

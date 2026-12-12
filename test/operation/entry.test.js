@@ -13,7 +13,7 @@ test('S1: the operation entry keeps its id and exposes a handler', () => {
 test('S4: the option surface keeps template and output and adds the run-time values', () => {
 	assert.deepEqual(
 		operationApp.options.map((option) => option.field),
-		['collection', 'ids', 'template', 'output', 'filename_suffix'],
+		['collection', 'ids', 'template', 'output', 'filename_suffix', 'locale'],
 	);
 
 	const template = operationApp.options.find((option) => option.field === 'template');
@@ -37,6 +37,18 @@ test('S4: the option surface keeps template and output and adds the run-time val
 			'From the title, description or record id',
 		],
 	);
+});
+
+test('S11: the operation offers a message language per run, defaulting to en-US', () => {
+	const locale = operationApp.options.find((option) => option.field === 'locale');
+
+	assert.equal(locale?.type, 'string');
+	assert.deepEqual(
+		locale?.meta?.options?.choices.map((choice) => choice.value),
+		['en-US', 'es-MX'],
+		'exactly the bundled locales are selectable',
+	);
+	assert.match(locale?.meta?.note, /Defaults to en-US/);
 });
 
 test('S4: the notes document the payload a 12.2 manual trigger actually sends', () => {

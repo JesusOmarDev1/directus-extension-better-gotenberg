@@ -28,3 +28,43 @@ export function notReady(detail: string): PdfStudioError {
 export function invalidConfiguration(detail: string): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_INVALID_CONFIGURATION', detail);
 }
+
+/**
+ * A `pdf_settings` value the boundary schema refused (S12).
+ *
+ * The message names the field path and what it must be. The library's own error text
+ * is never included: it describes a schema, not a setting an administrator can fix.
+ */
+export function settingsInvalid(field: string, requirement: string): PdfStudioError {
+	const subject = field === '' ? 'pdf_settings' : `pdf_settings.${field}`;
+
+	return new PdfStudioError(
+		'PDF_STUDIO_SETTINGS_INVALID',
+		`${subject} is invalid: ${requirement}. Correct that field and run the generation again; a malformed value is never used.`,
+	);
+}
+
+/**
+ * An operation option the boundary schema refused (S12).
+ *
+ * Options are supplied by the Flow editor, so this is a caller problem rather than an
+ * instance problem: the message names the option and what it accepts.
+ */
+export function optionsInvalid(option: string, requirement: string): PdfStudioError {
+	const subject = option === '' ? 'The PDF Studio operation options' : `The PDF Studio operation option "${option}"`;
+
+	return new PdfStudioError(
+		'PDF_STUDIO_OPTIONS_INVALID',
+		`${subject} is invalid: ${requirement}. Correct the option in the Flow and run it again. Nothing was read and no document was generated.`,
+	);
+}
+
+/**
+ * The payload this bundle would hand to Gotenberg failed its own boundary schema (S12).
+ *
+ * The payload is built by the bundle, so this is a defect or a template supplied name,
+ * never record data: the detail names the payload entry, never a field value.
+ */
+export function payloadInvalid(detail: string): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_PAYLOAD_INVALID', `The Gotenberg request is invalid: ${detail} It was not sent.`);
+}

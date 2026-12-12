@@ -13,7 +13,8 @@ import { defineOperationApp } from '@directus/extensions-sdk';
  * collection — not the bare `{{ $trigger }}`, which is the whole trigger object. A plain
  * id array, a comma separated list and an `{ collection, ids }` object are also accepted.
  * The suffix override only replaces the readable part of the filename, never the
- * configured prefix.
+ * configured prefix. The language option only changes the wording of the diagnostics a
+ * run reports; it never changes a code, a status or a value.
  */
 export default defineOperationApp({
 	id: 'pdf-studio-generate',
@@ -84,6 +85,22 @@ export default defineOperationApp({
 				interface: 'input',
 				note: 'Overrides the readable part of the filename. The configured prefix is kept.',
 				options: { placeholder: 'Optional, for example contrato' },
+			},
+		},
+		{
+			field: 'locale',
+			name: 'Message language',
+			type: 'string',
+			meta: {
+				width: 'half',
+				interface: 'select-dropdown',
+				note: 'Language of the diagnostics this run reports. Defaults to en-US.',
+				options: {
+					choices: [
+						{ text: 'English (en-US)', value: 'en-US' },
+						{ text: 'Español (México) (es-MX)', value: 'es-MX' },
+					],
+				},
 			},
 		},
 	],

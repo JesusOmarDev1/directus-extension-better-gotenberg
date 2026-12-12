@@ -66,9 +66,21 @@ export type EndpointPorts = {
 type RequestLike = {
 	params?: Record<string, unknown>;
 	query?: Record<string, unknown>;
+	/** The request headers; only `Directus-Locale` is read from them (S11). */
+	headers?: unknown;
 	/** Resolved by Directus for this request; never replaced by a system context. */
 	accountability?: unknown;
 };
+
+/**
+ * The header a client uses to ask for a message language (S11).
+ *
+ * Directus itself does not set it and the API owns no extension-translation loading,
+ * so this is a bundle convention on top of a normal request header: a caller that
+ * sends `Directus-Locale: es-MX` gets the Spanish diagnostics, and every caller that
+ * does not gets `en-US`. It only chooses wording, never a permission or a value.
+ */
+const LOCALE_HEADER = 'Directus-Locale';
 
 export function mountEndpoint(router: Router, context: EndpointContext, ports: EndpointPorts = {}): void {
 	const http = ports.http ?? createHttpPort();
@@ -77,6 +89,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	/** The readiness audience of one request: never a read, only a flag the host set. */
 	const requesterFor = (request: RequestLike): Requester => ({
 		admin: isAdmin(request.accountability),
+		locale: headerValue(request.headers, LOCALE_HEADER),
 		report: (detail) => log(`[pdf-studio] the readiness gate is closed: ${detail}`),
 	});
 
@@ -245,6 +258,30 @@ function isAdmin(accountability: unknown): boolean {
 	if (accountability === null || typeof accountability !== 'object') return false;
 
 	return (accountability as { admin?: unknown }).admin === true;
+}
+
+/**
+ * One header value, matched without regard to case (Express lowercases the names it
+ * exposes) and without trusting its type: anything but a non-empty string is absent.
+ */
+function headerValue(headers: unknown, name: string): string | null {
+	if (headers === null || typeof headers !== 'object') return null;
+
+	const target = name.toLowerCase();
+
+	for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+		if (key.toLowerCase() !== target) continue;
+
+		const first = Array.isArray(value) ? value[0] : value;
+
+		if (typeof first !== 'string') return null;
+
+		const trimmed = first.trim();
+
+		return trimmed === '' ? null : trimmed;
+	}
+
+	return null;
 }
 
 function text(value: unknown): string {

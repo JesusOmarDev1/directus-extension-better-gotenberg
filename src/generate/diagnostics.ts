@@ -1,4 +1,5 @@
 import { PdfStudioError } from '../shared/errors.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * The generation diagnostics.
@@ -7,6 +8,11 @@ import { PdfStudioError } from '../shared/errors.ts';
  * operator has to fix, and never prints a field value, a record body or any part of
  * the Gotenberg payload. A Gotenberg trace id is reported whenever the engine
  * returns one, because that is what the engine's own logs are keyed on.
+ *
+ * Each message is rendered in the requester's locale (S11) through the bundle-owned
+ * catalog; the diagnostic code is the stable part and never changes. Details this
+ * bundle does not own — an engine supplied text, a renderer cause — are quoted as they
+ * arrived and stay in English inside a translated sentence.
  */
 
 /** The template cannot be rendered. Raised before any record is read. */
@@ -15,52 +21,43 @@ export function templateInvalid(detail: string): PdfStudioError {
 }
 
 /** A template points at a theme the requesting user cannot read. */
-export function themeUnavailable(id: string | number | null): PdfStudioError {
+export function themeUnavailable(id: string | number | null, locale?: string | null): PdfStudioError {
 	const detail = id === null
-		? 'pdf_templates.theme is empty. Select a readable theme before generating a PDF.'
-		: `pdf_templates.theme points at theme ${id}, which was not found or is not readable with this request's permissions. Make the theme readable or select another theme.`;
+		? t(locale, 'theme.unavailable.none')
+		: t(locale, 'theme.unavailable.unreadable', { id });
 
 	return new PdfStudioError('PDF_STUDIO_THEME_UNAVAILABLE', detail);
 }
 
 /** Some of the selected ids came back empty, which means "not readable", not "empty record". */
-export function recordUnreadable(total: number, missing: readonly string[]): PdfStudioError {
+export function recordUnreadable(total: number, missing: readonly string[], locale?: string | null): PdfStudioError {
 	return new PdfStudioError(
 		'PDF_STUDIO_RECORD_UNREADABLE',
-		`${missing.length} of ${total} records could not be read with this request's permissions (${missing.join(', ')}). A record must be readable to be generated, and nothing was uploaded.`,
+		t(locale, 'records.unreadable', { missing: missing.length, total, list: missing.join(', ') }),
 	);
 }
 
 /** The template references a field the record does not carry for this requester. */
-export function fieldUnavailable(recordId: string, cause: Error): PdfStudioError {
+export function fieldUnavailable(recordId: string, cause: Error, locale?: string | null): PdfStudioError {
 	return new PdfStudioError(
 		'PDF_STUDIO_FIELD_UNAVAILABLE',
-		`The template could not read a field of record ${recordId}: ${cause.message}. The field may not exist on the collection, or the request's permissions may hide it; a hidden field is never rendered as empty.`,
+		t(locale, 'field.unavailable', { record: recordId, cause: cause.message }),
 	);
 }
 
 /** Template content tried to make the engine load something from the network. */
-export function remoteResource(where: string): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_REMOTE_RESOURCE',
-		`The template references a remote resource in ${where}. PDF Studio does not load remote resources: send the file with the request and reference it by name, or embed it as a permitted data: image.`,
-	);
+export function remoteResource(where: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REMOTE_RESOURCE', t(locale, 'remote.resource', { where }));
 }
 
 /** A reference by name that the request does not carry. */
-export function assetMissing(name: string, where: string): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_ASSET_MISSING',
-		`The template references the asset "${name}" in ${where}, which this generation does not provide. Only the assets sent with the request are available inside the document.`,
-	);
+export function assetMissing(name: string, where: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ASSET_MISSING', t(locale, 'asset.missing', { name, where }));
 }
 
 /** An embedded image whose bytes are unusable or whose type is refused. */
-export function assetInvalid(detail: string): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_ASSET_INVALID',
-		`The template embeds an image that cannot be used: ${detail} Send PNG, JPEG, GIF, WEBP or AVIF bytes instead.`,
-	);
+export function assetInvalid(detail: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', t(locale, 'asset.invalid', { detail }));
 }
 
 /** The engine answered with a failure, or with something that is not a PDF. */
@@ -69,33 +66,21 @@ export function engineFailed(detail: string): PdfStudioError {
 }
 
 /** The engine did not answer in time. */
-export function engineTimeout(seconds: number, label: string): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_ENGINE_TIMEOUT',
-		`Gotenberg did not answer within ${seconds} seconds while converting ${label}. Raise pdf_settings.timeout_seconds or check the Gotenberg service.`,
-	);
+export function engineTimeout(seconds: number, label: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ENGINE_TIMEOUT', t(locale, 'engine.timeout', { seconds, label }));
 }
 
 /** The selection is larger than `pdf_settings.batch_size`. */
-export function batchTooLarge(selected: number, maximum: number): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_BATCH_TOO_LARGE',
-		`This run selected ${selected} records and pdf_settings.batch_size allows ${maximum}. Reduce the selection or raise the batch size.`,
-	);
+export function batchTooLarge(selected: number, maximum: number, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_BATCH_TOO_LARGE', t(locale, 'batch.too.large', { selected, maximum }));
 }
 
 /** Nothing was selected, so there is nothing to generate. */
-export function noRecords(): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_NO_RECORDS',
-		'This run has no record ids. Select one or more records and map the trigger payload into the ids option.',
-	);
+export function noRecords(locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_NO_RECORDS', t(locale, 'no.records'));
 }
 
 /** The generated bytes reached the bundle but could not be stored in Directus Files. */
-export function uploadFailed(cause: Error): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_UPLOAD_FAILED',
-		`The generated documents could not be stored in Directus Files: ${cause.message}. Check the create permission on directus_files and directus_folders for the triggering user.`,
-	);
+export function uploadFailed(cause: Error, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_UPLOAD_FAILED', t(locale, 'upload.failed', { cause: cause.message }));
 }

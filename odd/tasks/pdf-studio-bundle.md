@@ -134,3 +134,45 @@ Spec: “header_html y footer_html como campos Code/texto con la misma sintaxis 
 - **Docs.** `docs/template-syntax.md` has a “Header and footer” section with an executable example and states that page counters are not available; `README.md` lists both fields in the collections table.
 
 Evidence: RED was 13 new S10 tests failing with `node --test test/` (230 total, 217 pass); GREEN is `node --test test/` 231 pass / 0 fail, after one extra render test was added so the documented header snippet is rendered as-is like every other snippet on that page. `npx tsc --noEmit` exits 0 and `npm run build` exits 0. Three existing assertions pinned the old shape and were updated deliberately: the `pdf_templates` field list and the skipped-field count (S3), and the exact `global.css` string in the document and pipeline tests (the stylesheet now carries the fixed-position rules); every other existing test passes unchanged. Not verified on a live host in this unit: the printed placement of the fixed blocks on multi-page output.
+
+### L13 — S11/S12: bilingual messages and validation at the boundaries (implemented)
+
+Spec S11: “messages es-MX / en-US keyed by the requester's locale, bundle-owned, `en-US` fallback”. Spec S12: “Valibot en los límites: settings, opciones de la operación y el payload que recibe Gotenberg”.
+
+**S11 — message catalog.** `src/shared/i18n/` holds a dependency-free catalog (`messages.ts` with `enUS` and `esMX`, `translate.ts` with `resolveLocale`, `t(locale, key, params?)`), and `index.ts` re-exports them. Exactly two locales ship; a missing, unknown or unsupported locale (`fr-FR`, `es-ES`, an empty header, a non-string) resolves to `en-US` and never throws. Messages carry named parameters interpolated as `{name}`; an unknown parameter is left visible instead of printing `undefined`. Keys are typed from the English catalog, so a locale cannot silently omit a message.
+
+**Locale per entry.** The operation gains a `locale` option (a `select-dropdown` in `app.ts`, default `en-US`), so a Flow sets it per run; the endpoint reads the request's `Directus-Locale` header, else `en-US`. `Requester` carries the locale through `assertReady`, `previewRecord` and `streamDocument`, and `GenerateRequest` carries it through the shared pipeline into `loadTemplate`, `loadTheme`, `composeDocument` and every generation diagnostic.
+
+**Header verification (read-only, no live mutation).** The exact probe named in the task cannot run on this host because the mounted image keeps the API package under `node_modules`:
+
+```
+$ docker exec pdf-studio-directus-1 grep -rn "Directus-Locale" /directus/api/dist/
+grep: /directus/api/dist/: No such file or directory
+$ MSYS_NO_PATHCONV=1 docker exec pdf-studio-directus-1 sh -c 'grep -rli "directus-locale" /directus /usr/local/lib/node_modules'
+(no output)
+```
+
+`@directus/api` is 38.0.0 (Directus 12.2) at `/directus/node_modules/@directus/api/dist`, and that tree contains no `Locale` identifier and no `Accept-Language` handling at all. Conclusion recorded here rather than assumed: Directus does **not** emit `Directus-Locale`; it is a bundle-owned convention on a normal request header. A client that sends it gets the Spanish diagnostics, every other client gets English, and correctness never depends on the host setting it.
+
+**Translated surface (decision).** `src/generate/diagnostics.ts` framing (theme, record, field, remote resource, asset, timeout, batch, no-records, upload), the `src/generate/template.ts` template/theme errors, and the endpoint's neutral `PDF_STUDIO_NOT_READY` message. Codes, statuses and reported values are unchanged. Deliberately still English because they are administrator/engine material, not requester material: the `[pdf-studio]` log lines, the schema conflict detail, engine status and trace id, renderer causes, and the detail strings `src/generate/document.ts` appends (`@page` in theme CSS, data-URI reasons). Consequence accepted: an `es-MX` reader can see a Spanish sentence quoting an English technical detail.
+
+**Presets (decision).** The six seeded theme names (Professional, Corporate, Elegant, Executive, Minimal, Modern) keep their English names. They are stored data that a template references by relation, not interface copy; translating them would rename rows on existing instances and break “a deleted preset stays deleted”.
+
+**S12 — validation.** `valibot@1.6.0` is a regular `dependency` (not dev) so it ships inside the bundle; `dist/api.js` inlines it (`vendor:"valibot"` is present in the built chunk and no runtime `valibot` import remains). `src/shared/validation.ts` holds the schemas:
+
+- `pdfSettingsSchema` — `gotenberg_url` an absolute `http`/`https` URL with a host, `filename_prefix` text ≤64, `batch_size` and `timeout_seconds` positive whole numbers when set. Parsed in the pipeline before `resolveBaseUrl` and before any template/record read.
+- `flowOperationOptionsSchema` — `collection` text, `ids` a string, an array of strings or the trigger payload object, `template` text, `output` `zip|merged`, `filename_suffix` ≤80, `locale` text. Parsed in the operation before use.
+- `gotenbergConvertRequestSchema` / `gotenbergMergeRequestSchema` — `index.html` present, every part name matching `^[A-Za-z0-9._-]+$`, and `stages` JSON parsing to an array of objects with a string `op`. Parsed inside `src/generate/gotenberg.ts` before the fetch, in both `convertHtml` and `mergePdfs`.
+
+Three new codes: `PDF_STUDIO_SETTINGS_INVALID` (500, names the field path), `PDF_STUDIO_OPTIONS_INVALID` (400-style, names the option), `PDF_STUDIO_PAYLOAD_INVALID` (500, names the payload entry). Each message is written by this bundle; the library's own schema text never reaches a response or a Flow log. Nothing is coerced: a wrongly typed value is refused instead of stringified.
+
+**Decisions inside S12.** `ids` still accepts the whole trigger payload object because that shape is documented and used (`{{ $trigger.body }}`); an empty `collection` stays valid because it is the documented “take it from the payload” value, and the existing missing-collection diagnostic still covers the case where the payload has none either. Because settings are parsed before the URL resolver, an empty `gotenberg_url` now reports `PDF_STUDIO_SETTINGS_INVALID` naming the field instead of `PDF_STUDIO_INVALID_CONFIGURATION`; a missing `pdf_settings` row keeps `PDF_STUDIO_INVALID_CONFIGURATION`.
+
+**Docs.** `docs/troubleshooting.md` gains a “Message language” section and the three new codes; `docs/usage.md` documents the operation's `Message language` option, the `Directus-Locale` header and the suffix limit; `docs/configuration.md` documents the settings validation and its codes.
+
+**Evidence.** RED for S11: `node --test test/i18n/` → 11 tests, 6 pass / 5 fail (the catalog tests pass; every locale-wiring assertion fails with the English message). GREEN: same command, 11 pass / 0 fail. RED for S12: `node --test test/shared/validation.test.js` → 1 test file fails with `ERR_MODULE_NOT_FOUND` for `src/shared/validation.ts`. GREEN: 8 pass / 0 fail. Full suite `node --test test/` → 251 pass / 0 fail (231 before this unit + 20 new). `npx tsc --noEmit` exits 0 and `npm run build` exits 0.
+
+Two existing assertions were updated deliberately, both because the pinned shape changed by design: the operation option field list now includes `locale` (plus a new S11 assertion for it), and the empty-`gotenberg_url` case in the pipeline test now expects `PDF_STUDIO_SETTINGS_INVALID` instead of `PDF_STUDIO_INVALID_CONFIGURATION`. Every other existing test passes unchanged.
+
+Not verified in this unit: the rendered Spanish wording on a live 12.2 host (no live-host mutation was performed), and the `document.ts` detail strings, which stay English by the decision above.
+

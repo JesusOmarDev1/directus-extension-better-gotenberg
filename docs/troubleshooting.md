@@ -15,12 +15,34 @@
 Messages are written to be shown: they name the record, field or setting to fix and never print
 a field value, a record body or any part of the Gotenberg payload.
 
+## Message language
+
+Diagnostics are answered in the language the request asks for, from a dictionary that ships with
+the bundle; there is no translation file to install.
+
+- The Flow operation has a **Message language** option (`en-US` by default, `es-MX`). It applies
+  to the diagnostics of that run, including the ones the shared pipeline raises.
+- The endpoint reads the `Directus-Locale` request header (`Directus-Locale: es-MX`). Directus
+  itself does not send that header, so write it from your client; without it the answer is
+  English.
+- Supported locales are `es-MX` and `en-US`. Anything else — an absent header, `fr-FR`, an
+  unsupported variant — falls back to `en-US` instead of failing.
+- Only the wording changes. Codes, statuses, trace ids, and values reported in a message are the
+  same in both languages, so a runbook or a Flow condition keyed on a code keeps working.
+- Technical parts stay English on purpose: the `[pdf-studio]` log lines, the schema conflict
+  detail an administrator sees, engine supplied text (status and trace id), renderer causes, and
+  option/settings field paths. They are read by whoever fixes the instance, not by the person who
+  asked for a PDF.
+
 ## Error codes
 
 | Code | Status (endpoint) | Meaning | What to do |
 | --- | --- | --- | --- |
 | `PDF_STUDIO_NOT_READY` | 503 | The readiness gate is closed: initialization never completed in this process, or it reported a conflict. | Read the `[pdf-studio]` line in the API log. Fix what it names, then restart Directus. See [installation](installation.md#recovering-from-a-schema-conflict). |
-| `PDF_STUDIO_INVALID_CONFIGURATION` | 500 | A configuration value is missing or unusable: no template for the collection, more than one, a template bound to another collection, a template id that is not readable, an empty template body, no `pdf_settings` row, or an empty/malformed `gotenberg_url`. | The message names the collection, template or field. Correct it in the Studio, or pass the right `Template` option / `?template=` value. |
+| `PDF_STUDIO_INVALID_CONFIGURATION` | 500 | A configuration value is missing or unusable: no template for the collection, more than one, a template bound to another collection, a template id that is not readable, an empty template body, or no `pdf_settings` row. A malformed `gotenberg_url` is `PDF_STUDIO_SETTINGS_INVALID` instead. | The message names the collection, template or field. Correct it in the Studio, or pass the right `Template` option / `?template=` value. |
+| `PDF_STUDIO_SETTINGS_INVALID` | 500 | A `pdf_settings` value failed validation: a `gotenberg_url` that is not an absolute `http`/`https` URL with a host, a `filename_prefix` over 64 characters, or a `batch_size`/`timeout_seconds` that is not a positive whole number. | The message names the field. Correct it in the Studio and run again; nothing was read or converted. See [configuration](configuration.md). |
+| `PDF_STUDIO_OPTIONS_INVALID` | 400 | An operation option is the wrong shape: `ids` is not a string, string array or trigger payload, an unknown `output`, or a `filename_suffix` over 80 characters. | The message names the option. Correct it in the Flow and run it again. Nothing was read. |
+| `PDF_STUDIO_PAYLOAD_INVALID` | 500 | The payload the bundle would send to Gotenberg failed its own check: a part name with characters the engine cannot address, a missing `index.html`, or unusable merge stages. | This is a bundle or template-supplied name problem; nothing was sent. Report it with the API log line if it persists. |
 | `PDF_STUDIO_TEMPLATE_INVALID` | 500 | The template body is invalid, or the theme defines an `@page` rule. | Correct the template syntax or move `@page` to the template CSS. See [template syntax](template-syntax.md#what-is-rejected-and-when) and [print settings](configuration.md). |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | 403 | The template has no theme selected, or its theme is missing or unreadable. | Select a readable theme or grant access to the existing one. Saving an incomplete template is allowed; preview and generation require a theme. |
 | `PDF_STUDIO_THEME_IN_USE` | 409 | A `pdf_themes` delete selected a theme that at least one `pdf_templates` row references. | Select another theme for those templates, then delete it. The whole selection was refused and nothing was deleted; unreferenced themes delete normally. See [theme references](permissions.md#theme-references-and-deletion). |
