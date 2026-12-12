@@ -1,13 +1,14 @@
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { invalidConfiguration, notReady } from '../shared/errors.ts';
-import { createDataPort } from '../generate/directus.ts';
 import { noRecords, uploadFailed } from '../generate/diagnostics.ts';
 import { createHttpPort } from '../generate/http.ts';
 import { generate } from '../generate/pipeline.ts';
+import { operationDataPort } from './data.ts';
 import { createFilesPort } from './files.ts';
 import { parseRecordIds, runFolderName } from './options.ts';
 import type { DataPort } from '../generate/types.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
+import type { OperationDataContext } from './data.ts';
 import type { FilesPort } from './files.ts';
 
 /**
@@ -32,12 +33,7 @@ export type FlowOperationOptions = {
 };
 
 /** What the operation needs from the context the host passes to `handler`. */
-export type FlowOperationContext = {
-	services: unknown;
-	database: unknown;
-	accountability: unknown;
-	getSchema(options?: { bypassCache?: boolean }): Promise<unknown>;
-};
+export type FlowOperationContext = OperationDataContext;
 
 /** Ports a test (or the endpoint) may replace; production builds them from `context`. */
 export type OperationPorts = {
@@ -71,7 +67,9 @@ export async function runFlowOperation(
 
 	if (parsed.ids.length === 0) throw noRecords();
 
-	const data = ports.data ?? createDataPort(context);
+	// One composed port: `pdf_settings` is read as system, every user data read keeps
+	// the trigger's accountability (see `./data.ts`).
+	const data = ports.data ?? operationDataPort(context);
 	const http = ports.http ?? createHttpPort();
 	const files = ports.files ?? createFilesPort(context);
 	const now = ports.now ?? (() => new Date());
