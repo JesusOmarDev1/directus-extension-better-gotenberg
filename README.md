@@ -2,11 +2,11 @@
 
 [![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
 [![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
-[![tests: current suite, 279 passing](https://img.shields.io/badge/tests-279%20passing-blue)](CONTRIBUTING.md)
+[![tests: current suite, 290 passing](https://img.shields.io/badge/tests-290%20passing-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
 [![docs: 6 pages](https://img.shields.io/badge/docs-6%20pages-informational)](docs/)
 
-The badges are static, not a CI result: `279 passing` is what `node --test test/` reports on
+The badges are static, not a CI result: `290 passing` is what `node --test test/` reports on
 this repository right now.
 
 A Directus extension bundle that turns collection records into PDF documents through
@@ -41,7 +41,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 | Collection | Purpose | Fields |
 | --- | --- | --- |
 | `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes` |
-| `pdf_themes` | Reusable CSS; six presets are seeded on first install | `name`, `description`, `css`, `date_created`, `date_updated` |
+| `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, `date_created`, `date_updated` |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds` |
 
 ## Installing

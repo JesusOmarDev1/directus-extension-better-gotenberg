@@ -54,12 +54,17 @@ field; templates without a theme render with their own `css` only.
 
 - The CSS is editable. A saved change applies to the next generation, because the theme is read
   per run.
-- Six presets are seeded — Professional, Corporate, Elegant, Executive, Minimal, Modern. They
-  are only inserted into an **empty** collection, so an edited preset survives every restart,
-  and a deleted preset stays deleted while the collection still has any row. (Emptying the whole
-  collection brings the six presets back on the next start.)
-- The presets only set custom properties on `:root`, so a template that references them keeps
-  working after a preset is edited.
+- Nine presets are seeded, one per font family this bundle delivers: Professional, Modern,
+  Corporate, Welcoming, Playful, Editorial, Executive, Technical and Software. They are only
+  inserted into an **empty** collection, so an edited preset survives every restart, and a
+  deleted preset stays deleted while the collection still has any row. (Emptying the whole
+  collection brings the nine presets back on the next start.)
+- A preset sets `--pdf-*` custom properties on `:root` plus a closed set of element rules —
+  headings, table cells, code blocks. It may not use `!important`, may not define `@page`, and
+  may not select by id or by a class other than the bundle's own `pdf-studio-header` and
+  `pdf-studio-footer`. Seeded presets are checked against that rule when the bundle loads, and
+  `DESIGN.md` lists the allowed selectors. A theme you write yourself is not validated, beyond
+  the `@page` guard below, so it keeps working however you wrote it.
 - Copying a theme creates a new row. Templates keep pointing at the original: a copy does not
   reassign anything.
 

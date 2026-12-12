@@ -35,7 +35,19 @@ template from the collection of the records it was asked for.
   refuse into a cascade, a `SET NULL`, or a silent reassignment.
 - **Copying a theme creates a row and reassigns nothing.** Templates keep pointing at the
   original.
-- **The six presets are seeded only into an empty `pdf_themes`.** An edited preset survives every
+- **A preset seed may style `:root` and a closed set of elements, nothing else.** Allowed
+  selectors: `:root`, `body`, `h1`… `h6`, `p`, `table`, `thead`, `th`, `td`, `tr`, `pre`, `code`,
+  `ol`, `ul`, `li`, `blockquote`, `hr`, `a`, `img` — each optionally narrowed by a pseudo-class
+  and combined with the descendant and child combinators — plus the two wrapper classes
+  `pdf-studio-header` and `pdf-studio-footer`. Forbidden: `!important`, `@page`, any id, and any
+  class the bundle does not own, because a template's classes are its own business.
+  `presetCssViolations` in `src/shared/schema/preset-css.ts` enforces it over the seeds at module
+  load. Do not relax the list to make a new preset compile: change this rule first.
+- **One preset per delivered font family.** Nine presets over the eight families `fonts/` ships —
+  Inter serves Professional, Modern and Software, Lato serves Editorial and Executive — so no
+  seed opens its font stack with a family this bundle does not deliver. An operator's stored
+  theme may name anything the engine carries; a shipped seed may not.
+- **The nine presets are seeded only into an empty `pdf_themes`.** An edited preset survives every
   restart and a deleted preset stays deleted — so the docs must never promise that an upgrade adds
   a preset.
 
@@ -83,7 +95,7 @@ template from the collection of the records it was asked for.
 - **Diagnostics are answered in the requester's language**: `es-MX` and `en-US`, from the catalog
   that ships with the bundle, `en-US` as the fallback. A locale never changes a code, a status, a
   value or a permission — only wording.
-- **The six preset theme names stay English.** They are stored data a template references by
+- **The nine preset theme names stay English.** They are stored data a template references by
   relation, not interface copy; translating them would rename rows on existing instances.
 - **A message names what to fix and never what was read.** No field value, no record body, no
   settings value, no engine payload. See [architecture.md](architecture.md#diagnostics).

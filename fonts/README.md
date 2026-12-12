@@ -8,19 +8,18 @@ here is what the PDF renders with.
 ## Expected layout
 
 One directory per family, the files inside it. These are the actual names of the fonts this
-repository was developed against:
+repository was developed against — eight families, 19 files:
 
 ```text
 fonts/
-├── inter/
-│   └── inter-variable.ttf
-├── open-sans/
-│   └── open-sans-variable.ttf
-├── lato/
-│   ├── lato-regular.ttf
-│   └── lato-bold.ttf
-└── jetbrains-mono/
-    └── jetbrains-mono-variable.ttf
+├── geist/            geist-variable.ttf
+├── geist-mono/       geist-mono-variable.ttf
+├── inter/            inter-variable.ttf
+├── jetbrains-mono/   jetbrains-mono-variable.ttf
+├── lato/             lato-thin.ttf, lato-light.ttf, lato-regular.ttf, lato-bold.ttf, lato-black.ttf
+├── open-sans/        open-sans-variable.ttf
+├── poppins/          poppins-thin.ttf … poppins-black.ttf, eight static faces
+└── roboto/           roboto-variable.ttf
 ```
 
 - `fonts/<family>/<file>` — one directory per family, one level deep. A nested directory is
@@ -95,7 +94,12 @@ directly with the same bare name, `url("inter-variable.ttf")`.
 | --- | --- | --- |
 | `fonts/inter/` | `--font-inter` | `Inter` |
 | `fonts/open-sans/` | `--font-open-sans` | `Open Sans` |
+| `fonts/roboto/` | `--font-roboto` | `Roboto` |
+| `fonts/poppins/` | `--font-poppins` | `Poppins` |
+| `fonts/lato/` | `--font-lato` | `Lato` |
+| `fonts/geist/` | `--font-geist` | `Geist` |
 | `fonts/geist-mono/` | `--font-geist-mono` | `Geist Mono` |
+| `fonts/jetbrains-mono/` | `--font-jetbrains-mono` | `JetBrains Mono` |
 
 Name the family through the variable and always give it a fallback family:
 
@@ -114,10 +118,12 @@ the browser then resolves against its own fonts — when it is not. The same for
 family without touching the preset: declare `--font-inter: "Roboto"` in your theme CSS and every
 stack that reads the variable follows.
 
-The two seeded presets that name a delivered family already do this: Professional and Modern use
-`var(--font-inter, "Inter")`, Corporate uses `var(--font-open-sans, "Open Sans")`. Elegant,
-Executive and Minimal keep their serif and system stacks, because `fonts/` carries no serif
-family.
+Every seeded preset names one of these families, so no preset depends on a family this bundle
+does not ship: Professional, Modern and Software use `var(--font-inter, "Inter")`, Corporate
+`var(--font-open-sans, "Open Sans")`, Welcoming `var(--font-roboto, "Roboto")`, Playful
+`var(--font-poppins, "Poppins")`, Editorial and Executive `var(--font-lato, "Lato")`, Technical
+`var(--font-geist, "Geist")` with `Geist Mono` for labels, and Software `JetBrains Mono` inside
+code blocks.
 
 ## What is still refused
 

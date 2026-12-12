@@ -9,6 +9,7 @@
 export { applyPlan } from './apply.ts';
 export type { SchemaPort } from './apply.ts';
 export { PDF_STUDIO_SCHEMA, THEME_SEEDS } from './definition.ts';
+export { assertPresetSeeds, presetCssViolations } from './preset-css.ts';
 export { createDirectusPort } from './directus.ts';
 export type { InitializationContext } from './directus.ts';
 export { initializeSchema, runInitialization } from './initialize.ts';

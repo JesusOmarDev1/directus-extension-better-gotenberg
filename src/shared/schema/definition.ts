@@ -1,21 +1,27 @@
+import { assertPresetSeeds } from './preset-css.ts';
 import type { DesiredSchema, ThemeSeed } from './types.ts';
 
 /**
- * The six preset themes.
+ * The nine preset themes, matched to the families `fonts/` ships.
  *
  * They are inserted only when `pdf_themes` is created (or is still empty), never
- * updated: an edited preset survives every restart. Each one only sets custom
- * properties, so a template that references them keeps working after an edit.
+ * updated: an edited preset survives every restart. One preset per delivered family, so
+ * no preset depends on a font this bundle does not ship: Inter serves Professional,
+ * Modern and Software, Lato serves Editorial and Executive, and the other six families
+ * carry one preset each.
  *
- * A preset that names a delivered family does it through the variable the composed
- * `fonts.css` publishes (S13): `--font-<directory>`, for example `--font-inter` for
- * `fonts/inter/`. Every reference carries a quoted fallback family, because a bare
- * `var()` that resolves to nothing makes the whole `font-family` declaration invalid at
- * computed-value time: the text would fall back to the engine default instead of the
- * preset's stack. With the fallback the same declaration is valid whether the operator
- * ships `fonts/inter/` or not, and the family is remappable from theme CSS by declaring
- * `--font-inter` there. Serif presets keep Georgia, which the engine's Chromium carries:
- * `fonts/` ships no serif family, so a variable there would point at nothing.
+ * A preset names a delivered family through the variable the composed `fonts.css`
+ * publishes (S13): `--font-<directory>`, for example `--font-inter` for `fonts/inter/`.
+ * Every reference carries a quoted fallback family, because a bare `var()` that resolves
+ * to nothing makes the whole `font-family` declaration invalid at computed-value time:
+ * the text would fall back to the engine default instead of the preset's stack. With the
+ * fallback the same declaration is valid whether the operator ships `fonts/inter/` or
+ * not, and the family is remappable from theme CSS by declaring `--font-inter` there.
+ *
+ * A preset sets `:root` custom properties plus the element rules the character needs
+ * (`h1`… `h6`, `th`, `pre`/`code`, `table`). `assertPresetSeeds` refuses anything outside
+ * that contract — `!important`, `@page`, an id, a class the bundle does not own — at
+ * module load, so a bad seed cannot ship.
  */
 export const THEME_SEEDS: readonly ThemeSeed[] = [
 	{
@@ -30,6 +36,17 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
 }`,
 	},
 	{
+		name: 'Modern',
+		description: 'Sans geométrica, acento violeta y titulares en minúsculas.',
+		css: `:root {
+  --pdf-font-family: var(--font-inter, "Inter"), system-ui, sans-serif;
+  --pdf-accent: #5b21b6;
+  --pdf-heading-transform: lowercase;
+  --pdf-heading-letter-spacing: 0.01em;
+  --pdf-table-border: 1px solid #ddd6fe;
+}`,
+	},
+	{
 		name: 'Corporate',
 		description: 'Azul corporativo, filas alternas y encabezado de tabla destacado.',
 		css: `:root {
@@ -41,49 +58,97 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
 }`,
 	},
 	{
-		name: 'Elegant',
-		description: 'Serif editorially, acento bronce y líneas finas.',
+		name: 'Welcoming',
+		description: 'Roboto, verde cálido y filas amplias para un tono cercano.',
 		css: `:root {
-  --pdf-font-family: Georgia, "Times New Roman", serif;
+  --pdf-font-family: var(--font-roboto, "Roboto"), "Helvetica Neue", Arial, sans-serif;
+  --pdf-accent: #15803d;
+  --pdf-heading-transform: none;
+  --pdf-table-border: 1px solid #d1e7dd;
+}
+td, th { padding: 9pt 10pt; }`,
+	},
+	{
+		name: 'Playful',
+		description: 'Poppins geométrica, titulares en negrita y ámbar cálido.',
+		css: `:root {
+  --pdf-font-family: var(--font-poppins, "Poppins"), "Trebuchet MS", sans-serif;
+  --pdf-accent: #b45309;
+  --pdf-heading-transform: none;
+  --pdf-heading-letter-spacing: -0.01em;
+  --pdf-table-border: 1px solid #fcd9a8;
+}
+h1, h2, h3, h4, h5, h6 { font-weight: 700; }
+table { border-collapse: separate; border-spacing: 0; border-radius: 10px; overflow: hidden; }`,
+	},
+	{
+		name: 'Editorial',
+		description: 'Lato humanista, bronce y líneas finas con titulares en cursiva.',
+		css: `:root {
+  --pdf-font-family: var(--font-lato, "Lato"), Georgia, "Times New Roman", serif;
   --pdf-accent: #7a5c3e;
   --pdf-heading-transform: none;
   --pdf-heading-font-style: italic;
   --pdf-table-border: 1px solid #e4dbd0;
-}`,
+}
+h1, h2, h3 { font-style: italic; }`,
 	},
 	{
 		name: 'Executive',
-		description: 'Serif de alto contraste con titulares espaciados.',
+		description: 'Lato Black, azul marino profundo y titulares espaciados en mayúsculas.',
 		css: `:root {
-  --pdf-font-family: Georgia, "Times New Roman", serif;
+  --pdf-font-family: var(--font-lato, "Lato"), "Helvetica Neue", Arial, sans-serif;
   --pdf-accent: #14213d;
   --pdf-heading-transform: uppercase;
   --pdf-heading-letter-spacing: 0.1em;
   --pdf-table-border: 1px solid #ccd2e0;
-}`,
+}
+h1, h2, h3, h4, h5, h6 { font-weight: 900; }`,
 	},
 	{
-		name: 'Minimal',
-		description: 'Tipografía del sistema, tinta negra y sin adornos.',
+		name: 'Technical',
+		description: 'Geist y Geist Mono, pizarra fría y bordes de un solo trazo para listas densas.',
 		css: `:root {
-  --pdf-font-family: system-ui, -apple-system, sans-serif;
-  --pdf-accent: #111111;
+  --pdf-font-family: var(--font-geist, "Geist"), system-ui, sans-serif;
+  --pdf-accent: #334155;
   --pdf-heading-transform: none;
-  --pdf-table-border: 1px solid #e5e5e5;
-}`,
+  --pdf-table-border: 1px solid #e2e8f0;
+}
+table { border-collapse: collapse; font-size: 9.5pt; }
+th {
+  font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+}
+td, th { padding: 2.5pt 5pt; }
+code { font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace; }`,
 	},
 	{
-		name: 'Modern',
-		description: 'Sans geométrica, acento violeta y titulares en minúsculas.',
+		name: 'Software',
+		description: 'Inter con bloques de código en JetBrains Mono y acento verde azulado.',
 		css: `:root {
   --pdf-font-family: var(--font-inter, "Inter"), system-ui, sans-serif;
-  --pdf-accent: #5b21b6;
-  --pdf-heading-transform: lowercase;
-  --pdf-heading-letter-spacing: 0.01em;
-  --pdf-table-border: 1px solid #ddd6fe;
-}`,
+  --pdf-accent: #0f766e;
+  --pdf-heading-transform: none;
+  --pdf-table-border: 1px solid #ccfbf1;
+}
+pre, code {
+  font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.4em;
+  border-radius: 4px;
+}
+pre { overflow-x: auto; }
+/* A numeric cell that should align with its neighbours: <td class="num">. \`.num\` is the
+   template's own class, so this preset leaves it alone -- add td.num { text-align: right; }
+   to template.css. */`,
 	},
 ];
+
+assertPresetSeeds(THEME_SEEDS);
 
 /**
  * The schema S3 requires, and nothing more.
@@ -154,7 +219,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 		collection: 'pdf_themes',
 		singleton: false,
 		icon: 'palette',
-		note: 'Temas reutilizables por las plantillas. Seis presets sembrados en la primera instalación.',
+		note: 'Temas reutilizables por las plantillas. Nueve presets sembrados en la primera instalación.',
 		fields: [
 			{ field: 'id', type: 'integer', interface: 'input', primaryKey: true, autoIncrement: true, hidden: true, readonly: true, nullable: false },
 			{ field: 'name', type: 'string', interface: 'input', required: true, nullable: false },

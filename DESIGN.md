@@ -14,45 +14,70 @@ template owns.
 A template that omits `@page` inherits the A4 portrait / 12 mm defaults; a theme can never
 define page geometry.
 
-## The six seeded presets
+## The nine seeded presets
 
-`pdf_themes` is seeded on first install with six presets. They are ordinary rows: editable,
-copyable, deletable, and only inserted while the collection is empty. Their `description` field
-carries a one-line summary in Spanish as stored data.
+`pdf_themes` is seeded on first install with nine presets over the eight families `fonts/`
+delivers, so no preset depends on a font this bundle does not ship: Inter serves Professional,
+Modern and Software, Lato serves Editorial and Executive, and Open Sans, Roboto, Poppins, Geist,
+Geist Mono and JetBrains Mono appear once each — the two monospace families inside Technical's
+labels and Software's code blocks. They are ordinary rows: editable, copyable, deletable, and
+only inserted while the collection is empty. Their `description` field carries a one-line summary
+in Spanish as stored data.
 
 | Theme | Font stack | Accent | Headings | Table border | Fits |
 | --- | --- | --- | --- | --- | --- |
 | Professional | `var(--font-inter, "Inter"), "Helvetica Neue", Arial, sans-serif` | navy `#1f3a5f` | uppercase, `0.04em` tracking | `1px solid #d5dbe3` | Neutral business documents: invoices, order confirmations, statements. |
-| Corporate | `var(--font-open-sans, "Open Sans"), "Segoe UI", Arial, sans-serif` | azure `#0f62fe` | unchanged case | `1px solid #c6d3f0`, header row on `#eaf0fb` | Client-facing reports where a banded table header helps scanning long line-item tables. |
-| Elegant | `Georgia, "Times New Roman", serif` | bronze `#7a5c3e` | italic | `1px solid #e4dbd0` | Editorial output: certificates, letters, quotes with fine rules. |
-| Executive | `Georgia, "Times New Roman", serif` | deep navy `#14213d` | uppercase, `0.1em` tracking | `1px solid #ccd2e0` | High-contrast formal documents: board proposals, contracts, cover statements. |
-| Minimal | `system-ui, -apple-system, sans-serif` | ink `#111111` | unchanged case | `1px solid #e5e5e5` | The least opinionated base; anything where the template's own layout should carry the design. |
 | Modern | `var(--font-inter, "Inter"), system-ui, sans-serif` | violet `#5b21b6` | lowercase, `0.01em` tracking | `1px solid #ddd6fe` | Contemporary product material: spec sheets, changelogs, marketing-adjacent reports. |
+| Corporate | `var(--font-open-sans, "Open Sans"), "Segoe UI", Arial, sans-serif` | azure `#0f62fe` | unchanged case | `1px solid #c6d3f0`, header row on `#eaf0fb` | Client-facing reports where a banded table header helps scanning long line-item tables. |
+| Welcoming | `var(--font-roboto, "Roboto"), "Helvetica Neue", Arial, sans-serif` | green `#15803d` | unchanged case, airy rows (`9pt 10pt` cell padding) | `1px solid #d1e7dd` | Customer letters, notices and onboarding documents that should not read as bureaucratic. |
+| Playful | `var(--font-poppins, "Poppins"), "Trebuchet MS", sans-serif` | amber `#b45309` | `700`, `-0.01em` tracking, rounded table corners | `1px solid #fcd9a8` | Campaign one-pagers, event handouts, anything with an informal audience. |
+| Editorial | `var(--font-lato, "Lato"), Georgia, "Times New Roman", serif` | bronze `#7a5c3e` | italic | `1px solid #e4dbd0` | Editorial output: certificates, letters, quotes with fine rules. |
+| Executive | `var(--font-lato, "Lato"), "Helvetica Neue", Arial, sans-serif` | deep navy `#14213d` | `900`, uppercase, `0.1em` tracking | `1px solid #ccd2e0` | High-contrast formal documents: board proposals, contracts, cover statements. |
+| Technical | `var(--font-geist, "Geist"), system-ui, sans-serif`, Geist Mono on labels and `code` | slate `#334155` | unchanged case, uppercase mono `th` at `0.08em`, `9.5pt` tables | `1px solid #e2e8f0` | Dense data appendices, logs and inventories where every row must be scannable. |
+| Software | `var(--font-inter, "Inter"), system-ui, sans-serif`, JetBrains Mono in `pre`/`code` | teal `#0f766e` | unchanged case, code blocks on `#0f172a` | `1px solid #ccfbf1` | Developer documentation, release notes and runbooks that carry code samples. |
 
 A preset that names a delivered family reads it through the `--font-*` variable `fonts.css`
 publishes (see [Fonts](#fonts)) and always carries a fallback family beside it. A bare `var()`
 that resolves to nothing invalidates the whole `font-family` declaration, so the fallback is what
-keeps a stack usable on a host where that family was never installed. Serif presets keep
-`Georgia`, which the engine's Chromium carries; `fonts/` ships no serif family.
+keeps a stack usable on a host where that family was never installed. Editorial and Executive
+keep `Georgia` inside their own stacks rather than as their primary family: `fonts/` ships no
+serif, and the delivered `Lato` carries the character instead.
 
-### What a preset actually sets
+### What a preset may style
 
-Only `:root` custom properties. Nothing else, and no selector of its own — which is why editing
-a preset can never break a template that references the variables:
+A preset sets `:root` custom properties **and** a closed set of element rules, because three of
+the characters are typographic rather than colour-only: an `h1`… `h6` weight, a mono `th` label,
+a code block. Nothing else is allowed.
+
+| May appear | Selectors |
+| --- | --- |
+| Yes | `:root`, and the element selectors `body`, `h1`…`h6`, `p`, `table`, `thead`, `th`, `td`, `tr`, `pre`, `code`, `ol`, `ul`, `li`, `blockquote`, `hr`, `a`, `img`, each optionally narrowed by a pseudo-class (`tr:nth-child(even)`), combined with descendant and child combinators |
+| Yes | the two wrapper classes the bundle emits, `.pdf-studio-header` and `.pdf-studio-footer` |
+| No | `!important` |
+| No | `@page` (page geometry belongs to the template) |
+| No | any id, and any class the bundle does not own — a template's classes are its own business |
+
+The rule is enforced in code, not only here: `presetCssViolations` in
+[`src/shared/schema/preset-css.ts`](src/shared/schema/preset-css.ts) masks comments and quoted
+strings, then checks `!important`, `@page` (CSS escapes decoded, so `@p\61 ge` is caught), and
+every selector of every rule. The seeds are asserted at module load, so a preset that breaks the
+contract cannot ship, and `test/shared/preset-css.test.js` pins both directions. This pass covers
+the seeds only: a theme row an operator edited is ordinary theme CSS and is not validated, beyond
+the `@page` guard the render path applies.
 
 | Variable | Set by |
 | --- | --- |
-| `--pdf-font-family` | all six |
-| `--pdf-accent` | all six |
-| `--pdf-heading-transform` | all six (`uppercase`, `lowercase` or `none`) |
-| `--pdf-table-border` | all six |
-| `--pdf-heading-letter-spacing` | Professional `0.04em`, Executive `0.1em`, Modern `0.01em` |
-| `--pdf-heading-font-style` | Elegant only (`italic`) |
+| `--pdf-font-family` | all nine |
+| `--pdf-accent` | all nine |
+| `--pdf-heading-transform` | all nine (`uppercase`, `lowercase` or `none`) |
+| `--pdf-table-border` | all nine |
+| `--pdf-heading-letter-spacing` | Professional `0.04em`, Executive `0.1em`, Modern `0.01em`, Playful `-0.01em` |
+| `--pdf-heading-font-style` | Editorial only (`italic`) |
 | `--pdf-table-header-background` | Corporate only (`#eaf0fb`) |
 
 `global.css` ships page rules and the fixed header/footer placement, **not** typography: it
 never consumes these variables. The template CSS does, which is what makes one template usable
-with six themes. Optional variables need a fallback, because not every preset sets them:
+with nine themes. Optional variables need a fallback, because not every preset sets them:
 
 ```css
 /* template.css */
@@ -79,7 +104,12 @@ stylesheet, publishes one variable per delivered family plus one `@font-face` pe
 | --- | --- | --- |
 | `fonts/inter/` | `--font-inter` | `Inter` |
 | `fonts/open-sans/` | `--font-open-sans` | `Open Sans` |
+| `fonts/roboto/` | `--font-roboto` | `Roboto` |
+| `fonts/poppins/` | `--font-poppins` | `Poppins` |
+| `fonts/lato/` | `--font-lato` | `Lato` |
+| `fonts/geist/` | `--font-geist` | `Geist` |
 | `fonts/geist-mono/` | `--font-geist-mono` | `Geist Mono` |
+| `fonts/jetbrains-mono/` | `--font-jetbrains-mono` | `JetBrains Mono` |
 
 Inside the document a font is addressed by its bare file name — the name the engine writes the
 part under — so a theme or template stylesheet writes `url("inter-variable.ttf")`. File names must

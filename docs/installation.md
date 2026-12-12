@@ -78,7 +78,7 @@ deliberately.
 - The API log shows the initialization line a few seconds after start:
 
   ```
-  [pdf-studio] schema ready: created 3 collection(s), added 0 field(s), created 1 relation(s), seeded 6 preset theme(s), skipped 0 existing collection(s)
+  [pdf-studio] schema ready: created 3 collection(s), added 0 field(s), created 1 relation(s), seeded 9 preset theme(s), skipped 0 existing collection(s)
   ```
 
   A second start reports `created 0 … skipped 3 existing collection(s)`: initialization is

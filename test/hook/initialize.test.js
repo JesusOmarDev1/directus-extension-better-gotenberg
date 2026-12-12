@@ -140,7 +140,7 @@ function captureLogger() {
 	};
 }
 
-test('S3: a clean install creates the schema, seeds the six presets and opens the gate', async () => {
+test('S3: a clean install creates the schema, seeds the nine presets and opens the gate', async () => {
 	resetReadiness();
 
 	const directus = fakeDirectus();
@@ -159,7 +159,7 @@ test('S3: a clean install creates the schema, seeds the six presets and opens th
 		],
 	);
 	assert.equal(isReady(), true);
-	assert.equal(directus.state.items.pdf_themes.length, 6);
+	assert.equal(directus.state.items.pdf_themes.length, 9);
 	assert.equal(directus.state.relations.length, 1);
 	assert.equal(directus.state.relations[0].relatedCollection, 'pdf_themes');
 	assert.deepEqual(directus.state.items.pdf_templates, [], 'no example templates are seeded');
@@ -193,7 +193,7 @@ test('S3: a second run after a successful first run writes nothing', async () =>
 
 	assert.deepEqual(secondRun, []);
 	assert.equal(isReady(), true);
-	assert.equal(directus.state.items.pdf_themes.length, 6, 'the presets are not duplicated');
+	assert.equal(directus.state.items.pdf_themes.length, 9, 'the presets are not duplicated');
 	assert.equal(directus.state.relations.length, 1);
 });
 
