@@ -100,3 +100,14 @@ run 2  schema ready: created 0 collection(s), added 0 field(s), created 0 relati
 ```
 
 After the second start `pdf_themes` still holds exactly the six presets and `pdf_templates` is empty, so retry neither duplicates presets nor seeds example templates. `EXTENSIONS_AUTO_RELOAD` did not pick up the rebuilt `dist/` on Windows; the container restart is what loaded it, and a host using this compose file needs `CHOKIDAR_USEPOLLING=true` for reload to work.
+
+### L10 — T4 verified end to end on the live host after the key fix
+
+With the `createdKey` fix (`15e0e77`) loaded, the full delivery path works against Directus 12.2.0 + Gotenberg 9.13.0:
+
+- Single record: `POST /flows/trigger` → 204, then `GET /files` lists `probe-1.pdf`, `application/pdf`, 13689 bytes, downloaded and confirmed to start with `%PDF-1.4`.
+- Two-record batch: one `probe-2-documents.zip`, 27640 bytes, containing `0001.pdf` (13689 bytes) and `0002.pdf` (13745 bytes) — the store-only ZIP and its zero-padded ordering names verified by reading the archive back.
+- The operation's data-chain placeholders verified as `{{ $trigger.body.collection }}` and `{{ $trigger.body.keys }}`; the flow log records the resolved options.
+- Delivery requires no license feature; upload uses the triggering user's accountability.
+
+Not yet live-verified: `output: "merged"` (the merge stage was unit-tested only), the endpoint's streaming responses on this host, and per-record image assets (S2 image markers stay unratified). The earlier empty run folders remain in Files from the pre-fix runs; cleanup is the operator's per L3.
