@@ -97,7 +97,8 @@ export type ComposeInput = {
 	themeCss?: string | null;
 	/**
 	 * The delivered font files (S13). Their `fonts.css` is composed here, last, so a theme
-	 * or a template stylesheet can address `fonts/<family>/<file>` by name.
+	 * or a template stylesheet can address a font by its bare file name — the same name
+	 * the converter writes the part under (L16).
 	 */
 	fonts?: readonly FontFile[] | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
@@ -107,8 +108,9 @@ export type ComposeInput = {
 export function composeDocument(input: ComposeInput): ComposedDocument {
 	const fonts = input.fonts ?? [];
 	const assets = buildAssets(input, fonts);
-	// A font is addressed by its part name, so a stylesheet may `url()` it directly and the
-	// composed `fonts.css` resolves against the same set.
+	// A font is addressed by its bare file name, the one the converter writes the part
+	// under, so a stylesheet may `url()` it directly and `fonts.css` resolves against the
+	// same set.
 	const names = new Set([...assets.map((asset) => asset.name), ...fonts.map((font) => font.name)]);
 	// Scripts are removed first, so a script element neither runs nor produces a
 	// confusing "remote resource" diagnostic for the file it wanted to load.

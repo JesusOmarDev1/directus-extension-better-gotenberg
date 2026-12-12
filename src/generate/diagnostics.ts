@@ -55,6 +55,21 @@ export function assetMissing(name: string, where: string, locale?: string | null
 	return new PdfStudioError('PDF_STUDIO_ASSET_MISSING', t(locale, 'asset.missing', { name, where }));
 }
 
+/**
+ * Two font files share one name, so the document cannot address both (S13).
+ *
+ * A document carries the delivered fonts beside its stylesheets, and the converter
+ * writes a received part under its basename: the stylesheet addresses a font by its file
+ * name alone. Two files with the same name would mean one silently replaces the other, so
+ * the run stops and the operator renames a file.
+ */
+export function fontConflict(name: string, first: string, second: string): PdfStudioError {
+	return new PdfStudioError(
+		'PDF_STUDIO_FONT_CONFLICT',
+		`Two font files are named "${name}": ${first} and ${second}. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.`,
+	);
+}
+
 /** An embedded image whose bytes are unusable or whose type is refused. */
 export function assetInvalid(detail: string, locale?: string | null): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', t(locale, 'asset.invalid', { detail }));

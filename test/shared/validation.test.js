@@ -154,7 +154,9 @@ test('S12: the Gotenberg conversion payload is parsed: index.html and safe part 
 		false,
 		'index.html is required',
 	);
-	for (const name of ['bad name', '../escape.css', 'fonts//empty.css', '/absolute.css', 'fonts/../x.css', 'fonts/./x.css']) {
+	// A part name is a bare file name: the converter writes every part under its basename,
+	// so a separator could only address something that will not exist (L16).
+	for (const name of ['bad name', 'fonts/inter/inter-variable.ttf', '../escape.css', '/absolute.css', '.', '..', '']) {
 		assert.equal(
 			v.safeParse(gotenbergConvertRequestSchema, { parts: [{ name: 'index.html' }, { name }] }).success,
 			false,
@@ -164,10 +166,10 @@ test('S12: the Gotenberg conversion payload is parsed: index.html and safe part 
 
 	assert.equal(
 		v.safeParse(gotenbergConvertRequestSchema, {
-			parts: [{ name: 'index.html' }, { name: 'fonts.css' }, { name: 'fonts/inter/inter-variable.ttf' }],
+			parts: [{ name: 'index.html' }, { name: 'fonts.css' }, { name: 'inter-variable.ttf' }],
 		}).success,
 		true,
-		'a delivered font is addressed by its family directory (S13)',
+		'a delivered font is its bare file name (S13, L16)',
 	);
 	assert.equal(
 		v.safeParse(gotenbergConvertRequestSchema, { parts: [] }).success,

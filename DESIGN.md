@@ -81,6 +81,10 @@ stylesheet, publishes one variable per delivered family plus one `@font-face` pe
 | `fonts/open-sans/` | `--font-open-sans` | `Open Sans` |
 | `fonts/geist-mono/` | `--font-geist-mono` | `Geist Mono` |
 
+Inside the document a font is addressed by its bare file name — the name the engine writes the
+part under — so a theme or template stylesheet writes `url("inter-variable.ttf")`. File names must
+therefore be unique across family directories.
+
 The variable name is `--font-` plus the directory name, unchanged otherwise. It exists only
 while that family ships with the request, which is why a consumer writes
 `var(--font-inter, "Inter")`: the fallback keeps the declaration valid when the family is absent,

@@ -1,3 +1,5 @@
+import { fontConflict } from './diagnostics.ts';
+
 /**
  * Font delivery (S13).
  *
@@ -81,16 +83,22 @@ export type FsPort = {
 	read(path: string): Promise<Uint8Array>;
 };
 
-/** One delivered file: a multipart part and one `@font-face` rule. */
+/**
+ * One delivered file: a multipart part and one `@font-face` rule.
+ *
+ * `name` is the file name alone, and it is both the multipart part name and the `url()`
+ * the stylesheet uses. The converter writes a received part under its basename, so a
+ * nested name (`fonts/inter/inter-variable.ttf`) would put the file somewhere the
+ * stylesheet cannot reach: the request would answer 200 and silently embed a fallback
+ * font. Two families shipping the same file name are therefore refused, never shadowed.
+ */
 export type FontFile = {
-	/** The part name and the `url()` the stylesheet uses, for example `fonts/inter/inter-variable.ttf`. */
+	/** The part name and the `url()` the stylesheet uses: the file name alone. */
 	name: string;
 	/** The family directory it came from: `open-sans`. */
 	family: string;
 	/** The family name the stylesheet declares: `Open Sans`. */
 	familyName: string;
-	/** The file name inside the family directory. */
-	file: string;
 	contentType: FontContentType;
 	/** `100`…`900`, or `100 900` for a variable file. */
 	weight: string;
@@ -114,6 +122,7 @@ export type LoadFontsOptions = {
 export async function loadFonts(fs: FsPort, options: LoadFontsOptions = {}): Promise<FontFile[]> {
 	const root = options.root ?? FONTS_DIRECTORY;
 	const fonts: FontFile[] = [];
+	const taken = new Map<string, string>();
 
 	for (const family of sortedFamilies(await listOrEmpty(fs, root))) {
 		const directory = `${root}/${family}`;
@@ -135,29 +144,39 @@ export async function loadFonts(fs: FsPort, options: LoadFontsOptions = {}): Pro
 				continue;
 			}
 
+			// The document addresses a font by its file name alone, so the name has to be
+			// unique across every family: a shadowed file would silently render as another
+			// family's glyphs, which is worse than a refused run.
+			const previous = taken.get(entry.name);
+
+			if (previous !== undefined) {
+				throw fontConflict(entry.name, previous, `${FONTS_DIRECTORY}/${family}/${entry.name}`);
+			}
+
+			taken.set(entry.name, `${FONTS_DIRECTORY}/${family}/${entry.name}`);
 			fonts.push(describe(entry.name, family, contentType, bytes));
 		}
 	}
 
-	return fonts.sort((left, right) => compare(`${left.family}/${left.file}`, `${right.family}/${right.file}`));
+	return fonts.sort((left, right) => compare(`${left.family}/${left.name}`, `${right.family}/${right.name}`));
 }
 
 /**
  * The stylesheet sent beside the document: one `:root` block naming every delivered
- * family, then one `@font-face` per file.
+ * family, then one `@font-face` per file, each addressed by its bare file name.
  *
  * The variables are the contract an operator sets in theme CSS: `--font-<directory>` maps
  * to the family name, so `--font-open-sans` is `"Open Sans"`. They are emitted only for a
  * family that is actually delivered, because a stylesheet that declares a family it does
  * not carry would be a lie the browser cannot recover from.
  *
- * Rules are ordered by family and then by file, so the same tree always composes the same
- * bytes.
+ * Rules are ordered by family and then by file name, so the same tree always composes the
+ * same bytes.
  */
 export function fontsStylesheet(fonts: readonly FontFile[]): string {
 	if (fonts.length === 0) return '';
 
-	const ordered = [...fonts].sort((left, right) => compare(`${left.family}/${left.file}`, `${right.family}/${right.file}`));
+	const ordered = [...fonts].sort((left, right) => compare(`${left.family}/${left.name}`, `${right.family}/${right.name}`));
 	const families = new Map<string, string>();
 
 	for (const font of ordered) families.set(font.family, font.familyName);
@@ -169,7 +188,7 @@ export function fontsStylesheet(fonts: readonly FontFile[]): string {
 	const rules = ordered.map((font) => {
 		const declarations = [
 			`  font-family: "${cssString(font.familyName)}";`,
-			`  src: url("${font.name}") format("${FORMATS[font.contentType]}");`,
+			`  src: url("${cssString(font.name)}") format("${FORMATS[font.contentType]}");`,
 			`  font-weight: ${font.weight};`,
 		];
 
@@ -202,10 +221,9 @@ function describe(file: string, family: string, contentType: FontContentType, by
 	const variable = tokens.includes('variable');
 
 	return {
-		name: `fonts/${family}/${file}`,
+		name: file,
 		family,
 		familyName: familyNameOf(family),
-		file,
 		contentType,
 		weight: variable ? VARIABLE_WEIGHT : weightOf(tokens),
 		style: tokens.includes('italic') ? 'italic' : 'normal',

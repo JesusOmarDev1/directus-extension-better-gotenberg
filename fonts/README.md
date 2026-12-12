@@ -29,8 +29,13 @@ fonts/
   `.gitkeep`, an archive, a `.txt`) is skipped without a warning.
 - Directory and file names may use letters, digits, dot, underscore and hyphen only. A name with
   a space or an accent cannot be addressed inside the document, so that family is skipped.
-- Font binaries are not committed: `fonts/.gitignore` keeps them out of the repository's
-  history. Only this README and `.gitkeep` are tracked.
+- **File names must be unique across families.** A document addresses a font by its file name
+  alone (see below), so `lato/regular.ttf` and `poppins/regular.ttf` cannot both exist: the
+  generation stops with `PDF_STUDIO_FONT_CONFLICT` and names both files. Rename one — `lato/`
+  `lato-regular.ttf`, `poppins/poppins-regular.ttf` — and the next run succeeds.
+- The files checked into this repository are the ones in use here (commit `f642631`), so a clone
+  renders the same document. A family you add yourself is tracked like any other file; keep the
+  licence of each font in mind before committing it.
 
 ## Where the bundle looks
 
@@ -57,7 +62,7 @@ Composition builds a fourth part, `fonts.css`, and sends it with the document:
 
 @font-face {
   font-family: "Inter";
-  src: url("fonts/inter/inter-variable.ttf") format("truetype");
+  src: url("inter-variable.ttf") format("truetype");
   font-weight: 100 900;
   font-stretch: normal;
   font-style: normal;
@@ -74,9 +79,13 @@ Composition builds a fourth part, `fonts.css`, and sends it with the document:
 - Rules are ordered by family and then by file, so the same directory always composes the same
   bytes.
 - `format()` is `truetype` for `.ttf`, `opentype` for `.otf`, and `woff`/`woff2` as they are.
+- **Addressing.** The layout on disk is `fonts/<family>/<file>`, which is the operator's world.
+  Inside the document the family directory disappears: the converter writes every part under its
+  basename, so the part is `inter-variable.ttf` and the stylesheet says
+  `url("inter-variable.ttf")`. That is why two families may not ship the same file name.
 
 Because the file is sent with the request, a theme or template stylesheet may address it
-directly with the same `url("fonts/<family>/<file>")`.
+directly with the same bare name, `url("inter-variable.ttf")`.
 
 ## Using a family in a theme or a template
 

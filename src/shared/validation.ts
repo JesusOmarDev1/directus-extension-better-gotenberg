@@ -16,17 +16,18 @@ import { optionsInvalid, payloadInvalid, settingsInvalid } from './errors.ts';
  */
 
 /**
- * The characters a part name may use, per path segment.
+ * The characters a part name may use.
  *
- * The engine addresses a file by this name, and a delivered font is addressed as
- * `fonts/<family>/<file>` (S13), so a separator is allowed between ordinary segments:
- * no leading slash, no empty segment and no relative segment, which keeps a name from
- * addressing anything outside the request's own working directory.
+ * The converter writes a received part under its basename, and the document addresses it
+ * by that name, so a part name is a bare file name: no path separator at all. Every part
+ * this bundle sends is one — `index.html`, `global.css`, `fonts.css`, the delivered font
+ * file names and the zero padded PDFs — so a separator in a name could only ever address
+ * something the converter does not create (L16).
  */
-const PART_SEGMENT = /^[A-Za-z0-9._-]+$/;
+const PART_NAME = /^[A-Za-z0-9._-]+$/;
 
 function isPartName(value: string): boolean {
-	return value.split('/').every((segment) => PART_SEGMENT.test(segment) && segment !== '.' && segment !== '..');
+	return PART_NAME.test(value) && value !== '.' && value !== '..';
 }
 
 /** An absolute `http`/`https` URL that names a host. */
@@ -182,6 +183,7 @@ const stagesSchema = v.pipe(v.string(), v.check(isStagesJson));
  *
  * A name the engine cannot address (`bad name`, `../escape.css`) would make the engine
  * reject the whole request, so it is refused here, before anything leaves the process.
+ * A delivered font keeps its bare file name as its part name, never a path.
  */
 export const gotenbergConvertRequestSchema = v.pipe(
 	v.object({
@@ -229,7 +231,7 @@ function describePartsIssue(issue: v.BaseIssue<unknown>, parts: readonly Gotenbe
 	if (named !== null) {
 		const name = parts[Number(named[1])]?.name ?? '';
 
-		return `the part name "${name}" is not accepted by the engine: only letters, digits, dot, underscore, hyphen and a single slash between folders are allowed.`;
+		return `the part name "${name}" is not accepted by the engine: only letters, digits, dot, underscore and hyphen are allowed, with no path separator.`;
 	}
 
 	if (path === 'parts') return 'the payload carries no file parts.';

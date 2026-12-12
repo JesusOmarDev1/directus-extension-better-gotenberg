@@ -147,7 +147,7 @@ test('S13: font binaries are sent as their own parts, after the stylesheets', as
 
 	await convert(http, { fonts });
 
-	assert.deepEqual(filenames(calls[0].parts), ['index.html', '', 'template.css', 'theme.css', 'fonts/inter/inter-variable.ttf']);
+	assert.deepEqual(filenames(calls[0].parts), ['index.html', '', 'template.css', 'theme.css', 'inter-variable.ttf']);
 
 	const font = calls[0].parts.at(-1);
 

@@ -326,8 +326,8 @@ test('S13: the font tree is scanned once per run and sent with every document', 
 			'global.css',
 			'template.css',
 			'fonts.css',
-			'fonts/inter/inter-variable.ttf',
-			'fonts/lato/lato-bold.ttf',
+			'inter-variable.ttf',
+			'lato-bold.ttf',
 		]);
 	}
 
@@ -336,7 +336,7 @@ test('S13: the font tree is scanned once per run and sent with every document', 
 	assert.match(css, /--font-inter: "Inter";/);
 	assert.match(css, /@font-face/);
 	assert.match(partText(filePart(calls[0].parts, 'index.html')), /href="fonts\.css"/);
-	assert.equal(filePart(calls[0].parts, 'fonts/inter/inter-variable.ttf').type, 'font/ttf');
+	assert.equal(filePart(calls[0].parts, 'inter-variable.ttf').type, 'font/ttf');
 });
 
 test('S13: a theme that names a delivered font reaches the engine', async () => {
@@ -352,7 +352,7 @@ test('S13: a theme that names a delivered font reaches the engine', async () => 
 
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts });
 
-	assert.ok(filePart(calls[0].parts, 'fonts/inter/inter-variable.ttf'), 'the binary is sent');
+	assert.ok(filePart(calls[0].parts, 'inter-variable.ttf'), 'the binary is sent');
 });
 
 test('S13: a missing fonts/ directory sends no font part and does not fail the run', async () => {
@@ -372,4 +372,17 @@ test('S13: a run without a font port sends no font part', async () => {
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
+});
+
+test('L16: a font name shared by two families fails the run before anything is sent', async () => {
+	const { data, http, calls } = deps({ config: { records: [{ id: 'r1', title: 'Uno' }] } });
+	const fonts = { fs: fakeFontTree({ lato: ['regular.ttf'], poppins: ['regular.ttf'] }) };
+
+	await assert.rejects(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_FONT_CONFLICT');
+		assert.match(error.message, /regular\.ttf/);
+		return true;
+	});
+
+	assert.deepEqual(calls, [], 'no conversion is attempted');
 });

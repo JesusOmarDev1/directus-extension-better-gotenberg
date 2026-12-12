@@ -36,12 +36,12 @@ test('S13: the font tree is scanned into addressable parts, families and files s
 
 	assert.deepEqual(
 		fonts.map((font) => font.name),
-		['fonts/inter/inter-variable.ttf', 'fonts/roboto/roboto-black.ttf', 'fonts/roboto/roboto-bold.ttf'],
+		['inter-variable.ttf', 'roboto-black.ttf', 'roboto-bold.ttf'],
+		'a font is addressed by its bare file name (L16)',
 	);
 	assert.deepEqual(fs.calls.list, ['fonts', 'fonts/inter', 'fonts/roboto']);
 	assert.equal(fonts[0].family, 'inter');
 	assert.equal(fonts[0].familyName, 'Inter');
-	assert.equal(fonts[0].file, 'inter-variable.ttf');
 	assert.equal(new TextDecoder().decode(fonts[0].bytes), 'bytes:inter/inter-variable.ttf', 'the file bytes are carried');
 });
 
@@ -51,10 +51,10 @@ test('S13: only the four font extensions are accepted, one content type each', a
 	assert.deepEqual(
 		fonts.map((font) => [font.name, font.contentType]),
 		[
-			['fonts/inter/inter-variable.ttf', 'font/ttf'],
-			['fonts/lato/lato-regular.otf', 'font/otf'],
-			['fonts/open-sans/open-sans-regular.woff', 'font/woff'],
-			['fonts/roboto/roboto-regular.woff2', 'font/woff2'],
+			['inter-variable.ttf', 'font/ttf'],
+			['lato-regular.otf', 'font/otf'],
+			['open-sans-regular.woff', 'font/woff'],
+			['roboto-regular.woff2', 'font/woff2'],
 		],
 	);
 });
@@ -73,9 +73,9 @@ test('S13: the README, dotfiles, other extensions and nested directories ship no
 
 	assert.deepEqual(
 		fonts.map((font) => font.name),
-		['fonts/inter/inter-variable.ttf'],
+		['inter-variable.ttf'],
 	);
-	assert.deepEqual(fs.calls.read, ['fonts/inter/inter-variable.ttf'], 'nothing else is read');
+	assert.deepEqual(fs.calls.read, ['fonts/inter/inter-variable.ttf'], 'the disk path is still fonts/<family>/<file>');
 });
 
 test('S13: a missing or empty fonts/ directory is zero fonts and no failure', async () => {
@@ -97,7 +97,7 @@ test('S13: a missing or empty fonts/ directory is zero fonts and no failure', as
 	assert.deepEqual(await loadFonts(unreadable), []);
 });
 
-test('S13: the part name is fonts/<family>/<file> whatever the directory on disk is', async () => {
+test('S13: the part name is the bare file name whatever the directory on disk is', async () => {
 	const fs = fakeFontFs(
 		{
 			'/srv/pdf-studio/fonts': [{ name: 'inter', directory: true }],
@@ -110,9 +110,41 @@ test('S13: the part name is fonts/<family>/<file> whatever the directory on disk
 
 	assert.deepEqual(
 		fonts.map((font) => font.name),
-		['fonts/inter/inter-variable.ttf'],
+		['inter-variable.ttf'],
 	);
 	assert.deepEqual(fs.calls.list[0], '/srv/pdf-studio/fonts', 'the operator directory is read from disk');
+});
+
+test('L16: no url() in fonts.css carries a path, because the converter writes parts by basename', async () => {
+	const fonts = await loadFonts(fakeFontTree(EXTENSIONS));
+	const css = fontsStylesheet(fonts);
+	const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
+
+	assert.deepEqual(
+		urls,
+		['inter-variable.ttf', 'lato-regular.otf', 'open-sans-regular.woff', 'roboto-regular.woff2'],
+	);
+	assert.ok(
+		urls.every((url) => !url.includes('/')),
+		'a delivered font is addressed by its bare file name only',
+	);
+});
+
+test('L16: two families shipping the same file name are refused instead of shadowing each other', async () => {
+	const fs = fakeFontTree({ lato: ['regular.ttf'], poppins: ['regular.ttf'] });
+
+	await assert.rejects(() => loadFonts(fs), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_FONT_CONFLICT');
+		assert.match(error.message, /"regular\.ttf"/);
+		assert.match(error.message, /fonts\/lato\/regular\.ttf/);
+		assert.match(error.message, /fonts\/poppins\/regular\.ttf/);
+		assert.match(error.message, /rename one of them/);
+		return true;
+	});
+
+	// Different families with different names stay fine, and so does the same name in one
+	// family (impossible on disk, but the check is per name, not per directory).
+	assert.equal((await loadFonts(fakeFontTree({ lato: ['lato-regular.ttf'], poppins: ['poppins-regular.ttf'] }))).length, 2);
 });
 
 test('S13: fonts.css opens with one :root variable per delivered family, families sorted', async () => {
@@ -149,11 +181,11 @@ test('S13: one @font-face per file, with the family name and the resolved url an
 
 	assert.equal(css.split('@font-face').length - 1, 4, 'one rule per file');
 	assert.equal(
-		ruleFor(css, 'fonts/inter/inter-variable.ttf'),
+		ruleFor(css, 'inter-variable.ttf'),
 		[
 			'@font-face {',
 			'  font-family: "Inter";',
-			'  src: url("fonts/inter/inter-variable.ttf") format("truetype");',
+			'  src: url("inter-variable.ttf") format("truetype");',
 			'  font-weight: 100 900;',
 			'  font-stretch: normal;',
 			'  font-style: normal;',
@@ -161,9 +193,9 @@ test('S13: one @font-face per file, with the family name and the resolved url an
 		].join('\n'),
 	);
 
-	assert.match(ruleFor(css, 'fonts/lato/lato-regular.otf'), /format\("opentype"\)/);
-	assert.match(ruleFor(css, 'fonts/open-sans/open-sans-regular.woff'), /format\("woff"\)/);
-	assert.match(ruleFor(css, 'fonts/roboto/roboto-regular.woff2'), /format\("woff2"\)/);
+	assert.match(ruleFor(css, 'lato-regular.otf'), /format\("opentype"\)/);
+	assert.match(ruleFor(css, 'open-sans-regular.woff'), /format\("woff"\)/);
+	assert.match(ruleFor(css, 'roboto-regular.woff2'), /format\("woff2"\)/);
 });
 
 test('S13: the weight and the style are inferred from the filename', async () => {
@@ -189,20 +221,20 @@ test('S13: the weight and the style are inferred from the filename', async () =>
 	const css = fontsStylesheet(fonts);
 
 	const expected = {
-		'fonts/lato/lato-thin.ttf': ['100', 'normal'],
-		'fonts/lato/lato-extralight.ttf': ['200', 'normal'],
-		'fonts/lato/lato-light.ttf': ['300', 'normal'],
-		'fonts/lato/lato-regular.ttf': ['400', 'normal'],
-		'fonts/lato/lato-medium.ttf': ['500', 'normal'],
-		'fonts/lato/lato-semibold.ttf': ['600', 'normal'],
-		'fonts/lato/lato-bold.ttf': ['700', 'normal'],
-		'fonts/lato/lato-extrabold.ttf': ['800', 'normal'],
-		'fonts/lato/lato-black.ttf': ['900', 'normal'],
-		'fonts/inter/inter-bold-italic.ttf': ['700', 'italic'],
-		'fonts/inter/inter-italic.ttf': ['400', 'italic'],
-		'fonts/poppins/Poppins-Regular.ttf': ['400', 'normal'],
+		'lato-thin.ttf': ['100', 'normal'],
+		'lato-extralight.ttf': ['200', 'normal'],
+		'lato-light.ttf': ['300', 'normal'],
+		'lato-regular.ttf': ['400', 'normal'],
+		'lato-medium.ttf': ['500', 'normal'],
+		'lato-semibold.ttf': ['600', 'normal'],
+		'lato-bold.ttf': ['700', 'normal'],
+		'lato-extrabold.ttf': ['800', 'normal'],
+		'lato-black.ttf': ['900', 'normal'],
+		'inter-bold-italic.ttf': ['700', 'italic'],
+		'inter-italic.ttf': ['400', 'italic'],
+		'Poppins-Regular.ttf': ['400', 'normal'],
 		// A filename the weight pattern does not name keeps the regular weight instead of guessing.
-		'fonts/lato/lato-condensed.ttf': ['400', 'normal'],
+		'lato-condensed.ttf': ['400', 'normal'],
 	};
 
 	for (const [file, [weight, style]] of Object.entries(expected)) {
@@ -217,9 +249,9 @@ test('S13: a variable file is declared as the whole weight range and keeps a nor
 	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf', 'inter-bold.ttf'] }));
 	const css = fontsStylesheet(fonts);
 
-	assert.match(ruleFor(css, 'fonts/inter/inter-variable.ttf'), /font-weight: 100 900;/);
-	assert.match(ruleFor(css, 'fonts/inter/inter-variable.ttf'), /font-stretch: normal;/);
-	assert.doesNotMatch(ruleFor(css, 'fonts/inter/inter-bold.ttf'), /font-stretch/, 'a static file carries no stretch');
+	assert.match(ruleFor(css, 'inter-variable.ttf'), /font-weight: 100 900;/);
+	assert.match(ruleFor(css, 'inter-variable.ttf'), /font-stretch: normal;/);
+	assert.doesNotMatch(ruleFor(css, 'inter-bold.ttf'), /font-stretch/, 'a static file carries no stretch');
 });
 
 test('S13: the rule order is families sorted, files sorted, whatever order the tree answers in', async () => {
@@ -234,9 +266,9 @@ test('S13: the rule order is families sorted, files sorted, whatever order the t
 
 	assert.equal(fontsStylesheet(sorted), fontsStylesheet(fonts));
 
-	const order = [...fontsStylesheet(fonts).matchAll(/url\("fonts\/([^"]+)"\)/g)].map((match) => match[1]);
+	const order = [...fontsStylesheet(fonts).matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
 
-	assert.deepEqual(order, ['inter/inter-bold.ttf', 'inter/inter-regular.ttf', 'lato/lato-regular.ttf', 'roboto/roboto-bold.ttf', 'roboto/roboto-regular.ttf']);
+	assert.deepEqual(order, ['inter-bold.ttf', 'inter-regular.ttf', 'lato-regular.ttf', 'roboto-bold.ttf', 'roboto-regular.ttf']);
 });
 
 test('S13: the family name follows the Fontsource convention: dashes become spaces, each word capitalized', async () => {

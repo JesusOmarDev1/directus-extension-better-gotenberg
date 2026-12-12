@@ -292,7 +292,8 @@ test('S13: fonts.css is linked after every other stylesheet and carries the deli
 	const css = document.assets.at(-1).text;
 
 	assert.match(css, /--font-inter: "Inter";/);
-	assert.match(css, /url\("fonts\/inter\/inter-variable\.ttf"\) format\("truetype"\)/);
+	assert.match(css, /url\("inter-variable\.ttf"\) format\("truetype"\)/);
+	assert.doesNotMatch(css, /url\("fonts\//, 'the stylesheet addresses a bare file name (L16)');
 	assert.equal(css.split('@font-face').length - 1, 2, 'one rule per delivered file');
 	assert.ok(
 		document.html.indexOf('href="template.css"') < document.html.indexOf('href="fonts.css"'),
@@ -303,7 +304,7 @@ test('S13: fonts.css is linked after every other stylesheet and carries the deli
 
 test('S13: a theme or template stylesheet may name a delivered font file', async () => {
 	const fonts = await loadFonts(fakeFontTree({ inter: ['inter-variable.ttf'] }));
-	const themeCss = '@font-face { font-family: "Inter"; src: url("fonts/inter/inter-variable.ttf") format("truetype"); }';
+	const themeCss = '@font-face { font-family: "Inter"; src: url("inter-variable.ttf") format("truetype"); }';
 
 	assert.doesNotThrow(() => composeDocument({ renderedHtml: '<p>x</p>', themeCss, fonts }));
 
@@ -311,7 +312,7 @@ test('S13: a theme or template stylesheet may name a delivered font file', async
 		() => composeDocument({ renderedHtml: '<p>x</p>', themeCss }),
 		(error) => {
 			assert.equal(codeOf(error), 'PDF_STUDIO_ASSET_MISSING');
-			assert.match(error.message, /fonts\/inter\/inter-variable\.ttf/);
+			assert.match(error.message, /inter-variable\.ttf/);
 			return true;
 		},
 		'without the font binary the reference stays missing',

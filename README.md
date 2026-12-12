@@ -72,7 +72,8 @@ instance.
 **Fonts** — the bundle never fetches a font at runtime. Drop the files you download into
 `fonts/<family>/` (`.ttf`, `.otf`, `.woff`, `.woff2`) and every generation sends them inside the
 request: a `fonts.css` part with one `@font-face` per file and a `--font-<family>` variable per
-family, plus the binaries. Presets that name a delivered family read it through that variable —
+family, plus the binaries. Inside the document each font is addressed by its bare file name, so
+file names must be unique across families. Presets that name a delivered family read it through that variable —
 `var(--font-inter, "Inter")` — so the stack stays valid when the family is not installed. See
 [fonts/README.md](fonts/README.md).
 

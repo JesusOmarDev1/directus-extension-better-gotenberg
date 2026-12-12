@@ -322,3 +322,77 @@ host in this unit — a deployment that shows the wrong font must check this fir
 “invalid at computed-value time” rule behind the fallback decision, reasoned from the
 specification rather than rendered in a browser here. (3) The printed result of a delivered family
 on a live 12.2 + Gotenberg host, and the preview gap above.
+
+### L16 — S13 defect fixed: a font is addressed by its bare file name
+
+The risk flagged as unverified in L15 is now a confirmed defect, observed by the operator on a
+live Directus 12.2.0 + Gotenberg 9.13.0 host: the engine writes every `files` multipart part under
+its **basename**, so a part named `fonts/inter/inter-variable.ttf` lands in the working directory
+as `inter-variable.ttf` (`find` on the engine workdir during a live request). The composed
+`fonts.css` asked for `url("fonts/inter/inter-variable.ttf")`, Chromium could not resolve it,
+and the run still answered HTTP 200 with a valid PDF in which **only the Liberation fonts
+embedded** — a silent fallback, the failure mode this bundle exists to avoid. The operator's
+matrix pins the cause: the part name with slashes is accepted by the engine and embeds the font
+correctly as long as the `url()` matches the basename, and breaks only when the `url()` keeps the
+path.
+
+**The scheme now.** On disk the layout is unchanged (`fonts/<family>/<file>`, the operator's
+world). Inside the document the family directory disappears:
+
+- each font is a multipart part named after the file alone (`inter-variable.ttf`);
+- `fonts.css` writes `src: url("inter-variable.ttf")`;
+- a theme or template stylesheet that addresses a font uses the same bare name.
+
+Nothing else in the document ever needed a nested part name, so the two names cannot disagree any
+more — which is the property that was missing, not a missing check.
+
+**Collisions fail closed.** Because the file name is now the whole address, two families shipping
+`regular.ttf` would mean one silently replacing the other. `loadFonts` refuses that tree and names
+both files (`PDF_STUDIO_FONT_CONFLICT`, new factory `fontConflict` in
+`src/generate/diagnostics.ts`): *“Two font files are named "regular.ttf": fonts/lato/regular.ttf and
+fonts/poppins/regular.ttf. The document addresses a font by its file name alone, so rename one of
+them and run the generation again. Nothing was converted.”* The check runs inside the scan, after
+the bytes of the current file were read, so a file that cannot be read never blocks the run it
+does not take part in. The current tree has 19 unique names and no collision.
+
+**Part-name rule shipped.** `^[A-Za-z0-9._-]+$` on the whole name, plus a rejection of `.` and
+`..`, i.e. a bare file name with no path separator at all. Every part this bundle sends is one:
+`index.html`, `global.css`, `theme.css`, `template.css`, `fonts.css`, the delivered font file
+names, and the merge inputs `0001.pdf`… — no other part ever used a slash, so the per-segment form
+introduced in L15 is reverted rather than kept for a case that does not exist. The diagnostic
+reads: *“the part name "…" is not accepted by the engine: only letters, digits, dot, underscore and
+hyphen are allowed, with no path separator.”*
+
+**Docs.** `fonts/README.md`, `DESIGN.md`, `docs/configuration.md` and `README.md` now describe the
+disk layout and the in-document address as two different things, and state the uniqueness
+requirement next to the diagnostic. `docs/troubleshooting.md` gains the `PDF_STUDIO_FONT_CONFLICT`
+row (500).
+
+**Evidence.** RED: the new addressing tests, run with the L15 scheme restored in `fonts.ts` and
+`validation.ts` (`node --test test/generate/fonts.test.js test/generate/document.test.js
+test/generate/gotenberg.test.js test/generate/pipeline.test.js test/shared/validation.test.js`) →
+**17 fail / 79**, including both L16 tests, the pipeline collision test and the validation test
+that had accepted a slashed name. GREEN: `node --test test/` → **279 pass / 0 fail** (276 before
+this fix + 3: two in `test/generate/fonts.test.js`, one in `test/generate/pipeline.test.js`).
+`npx tsc --noEmit` exits 0 and `npm run build` exits 0. Read-only probes against the real `fonts/`
+directory: `fonts.css` now emits 19 `@font-face` rules and 8 `--font-*` variables, every `url()`
+equals a delivered file name (`names match urls: true`), and the multipart form carries 23 parts
+(index, `preferCssPageSize`, four stylesheets, 19 font binaries) with names such as
+`geist-mono-variable.ttf` and `poppins-semibold.ttf`.
+
+**One loose end, reported not widened.** `STATUS_BY_CODE` in `src/endpoint/handler.ts` has no
+explicit `PDF_STUDIO_FONT_CONFLICT` entry; that file is outside this unit's edit surfaces. The
+lookup falls back to 500, which is the status the code should carry, so behaviour is correct and
+only the table is incomplete.
+
+**Not verified in this unit.** That the corrected request makes the delivered family embed on a
+live host: no live-host work was performed here. The operator's matrix already proves the engine
+half (a basename part served under the matching `url()` embeds `Inter-Regular`), and this unit's
+probes prove the payload now matches that shape.
+
+**Docs corrected for tracked binaries.** Commit `f642631` (*chore(fonts): track the operator's
+font binaries in git*) committed the 19 font files and deleted `fonts/.gitignore`, so the L15
+decision to keep them out of history is superseded. `fonts/README.md` no longer claims they are
+ignored: it states that the files checked into this repository are the ones in use here and that a
+family an operator adds is tracked like any other file. The addressing fix above is independent of
+that decision.

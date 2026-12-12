@@ -110,9 +110,14 @@ next generation carries them.
 - **A missing directory is not an error.** The document is generated with no font part and the
   request succeeds.
 - **What is sent.** A `fonts.css` part, after the stylesheets, with one `@font-face` per file and
-  one `--font-<directory>` variable per family, plus each file as a binary multipart part named
-  `fonts/<family>/<file>`. Nothing is fetched from a network: a remote `url()` in a stylesheet is
+  one `--font-<directory>` variable per family, plus each file as a binary multipart part. Inside
+  the document a font is addressed by its **bare file name**, the name the engine writes the part
+  under, so `fonts.css` says `src: url("inter-variable.ttf")` and a theme or template stylesheet
+  uses the same `url()`. Nothing is fetched from a network: a remote `url()` in a stylesheet is
   still `PDF_STUDIO_REMOTE_RESOURCE`.
+- **File names must be unique across families.** Two files named `regular.ttf` in two family
+  directories would mean one silently replacing the other, so the generation stops with
+  `PDF_STUDIO_FONT_CONFLICT` and names both paths. Nothing is converted.
 
 The layout, the weight/style inference and the `--font-*` contract are in
 [fonts/README.md](../fonts/README.md).
