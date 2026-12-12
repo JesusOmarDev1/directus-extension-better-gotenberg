@@ -31,7 +31,10 @@ test('S3: print defaults precede theme and template styles, which retain overrid
 		document.assets.map((asset) => asset.name),
 		['global.css', 'theme.css', 'template.css'],
 	);
-	assert.equal(document.assets[0].text, '@page { size: A4 portrait; margin: 12mm; }');
+	assert.ok(
+		document.assets[0].text.startsWith('@page { size: A4 portrait; margin: 12mm; }'),
+		'the print defaults open the stylesheet',
+	);
 	assert.equal(document.assets[1].text, 'body { margin: 0; }');
 	assert.equal(document.assets[2].text, ':root { --pdf-accent: #123; }');
 	assert.ok(document.html.indexOf('global.css') < document.html.indexOf('theme.css'));
@@ -190,4 +193,80 @@ test('S4: a missing, unreadable or invalid image fails the whole document', () =
 			return true;
 		});
 	}
+});
+
+test('S10: header and footer compose around the body in that order', () => {
+	const document = composeDocument({
+		renderedHtml: '<h1>Factura</h1>',
+		headerHtml: '<p>ACME</p>',
+		footerHtml: '<p>Fin</p>',
+	});
+
+	const header = document.html.indexOf('<div class="pdf-studio-header">');
+	const body = document.html.indexOf('<h1>Factura</h1>');
+	const footer = document.html.indexOf('<div class="pdf-studio-footer">');
+
+	assert.ok(header >= 0, 'the header block is composed');
+	assert.ok(body >= 0, 'the body is composed');
+	assert.ok(footer >= 0, 'the footer block is composed');
+	assert.ok(header < body, 'the header precedes the body');
+	assert.ok(body < footer, 'the footer follows the body');
+	assert.match(document.html, /<div class="pdf-studio-header">\n<p>ACME<\/p>\n<\/div>/);
+	assert.match(document.html, /<div class="pdf-studio-footer">\n<p>Fin<\/p>\n<\/div>/);
+});
+
+test('S10: an empty or null header and footer compose no block', () => {
+	for (const input of [
+		{},
+		{ headerHtml: null, footerHtml: null },
+		{ headerHtml: '', footerHtml: '' },
+		{ headerHtml: '   ', footerHtml: '\n\t' },
+	]) {
+		const document = composeDocument({ renderedHtml: '<p>x</p>', ...input });
+
+		assert.doesNotMatch(document.html, /pdf-studio-header/, `${JSON.stringify(input)} adds no header`);
+		assert.doesNotMatch(document.html, /pdf-studio-footer/, `${JSON.stringify(input)} adds no footer`);
+	}
+});
+
+test('S10: the composed stylesheet pins the header and footer to the page edges below the content', () => {
+	const document = composeDocument({ renderedHtml: '<p>x</p>', headerHtml: '<p>h</p>', footerHtml: '<p>f</p>' });
+
+	const css = document.assets.find((asset) => asset.name === 'global.css').text;
+
+	assert.match(css, /\.pdf-studio-header[^{]*\.pdf-studio-footer[^{]*\{[^}]*position:\s*fixed/);
+	assert.match(css, /\.pdf-studio-header[^{]*\{[^}]*top:\s*0/);
+	assert.match(css, /\.pdf-studio-footer[^{]*\{[^}]*bottom:\s*0/);
+	assert.match(css, /left:\s*0/);
+	assert.match(css, /right:\s*0/);
+	assert.match(css, /z-index:\s*-1/);
+
+	// The same stylesheet is composed when a template has no header or footer, so the
+	// rules are stable and a template can rely on them.
+	const plain = composeDocument({ renderedHtml: '<p>x</p>' });
+
+	assert.match(plain.assets[0].text, /\.pdf-studio-header/);
+});
+
+test('S10: header and footer content is made safe exactly like the body', () => {
+	assert.throws(
+		() =>
+			composeDocument({
+				renderedHtml: '<p>x</p>',
+				headerHtml: '<img src="https://evil.example/logo.png">',
+			}),
+		(error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_REMOTE_RESOURCE');
+			return true;
+		},
+	);
+
+	const document = composeDocument({
+		renderedHtml: '<p>x</p>',
+		headerHtml: '<p onclick="steal()">h</p><script>fetch("http://evil.example")</script>',
+		footerHtml: '<p onclick="steal()">f</p>',
+	});
+
+	assert.doesNotMatch(document.html, /<script/i);
+	assert.doesNotMatch(document.html, /onclick/i);
 });

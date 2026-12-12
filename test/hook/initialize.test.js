@@ -318,3 +318,47 @@ test('S3: the failure text is what the operation and the endpoint report', async
 		},
 	);
 });
+
+test('S10: a clean install creates both optional template blocks', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+
+	await runInitialization(directus.port());
+
+	const fields = directus.state.collections.pdf_templates.fields;
+
+	assert.equal(fields.header_html.type, 'text');
+	assert.equal(fields.header_html.interface, 'input-code');
+	assert.equal(fields.footer_html.type, 'text');
+	assert.equal(fields.footer_html.interface, 'input-code');
+	assert.equal(isReady(), true);
+});
+
+test('S10: an existing pdf_templates gains both blocks without being recreated', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	delete state.collections.pdf_templates.fields.header_html;
+	delete state.collections.pdf_templates.fields.footer_html;
+
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}.${write.field}`),
+		['createField:pdf_templates.header_html', 'createField:pdf_templates.footer_html'],
+	);
+	assert.equal(directus.state.collections.pdf_templates.fields.header_html.interface, 'input-code');
+	assert.equal(directus.state.collections.pdf_templates.fields.footer_html.interface, 'input-code');
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
+});

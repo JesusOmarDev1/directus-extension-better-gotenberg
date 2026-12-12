@@ -12,6 +12,10 @@ export type TemplateRow = {
 	id: string | number;
 	collection: string;
 	html: string | null;
+	/** Optional header markup with the same syntax as the body (S10). */
+	header_html: string | null;
+	/** Optional footer markup with the same syntax as the body (S10). */
+	footer_html: string | null;
 	css: string | null;
 	theme: string | number | null;
 };

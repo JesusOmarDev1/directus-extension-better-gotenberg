@@ -88,3 +88,16 @@ test('S1: a marker without a field name is rejected', () => {
 test('S5: validateTemplate accepts a template without loading data', () => {
 	assert.equal(validateTemplate('<p>{{ $number }}</p>{{#if $notes}}n{{/if}}'), undefined);
 });
+
+test('S10: the documented header snippet renders with the body syntax', () => {
+	const source = `<header>
+  <strong>{{ $company }}</strong> · {{ $number }}
+</header>`;
+
+	assert.equal(
+		renderTemplate(source, { company: 'ACME <S.A.>', number: 'OS-104' }),
+		`<header>
+  <strong>ACME &lt;S.A.&gt;</strong> · OS-104
+</header>`,
+	);
+});

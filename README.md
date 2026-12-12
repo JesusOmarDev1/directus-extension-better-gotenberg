@@ -31,7 +31,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body and CSS of one template, bound to one collection | `collection`, `html`, `css`, `theme` → `pdf_themes` |
+| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes` |
 | `pdf_themes` | Reusable CSS; six presets are seeded on first install | `name`, `description`, `css`, `date_created`, `date_updated` |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds` |
 

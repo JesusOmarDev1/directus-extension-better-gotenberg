@@ -18,8 +18,24 @@ const GLOBAL_STYLESHEET = 'global.css';
 const TEMPLATE_STYLESHEET = 'template.css';
 const THEME_STYLESHEET = 'theme.css';
 
-/** Default print page rules; a template can override them in its own CSS. */
-const PRINT_DEFAULTS = '@page { size: A4 portrait; margin: 12mm; }';
+/**
+ * Default print page rules, plus the fixed header/footer placement PDF Studio owns (S10).
+ *
+ * The header and footer are composed into the same `index.html` instead of being sent as
+ * Gotenberg's separate header/footer parts: one conversion per record, and the `@page`
+ * margins stay in charge of the content area. Both sit below the content z-index so a
+ * template body is never covered.
+ */
+const PRINT_DEFAULTS = `@page { size: A4 portrait; margin: 12mm; }
+.pdf-studio-header,
+.pdf-studio-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: -1;
+}
+.pdf-studio-header { top: 0; }
+.pdf-studio-footer { bottom: 0; }`;
 
 /**
  * Document metas emitted in every composed head, before the stylesheet links.
@@ -69,6 +85,10 @@ export type ComposedDocument = {
 export type ComposeInput = {
 	/** The rendered template body. */
 	renderedHtml: string;
+	/** The rendered header markup; `null`, empty or blank means no header. */
+	headerHtml?: string | null;
+	/** The rendered footer markup; `null`, empty or blank means no footer. */
+	footerHtml?: string | null;
 	templateCss?: string | null;
 	themeCss?: string | null;
 };
@@ -77,9 +97,12 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 	const assets = buildAssets(input);
 	// Scripts are removed first, so a script element neither runs nor produces a
 	// confusing "remote resource" diagnostic for the file it wanted to load.
+	const header = composeSection(input.headerHtml, 'pdf-studio-header');
 	const body = stripExecutable(input.renderedHtml);
+	const footer = composeSection(input.footerHtml, 'pdf-studio-footer');
+	const content = [header, body, footer].filter((part): part is string => part !== null).join('\n');
 
-	assertReferences(body, assets, 'an attribute of the template');
+	assertReferences(content, assets, 'an attribute of the template');
 
 	for (const asset of assets) assertStylesheetReferences(asset.text, assets, asset.name);
 
@@ -87,10 +110,17 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 
 	return {
 		html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
-			.concat([body, '</body>', '</html>', ''])
+			.concat([content, '</body>', '</html>', ''])
 			.join('\n'),
 		assets,
 	};
+}
+
+/** One optional fixed block, or `null` when the template supplies nothing. */
+function composeSection(html: string | null | undefined, className: string): string | null {
+	if (typeof html !== 'string' || html.trim() === '') return null;
+
+	return `<div class="${className}">\n${stripExecutable(html)}\n</div>`;
 }
 
 function buildAssets(input: ComposeInput): DocumentAsset[] {

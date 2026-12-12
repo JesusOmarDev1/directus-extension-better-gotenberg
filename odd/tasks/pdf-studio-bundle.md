@@ -121,3 +121,16 @@ Remaining for a later cycle (each already stated in the docs):
 - A ratified image marker so record fields can attach files (S2/S4); today only data URIs are validated.
 - The default-flag/template disambiguation field in `pdf_templates` (S4), if the product needs several templates per collection.
 - Marketplace publication metadata (`author`, `repository`) and the publish run itself (S8) — explicitly not performed.
+
+### L12 — S10: optional header and footer (implemented)
+
+Spec: “header_html y footer_html como campos Code/texto con la misma sintaxis del cuerpo; el pipeline los envía dentro del documento compuesto; WYSIWYG descartado”.
+
+- **Schema.** `pdf_templates.header_html` and `pdf_templates.footer_html`, both `text` + `input-code` with `language: 'html'` and nullable. Additive: an instance installed before this change gains exactly those two fields through the existing `addFields` path, keeps its collection and rows, and a second start writes nothing (`test/hook/plan.test.js`, `test/hook/initialize.test.js`).
+- **Rendering.** Both blocks render through `src/render` with the same record and the same approved syntax. A header or footer that needs `@item` outside a loop is refused before any record is read, with the existing `PDF_STUDIO_TEMPLATE_INVALID` diagnostic, whose message names `pdf_templates.header_html` / `footer_html`. An empty or blank field means “no header/footer” and never blocks a run.
+- **Composition.** `composeDocument` gains `headerHtml`/`footerHtml` and wraps them in `<div class="pdf-studio-header">` / `<div class="pdf-studio-footer">` before and after the rendered body inside the one `index.html`; the composed `global.css` gains `position: fixed; left: 0; right: 0; z-index: -1` plus `top: 0` / `bottom: 0`. Decision: Gotenberg's separate header/footer multipart parts are **not** used, so a run stays one conversion per record and `@page` margins keep controlling the content area. The shell contract is unchanged: PDF Studio still owns `<!DOCTYPE>`, head and body wrapper.
+- **Discarded:** a WYSIWYG editor. The fields stay `input-code`, so there is no new interface and no new npm dependency.
+- **Threading.** `TemplateRow`/`LoadedTemplate` carry both fields through `src/generate/template.ts`, `src/generate/pipeline.ts` and the endpoint's `previewRecord`, which composes them too, so the editor preview shows both blocks inline.
+- **Docs.** `docs/template-syntax.md` has a “Header and footer” section with an executable example and states that page counters are not available; `README.md` lists both fields in the collections table.
+
+Evidence: RED was 13 new S10 tests failing with `node --test test/` (230 total, 217 pass); GREEN is `node --test test/` 231 pass / 0 fail, after one extra render test was added so the documented header snippet is rendered as-is like every other snippet on that page. `npx tsc --noEmit` exits 0 and `npm run build` exits 0. Three existing assertions pinned the old shape and were updated deliberately: the `pdf_templates` field list and the skipped-field count (S3), and the exact `global.css` string in the document and pipeline tests (the stylesheet now carries the fixed-position rules); every other existing test passes unchanged. Not verified on a live host in this unit: the printed placement of the fixed blocks on multi-page output.

@@ -115,3 +115,37 @@ test('S2: a template without a theme is refused before generation', async () => 
 	});
 	assert.deepEqual(data.calls.themesById, []);
 });
+
+test('S10: header_html and footer_html are loaded with the template and stay optional', async () => {
+	const data = fakeDataPort({
+		templatesForCollection: [
+			{ ...TEMPLATE, header_html: '<p>{{ $title }}</p>', footer_html: '   ' },
+		],
+	});
+
+	const template = await loadTemplate(data, { collection: 'invoices' });
+
+	assert.equal(template.headerHtml, '<p>{{ $title }}</p>');
+	assert.equal(template.footerHtml, null, 'a blank footer means no footer');
+});
+
+test('S10: a header that needs @item outside a loop is refused with the existing diagnostic', async () => {
+	const data = fakeDataPort({ templatesForCollection: [{ ...TEMPLATE, header_html: '<p>{{ @item.name }}</p>' }] });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+		assert.match(error.message, /header_html/);
+		assert.match(error.message, /@item fuera de un bucle/, 'the existing diagnostic is reused unchanged');
+		return true;
+	});
+});
+
+test('S10: a footer with a structural mistake is refused with the existing diagnostic', async () => {
+	const data = fakeDataPort({ templatesForCollection: [{ ...TEMPLATE, footer_html: '{{#each $lines}}<p>{{ @item.n }}</p>' }] });
+
+	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+		assert.match(error.message, /footer_html/);
+		return true;
+	});
+});

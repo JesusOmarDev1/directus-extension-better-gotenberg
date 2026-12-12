@@ -76,20 +76,27 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
 	const documents = records.map((record, index) => {
-		const label = `record ${recordId(record, ids[index], index)}`;
-
-		let rendered: string;
-
-		try {
-			rendered = renderTemplate(template.html, record);
-		} catch (error) {
-			throw fieldUnavailable(recordId(record, ids[index], index), error instanceof Error ? error : new Error(String(error)));
-		}
+		const recordIdentifier = recordId(record, ids[index], index);
+		const label = `record ${recordIdentifier}`;
+		const render = (source: string): string => {
+			try {
+				return renderTemplate(source, record);
+			} catch (error) {
+				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)));
+			}
+		};
 
 		return {
 			label,
 			name: internalName(index + 1, records.length),
-			...composeDocument({ renderedHtml: rendered, templateCss: template.css, themeCss: theme?.css ?? null }),
+			...composeDocument({
+				renderedHtml: render(template.html),
+				// A header or footer is optional and never blocks a run when it is empty (S10).
+				headerHtml: template.headerHtml === null ? null : render(template.headerHtml),
+				footerHtml: template.footerHtml === null ? null : render(template.footerHtml),
+				templateCss: template.css,
+				themeCss: theme?.css ?? null,
+			}),
 		};
 	});
 

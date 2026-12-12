@@ -130,6 +130,8 @@ function toTemplate(row: unknown): TemplateRow | null {
 		id: (record.id as string | number) ?? '',
 		collection: text(record.collection) ?? '',
 		html: text(record.html),
+		header_html: text(record.header_html),
+		footer_html: text(record.footer_html),
 		css: text(record.css),
 		theme: (record.theme as string | number | null) ?? null,
 	};

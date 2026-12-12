@@ -54,7 +54,7 @@ test('S4: one record returns one PDF named after its title', async () => {
 	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
 	assert.match(partText(filePart(calls[0].parts, 'index.html')), /<h1>Factura 2024\/05<\/h1>/);
-	assert.equal(partText(filePart(calls[0].parts, 'global.css')), '@page { size: A4 portrait; margin: 12mm; }');
+	assert.ok(partText(filePart(calls[0].parts, 'global.css')).startsWith('@page { size: A4 portrait; margin: 12mm; }'));
 	assert.equal(partText(filePart(calls[0].parts, 'template.css')), 'h1{}');
 });
 
@@ -149,7 +149,7 @@ test('S4: a readable theme stylesheet is sent with the document', async () => {
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'theme.css', 'template.css']);
-	assert.equal(partText(calls[0].parts[2]), '@page { size: A4 portrait; margin: 12mm; }');
+	assert.ok(partText(calls[0].parts[2]).startsWith('@page { size: A4 portrait; margin: 12mm; }'));
 	assert.equal(partText(calls[0].parts[3]), ':root{--pdf-accent:#123;}');
 });
 
@@ -265,4 +265,43 @@ test('S4: the operator suffix override renames the delivered file', async () => 
 	const result = await generate({ collection: 'invoices', ids: ['r1'], filenameSuffix: 'contrato' }, { data, http });
 
 	assert.equal(result.filename, 'acme-contrato.pdf');
+});
+
+test('S10: header and footer are rendered per record inside index.html, not as extra parts', async () => {
+	const template = {
+		...TEMPLATE,
+		header_html: '<header>{{ $title }} — {{ $company }}</header>',
+		footer_html: '<footer>{{ $title }}</footer>',
+	};
+	const { data, http, calls } = deps({
+		data: dataWithTheme({
+			templatesForCollection: [template],
+			records: [{ id: 'r1', title: 'Uno', company: '<b>ACME</b>' }],
+		}),
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css'], 'no extra multipart parts');
+
+	const html = partText(filePart(calls[0].parts, 'index.html'));
+	const header = html.indexOf('<div class="pdf-studio-header">');
+	const body = html.indexOf('<h1>Uno</h1>');
+	const footer = html.indexOf('<div class="pdf-studio-footer">');
+
+	assert.ok(header >= 0 && header < body && body < footer, 'header, then body, then footer');
+	assert.match(html, /<header>Uno — &lt;b&gt;ACME&lt;\/b&gt;<\/header>/, 'header fields are rendered and escaped');
+	assert.match(html, /<footer>Uno<\/footer>/, 'footer fields are rendered per record');
+});
+
+test('S10: a null header and footer do not block generation', async () => {
+	const template = { ...TEMPLATE, header_html: null, footer_html: null };
+	const { data, http, calls } = deps({
+		data: dataWithTheme({ templatesForCollection: [template], records: [{ id: 'r1', title: 'Uno' }] }),
+	});
+
+	const result = await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.equal(result.count, 1);
+	assert.doesNotMatch(partText(filePart(calls[0].parts, 'index.html')), /pdf-studio-header|pdf-studio-footer/);
 });

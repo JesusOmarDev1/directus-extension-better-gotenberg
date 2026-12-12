@@ -30,6 +30,25 @@ With the record `{ number: 'OS-104', customer: { name: 'Alicia' }, notes: '', li
 two related lines, this renders two real rows and two blank rows, and the notes paragraph comes
 from the `{{else}}` branch.
 
+## Header and footer
+
+A template carries two optional blocks beside the body: `header_html` and `footer_html`. Both
+use exactly the syntax on this page, are rendered with the same record as the body, and are
+placed before and after it in every document. An empty field means "no header" or "no footer".
+
+```html
+<header>
+  <strong>{{ $company }}</strong> · {{ $number }}
+</header>
+```
+
+- They are fixed to the top and bottom edge of every page and stay below the content, so a
+  long body never covers them. The body margins still come from the `@page` rule in the
+  template CSS.
+- `@item` needs a loop, so a header or footer that uses it outside one is rejected, exactly as
+  in the body.
+- Page counters (page numbers, "page X of Y") are **not** available in this cycle.
+
 ## Markers
 
 ### Field values

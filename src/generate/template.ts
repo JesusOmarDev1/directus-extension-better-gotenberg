@@ -15,6 +15,10 @@ export type LoadedTemplate = {
 	id: string | number;
 	collection: string;
 	html: string;
+	/** Rendered header markup, or `null` when the template has none (S10). */
+	headerHtml: string | null;
+	/** Rendered footer markup, or `null` when the template has none (S10). */
+	footerHtml: string | null;
 	css: string | null;
 	theme: string | number | null;
 };
@@ -78,23 +82,43 @@ function validated(template: TemplateRow): LoadedTemplate {
 		);
 	}
 
-	try {
-		validateTemplate(html);
-	} catch (error) {
-		if (error instanceof TemplateError) {
-			throw templateInvalid(`The PDF Studio template "${template.id}" cannot be rendered: ${error.message}`);
-		}
+	// A header and a footer are optional, but when present they carry the body syntax,
+	// so they are validated the same way and before any record is read (S10).
+	const headerHtml = optionalMarkup(template.header_html);
+	const footerHtml = optionalMarkup(template.footer_html);
 
-		throw error;
-	}
+	assertRenderable(template.id, html, null);
+	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html');
+	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html');
 
 	return {
 		id: template.id,
 		collection: template.collection,
 		html,
+		headerHtml,
+		footerHtml,
 		css: typeof template.css === 'string' ? template.css : null,
 		theme: template.theme ?? null,
 	};
+}
+
+function assertRenderable(id: string | number, source: string, field: 'header_html' | 'footer_html' | null): void {
+	try {
+		validateTemplate(source);
+	} catch (error) {
+		if (error instanceof TemplateError) {
+			const where = field === null ? '' : `pdf_templates.${field}: `;
+
+			throw templateInvalid(`The PDF Studio template "${id}" cannot be rendered: ${where}${error.message}`);
+		}
+
+		throw error;
+	}
+}
+
+/** A blank optional block is the same as no block at all. */
+function optionalMarkup(value: string | null | undefined): string | null {
+	return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
 /**

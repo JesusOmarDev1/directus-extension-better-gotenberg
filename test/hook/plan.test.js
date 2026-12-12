@@ -87,7 +87,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 		PDF_STUDIO_SCHEMA.map((collection) => [collection.collection, collection.fields.map((field) => field.field)]),
 	);
 
-	assert.deepEqual(fields.pdf_templates, ['id', 'collection', 'html', 'css', 'theme']);
+	assert.deepEqual(fields.pdf_templates, ['id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme']);
 	assert.deepEqual(fields.pdf_themes, ['id', 'name', 'description', 'css', 'date_created', 'date_updated']);
 	assert.deepEqual(fields.pdf_settings, ['id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds']);
 
@@ -109,7 +109,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 16, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 18, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, ['pdf_templates.theme']);
 });
 
@@ -253,4 +253,44 @@ test('S3: describeConflicts feeds notReady with the exact location and reason', 
 	assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
 	assert.match(error.message, /pdf_templates\.html/);
 	assert.match(error.message, /type "integer"/);
+});
+
+test('S10: header_html and footer_html are optional Code fields of pdf_templates', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
+
+	for (const name of ['header_html', 'footer_html']) {
+		const field = templates.fields.find((entry) => entry.field === name);
+
+		assert.equal(field.type, 'text');
+		assert.equal(field.interface, 'input-code');
+		assert.deepEqual(field.options, { language: 'html' });
+		assert.notEqual(field.required, true);
+		assert.equal(field.nullable, true);
+	}
+});
+
+test('S10: a clean install plans both blocks inside the pdf_templates creation', () => {
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+	const templates = plan.createCollections.find((collection) => collection.collection === 'pdf_templates');
+
+	assert.deepEqual(
+		templates.fields.map((field) => field.field),
+		['id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme'],
+	);
+});
+
+test('S10: an installation without the two blocks plans exactly those two additive fields', () => {
+	const installed = installedSnapshot();
+
+	delete installed.collections.pdf_templates.fields.header_html;
+	delete installed.collections.pdf_templates.fields.footer_html;
+
+	const plan = planSchema(installed, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, [], 'the collection is not recreated');
+	assert.deepEqual(
+		plan.addFields.map((addition) => `${addition.collection}.${addition.definition.field}`),
+		['pdf_templates.header_html', 'pdf_templates.footer_html'],
+	);
 });

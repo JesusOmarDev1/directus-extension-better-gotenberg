@@ -103,14 +103,24 @@ export async function previewRecord(
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
 	let rendered: string;
+	let header: string | null;
+	let footer: string | null;
 
 	try {
 		rendered = renderTemplate(template.html, record);
+		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record);
+		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record);
 	} catch (error) {
 		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
 	}
 
-	const composed = composeDocument({ renderedHtml: rendered, templateCss: template.css, themeCss: theme?.css ?? null });
+	const composed = composeDocument({
+		renderedHtml: rendered,
+		headerHtml: header,
+		footerHtml: footer,
+		templateCss: template.css,
+		themeCss: theme?.css ?? null,
+	});
 
 	return { html: inlineStylesheets(composed), contentType: PREVIEW_CONTENT_TYPE };
 }

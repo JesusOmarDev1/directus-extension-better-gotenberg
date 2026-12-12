@@ -114,6 +114,22 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				note: 'CSS propio de la plantilla.',
 			},
 			{
+				field: 'header_html',
+				type: 'text',
+				interface: 'input-code',
+				options: { language: 'html' },
+				nullable: true,
+				note: 'Encabezado opcional, con la misma sintaxis que el cuerpo. Vacío significa sin encabezado.',
+			},
+			{
+				field: 'footer_html',
+				type: 'text',
+				interface: 'input-code',
+				options: { language: 'html' },
+				nullable: true,
+				note: 'Pie opcional, con la misma sintaxis que el cuerpo. Vacío significa sin pie.',
+			},
+			{
 				field: 'theme',
 				type: 'integer',
 				interface: 'select-dropdown-m2o',

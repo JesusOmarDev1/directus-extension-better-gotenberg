@@ -310,3 +310,20 @@ test('S6: the download filename is a safe header value for any prefix or record 
 	assert.doesNotMatch(quoted, /[\r\n"]/, 'a quoted name cannot break out or start a header');
 	assert.doesNotMatch(injected, /[\r\n]/);
 });
+
+test('S10: the preview shows the header and footer around the body', async () => {
+	const { data } = harness({
+		templates: [{ ...TEMPLATE, header_html: '<header>{{ $title }}</header>', footer_html: '<footer>Fin</footer>' }],
+	});
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, data);
+
+	const header = result.html.indexOf('<div class="pdf-studio-header">');
+	const body = result.html.indexOf('<h1>Uno</h1>');
+	const footer = result.html.indexOf('<div class="pdf-studio-footer">');
+
+	assert.ok(header >= 0 && header < body && body < footer, 'header, then body, then footer');
+	assert.match(result.html, /<header>Uno<\/header>/);
+	assert.match(result.html, /<footer>Fin<\/footer>/);
+	assert.match(result.html, /\.pdf-studio-header/, 'the preview carries the fixed-positioning rules inline');
+});
