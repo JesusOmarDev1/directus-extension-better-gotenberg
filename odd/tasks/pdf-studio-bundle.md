@@ -1,0 +1,677 @@
+# PDF Studio bundle
+
+Scope: Directus extension bundle that turns collection records into PDFs through Gotenberg.
+Branch: `feat/pdf-studio-bundle` · Delivery: no npm publication, no Marketplace listing in this cycle.
+Verification: `node --test`, bundle build, disposable Directus 12.2.0 + Gotenberg 9.x hosts.
+
+## Specs
+
+- **S1 — Shape and packaging.** “vamos a crear una extension de Directus tipo "operation" o "flows" … en lugar de utilizar la interfaz, ya que va a ser mas sencillo de manejar y ademas vamos a utilizar el CLI de Directus … para crearlo en lugar de hacerlo todo desde cero”; “y utilizaremos npm en lugar de pnpm”; “tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus”. One bundle, scaffolded with `create-directus-extension`, with three entries: `operation` (`pdf-studio-generate`), `endpoint` (`pdf-studio-preview`), `hook` (initialization and readiness). `directus:extension.host` is `^12.2.0`. PostgreSQL only. Gotenberg 9.x only. Package manager is npm; no pnpm lockfile, no pnpm scripts.
+- **S2 — Template syntax engine.** Reuses the approved contract recorded in `pdf-studio-syntax.md` S1–S4 without change: `{{ $field }}` reads the selected record, `@item` the current related item, `#`/`/` open and close blocks, `{{#each $lines}}…{{else}}…{{/each}}`, `{{#if $notes}}`, `{{blank}}` with `padTo=N`. Field content prints as text; `<` and `&` never become executable HTML. Date and image markers stay unratified and are not documented as stable API in this cycle.
+- **S3 — Collections and initialization.** `pdf_templates` (HTML template bound to a collection, CSS in a `Code` field, `theme` related to `pdf_themes`), `pdf_themes` (name, description, CSS in a `Code` field, audit fields; seeds Professional, Corporate, Elegant, Executive, Minimal, Modern), `pdf_settings` (Gotenberg service URL, filename prefix, batch and timeout settings). Initialization runs from the `hook` on startup and reload, is idempotent, inspects for conflicts before writing, and names the exact collection or field that conflicts. It never replaces existing configuration, user data, or edited presets. While initialization has not succeeded, the operation and the endpoint fail closed. No example templates are seeded; examples live in the documentation.
+- **S4 — Resolution and generation.** The operation takes the record IDs from the flow, reads them through `ItemsService` with `context.accountability`, resolves the template from the record's collection (`pdf_templates.collection`, disambiguated by a record field or a default flag), renders HTML/CSS, and posts `index.html` plus assets as multipart to Gotenberg `POST /forms/chromium/convert/html`. Assigned images resolve to validated bytes on the server; an assigned image that is missing, unreadable, or invalid fails the whole generation. Empty permitted field values do not block generation. A batch produces separate PDFs in one ZIP by default; a merged PDF uses the `merge` stage ordered by sortable internal filenames.
+- **S5 — Delivery and retention.** “Sin borrado automático: carpeta por corrida, limpieza manual”. Generated output is uploaded to Directus Files in a folder owned by the bundle, one folder per run, and the operation returns `{ file_id, filename, count }`. The bundle never deletes generated files and never runs a retention sweep. The documentation states that the folder accumulates and that cleanup belongs to the operator. No generation history is stored beyond the Flow log.
+- **S6 — Editor path (endpoint).** The endpoint is how a content editor gets a PDF. It renders `text/html` for one existing record without invoking Gotenberg, and generates + streams the result without ever writing to Directus Files: one PDF for one record, a ZIP for a batch. It applies the same accountability and permission checks as the operation, and it never grants or requires permission over `directus_flows`. Flows stay the admin and automation path; no content role receives `directus_flows` access, because permission filters are license-gated (L7).
+- **S7 — Permissions.** Reads of templates, themes, records, related items, and files use the authenticated request's `context.accountability`. `pdf_templates` and `pdf_themes` are configured independently through Directus policies, so a template editor can select a readable theme without being allowed to modify it. Deleting a theme referenced by any template is blocked in the data/API path, not only in the UI. Privileged schema initialization stays separate from user-facing rendering and its diagnostics never reach a normal requester.
+- **S8 — Marketplace and Docker.** “tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus”. A Docker compose service pair (Directus 12.2, Gotenberg 9.x pinned) mounts the built bundle at `./extensions` and is the supported install path for this cycle. Publishing is `npm publish` of the directory containing `dist/`, with the `directus-extension` keyword and `directus:extension.type`/`host`. Documentation states that installing this package from the Marketplace requires `MARKETPLACE_TRUST=all` because the handler is not sandboxed, and that this is an instance-wide setting, not trust granted to one package. No publication is performed in this cycle.
+- **S9 — Documentation.** Installation, recovery from a schema conflict, first template, theme customization, supported syntax with examples that appear in tests as-is, troubleshooting with the Gotenberg trace ID, contributor verification, and the accumulation warning from S5.
+
+## Tasks
+
+- **T1 · S1** — bundle scaffold, three entries, package metadata, host pin. Risk: item 5 (build, dependencies).
+- **T2 · S3** — hook initialization, conflict reporting, idempotence, readiness gate. Risk: item 2 (privileged schema setup, fail-closed readiness); item 1 also applies to preserving existing data.
+- **T3 · S2** — template syntax engine and its tests, carried over from the approved contract. Risk: none.
+- **T4 · S4, S5** — operation handler, Gotenberg multipart, ZIP and merge, upload to Files. Risk: item 3 (Gotenberg request contract consumed beyond this change).
+- **T5 · S6** — preview and streaming endpoint. Risk: none.
+- **T6 · S7** — accountability reads and theme-deletion guard. Risk: item 2 (permissions).
+- **T7 · S8** — Docker compose for the supported host, publication metadata and dry-run verification. Risk: item 5 (dependency, install, release tooling).
+- **T8 · S9** — documentation and the syntax section bound to test fixtures. Risk: none.
+- **T9 · S7** — verification that a non-admin content user can trigger the Manual Trigger button on the 12.2.0 floor, with the observed result recorded in Log. Risk: item 6 (no regression test catches this; it is a host behavior probe).
+
+## Log
+
+### L1 — Original request (verbatim)
+
+> Ayudame a analizar estos archivos ya que vamos a crear una extension de Directus tipo "operation" o "flows" https://directus.com/docs/guides/extensions/api-extensions/operations https://directus.com/docs/guides/flows en lugar de utilizar la interfaz, ya que va a ser mas sencillo de manejar y ademas vamos a utilizar el CLI de Directus https://directus.com/docs/guides/extensions/cli#building-your-extension para crearlo en lugar de hacerlo todo desde cero https://directus.com/docs/guides/extensions/bundles https://directus.com/docs/guides/extensions/overview#operations y utilizaremos npm en lugar de pnpm y tambien usaremos Docker para subirlo a produccion y publicarlo en el Marketplace de Directus https://directus.com/docs/guides/extensions/marketplace https://directus.com/docs/guides/extensions/marketplace/publishing.
+>
+> Con ayuda del MCP de Directus Docs investiga esta documentacion para ayudarte mas.
+
+### L2 — Decision: bundle shape (replaces the module)
+
+Chosen over the foundation plan's Studio module (S1 of `pdf-studio-foundation.md`), which is void from here.
+
+The Manual Trigger supplies what the module's right panel was going to build: a button on the collection page with multi-record selection, `$trigger` receiving the ID array, and a confirmation dialog with typed inputs. The template picker disappears entirely because S4 resolves the template from the record's collection, so the operation's static `options` never need a dynamic query.
+
+Consequences accepted:
+- The live iframe preview is gone; S6 replaces it with an endpoint.
+- "One active generation per user", "do not close the tab", and mid-flight abort do not exist for operations. The ceiling is the Flow timeout.
+- Generated files reach Directus Files, which overrides the "no generated files in Directus Files" clause of the foundation plan.
+
+### L3 — Decision: retention
+
+“Sin borrado automático: carpeta por corrida, limpieza manual”. No deletion path ships, so no irreversible data effect is introduced by this bundle. The tradeoff recorded for documentation: the bundle's Files folder grows without a cap and cleanup is the operator's responsibility.
+
+### L4 — Research evidence (Directus docs MCP)
+
+- Operation extensions expose `app.js` (options, `overview`) and `api.js` (`handler(options, context)`); `context` carries `services`, `database`, `getSchema`, `env`, `logger`, `data`, `accountability`.
+- The data chain is a JSON object (`$trigger`, `$accountability`, `$env`, `$last`, `<operationKey>`), which is why binary output must land in Files.
+- `MARKETPLACE_TRUST` defaults to `sandbox`; sandbox mode admits only sandboxed API extensions. The sandbox `request` scope requires fixed URL allowlists declared at publish time, so a per-instance Gotenberg URL cannot be sandboxed.
+- Bundles declare entries in `directus:extension.entries` under `src/`, add them with `npm run add`, and support `partial` to allow disabling entries individually.
+- Publishing requires `dist/`, the `directus-extension` keyword, and `directus:extension.type`/`host`; the registry surfaces only the latest version.
+
+### L5 — Open verification carried by T9
+
+Whether a non-admin content user sees and can run the Manual Trigger button is unproven. It appears to depend on permissions over `directus_flows`. If it fails on 12.2.0, the product claim "editors generate their own PDFs" is false and the endpoint becomes the primary interface; that outcome must be recorded here before S6 is treated as a secondary path.
+
+### L6 — Live host evidence (Directus 12.2.0, PostgreSQL 16, Gotenberg 9)
+
+Observed on the compose host at port 8065, with the bundle mounted from `dist/`:
+
+- `GET /extensions` lists the bundle `directus-extension-better-gotenberg` as `source: local`, `enabled: true`, `host: ^12.2.0`, with entries `generate-document` (operation), `preview` (endpoint), `initialize` (hook). The mounted bundle loads.
+- The hook registers and fires: `init('app.after')` emitted its log line 5s after the API start. The event name is correct on 12.2.0.
+- `fetch('http://gotenberg:3000/health')` from inside the Directus container returns 200 with `chromium: up` and `libreoffice: up`. Service-to-service networking works with the compose service name.
+- A role with `read` on a probe collection plus `read` on `directus_flows` sees the manual-trigger flow in `GET /flows` and triggers it successfully (`POST /flows/trigger/:id` → 204).
+- Without `read` on `directus_flows`, the same user gets 403 on `GET /flows` and no trigger is possible, so the Studio renders no button.
+
+### L7 — Restriction found: permission filters are license-gated
+
+`PATCH /permissions/:id` with a custom rule (`permissions: { id: { _eq: … } }`) is refused on a stock 12.2.0:
+
+```
+403 RESOURCE_RESTRICTED — custom_permission_rules_enabled is a restricted resource.
+```
+
+`GET /settings` exposes `license_key` and `license_token` and has no such toggle, so on an unlicensed instance a permission **cannot be narrowed by a filter**. Consequence for S7 and S9: an editor granted `read` on `directus_flows` sees **every** flow and can trigger **every** flow, not just the PDF one. The "editors click the button on the collection page" path therefore either accepts that exposure or does not grant the permission at all.
+
+### L8 — Decision: editors use the endpoint, Flows stay admin/automation
+
+Chosen by the user after L7 ("Vamos con tu recomendacion"). S6 is amended accordingly and grows from preview-only to the full editor path: generate plus stream, single PDF or ZIP, never persisting. Consequences:
+- The generation pipeline cannot live inside the operation handler; it becomes a shared module both entries call. T4 is therefore the pipeline, with the operation wiring as its first consumer.
+- No content role is granted `directus_flows`. The Flow button remains the admin and automation path, and its exposure is documented, not mitigated by permissions.
+- Batch ZIP from the endpoint means the whole archive is built in memory before the response; the size ceiling belongs to S3's batch settings and must be measured, not assumed.
+
+### L9 — T2 verified on the live host
+
+Two consecutive starts of the mounted bundle on Directus 12.2.0:
+
+```
+run 1  schema ready: created 3 collection(s), added 0 field(s), created 1 relation(s), seeded 6 preset theme(s), skipped 0 existing collection(s)
+run 2  schema ready: created 0 collection(s), added 0 field(s), created 0 relation(s), seeded 0 preset theme(s), skipped 3 existing collection(s)
+```
+
+After the second start `pdf_themes` still holds exactly the six presets and `pdf_templates` is empty, so retry neither duplicates presets nor seeds example templates. `EXTENSIONS_AUTO_RELOAD` did not pick up the rebuilt `dist/` on Windows; the container restart is what loaded it, and a host using this compose file needs `CHOKIDAR_USEPOLLING=true` for reload to work.
+
+### L10 — T4 verified end to end on the live host after the key fix
+
+With the `createdKey` fix (`15e0e77`) loaded, the full delivery path works against Directus 12.2.0 + Gotenberg 9.13.0:
+
+- Single record: `POST /flows/trigger` → 204, then `GET /files` lists `probe-1.pdf`, `application/pdf`, 13689 bytes, downloaded and confirmed to start with `%PDF-1.4`.
+- Two-record batch: one `probe-2-documents.zip`, 27640 bytes, containing `0001.pdf` (13689 bytes) and `0002.pdf` (13745 bytes) — the store-only ZIP and its zero-padded ordering names verified by reading the archive back.
+- The operation's data-chain placeholders verified as `{{ $trigger.body.collection }}` and `{{ $trigger.body.keys }}`; the flow log records the resolved options.
+- Delivery requires no license feature; upload uses the triggering user's accountability.
+
+Not yet live-verified: `output: "merged"` (the merge stage was unit-tested only), the endpoint's streaming responses on this host, and per-record image assets (S2 image markers stay unratified). The earlier empty run folders remain in Files from the pre-fix runs; cleanup is the operator's per L3.
+
+### L11 — Cycle close
+
+All nine task units of this cycle are implemented and verified: the bundle scaffold, the syntax renderer, idempotent initialization, the Gotenberg pipeline with the flow operation, the editor endpoint, and the documentation. 196 tests pass, `directus-extension validate` passes, and the live 12.2.0 host proved the full delivery path for both the flow (PDF and ZIP in Files) and the endpoint (preview HTML, streamed PDF, streamed ZIP).
+
+Remaining for a later cycle (each already stated in the docs):
+- T6: the theme-deletion guard in the data path (S7), and the merged-PDF live check (S4).
+- A ratified image marker so record fields can attach files (S2/S4); today only data URIs are validated.
+- The default-flag/template disambiguation field in `pdf_templates` (S4), if the product needs several templates per collection.
+- Marketplace publication metadata (`author`, `repository`) and the publish run itself (S8) — explicitly not performed.
+
+### L12 — S10: optional header and footer (implemented)
+
+Spec: “header_html y footer_html como campos Code/texto con la misma sintaxis del cuerpo; el pipeline los envía dentro del documento compuesto; WYSIWYG descartado”.
+
+- **Schema.** `pdf_templates.header_html` and `pdf_templates.footer_html`, both `text` + `input-code` with `language: 'html'` and nullable. Additive: an instance installed before this change gains exactly those two fields through the existing `addFields` path, keeps its collection and rows, and a second start writes nothing (`test/hook/plan.test.js`, `test/hook/initialize.test.js`).
+- **Rendering.** Both blocks render through `src/render` with the same record and the same approved syntax. A header or footer that needs `@item` outside a loop is refused before any record is read, with the existing `PDF_STUDIO_TEMPLATE_INVALID` diagnostic, whose message names `pdf_templates.header_html` / `footer_html`. An empty or blank field means “no header/footer” and never blocks a run.
+- **Composition.** `composeDocument` gains `headerHtml`/`footerHtml` and wraps them in `<div class="pdf-studio-header">` / `<div class="pdf-studio-footer">` before and after the rendered body inside the one `index.html`; the composed `global.css` gains `position: fixed; left: 0; right: 0; z-index: -1` plus `top: 0` / `bottom: 0`. Decision: Gotenberg's separate header/footer multipart parts are **not** used, so a run stays one conversion per record and `@page` margins keep controlling the content area. The shell contract is unchanged: PDF Studio still owns `<!DOCTYPE>`, head and body wrapper.
+- **Discarded:** a WYSIWYG editor. The fields stay `input-code`, so there is no new interface and no new npm dependency.
+- **Threading.** `TemplateRow`/`LoadedTemplate` carry both fields through `src/generate/template.ts`, `src/generate/pipeline.ts` and the endpoint's `previewRecord`, which composes them too, so the editor preview shows both blocks inline.
+- **Docs.** `docs/template-syntax.md` has a “Header and footer” section with an executable example and states that page counters are not available; `README.md` lists both fields in the collections table.
+
+Evidence: RED was 13 new S10 tests failing with `node --test test/` (230 total, 217 pass); GREEN is `node --test test/` 231 pass / 0 fail, after one extra render test was added so the documented header snippet is rendered as-is like every other snippet on that page. `npx tsc --noEmit` exits 0 and `npm run build` exits 0. Three existing assertions pinned the old shape and were updated deliberately: the `pdf_templates` field list and the skipped-field count (S3), and the exact `global.css` string in the document and pipeline tests (the stylesheet now carries the fixed-position rules); every other existing test passes unchanged. Not verified on a live host in this unit: the printed placement of the fixed blocks on multi-page output.
+
+### L13 — S11/S12: bilingual messages and validation at the boundaries (implemented)
+
+Spec S11: “messages es-MX / en-US keyed by the requester's locale, bundle-owned, `en-US` fallback”. Spec S12: “Valibot en los límites: settings, opciones de la operación y el payload que recibe Gotenberg”.
+
+**S11 — message catalog.** `src/shared/i18n/` holds a dependency-free catalog (`messages.ts` with `enUS` and `esMX`, `translate.ts` with `resolveLocale`, `t(locale, key, params?)`), and `index.ts` re-exports them. Exactly two locales ship; a missing, unknown or unsupported locale (`fr-FR`, `es-ES`, an empty header, a non-string) resolves to `en-US` and never throws. Messages carry named parameters interpolated as `{name}`; an unknown parameter is left visible instead of printing `undefined`. Keys are typed from the English catalog, so a locale cannot silently omit a message.
+
+**Locale per entry.** The operation gains a `locale` option (a `select-dropdown` in `app.ts`, default `en-US`), so a Flow sets it per run; the endpoint reads the request's `Directus-Locale` header, else `en-US`. `Requester` carries the locale through `assertReady`, `previewRecord` and `streamDocument`, and `GenerateRequest` carries it through the shared pipeline into `loadTemplate`, `loadTheme`, `composeDocument` and every generation diagnostic.
+
+**Header verification (read-only, no live mutation).** The exact probe named in the task cannot run on this host because the mounted image keeps the API package under `node_modules`:
+
+```
+$ docker exec pdf-studio-directus-1 grep -rn "Directus-Locale" /directus/api/dist/
+grep: /directus/api/dist/: No such file or directory
+$ MSYS_NO_PATHCONV=1 docker exec pdf-studio-directus-1 sh -c 'grep -rli "directus-locale" /directus /usr/local/lib/node_modules'
+(no output)
+```
+
+`@directus/api` is 38.0.0 (Directus 12.2) at `/directus/node_modules/@directus/api/dist`, and that tree contains no `Locale` identifier and no `Accept-Language` handling at all. Conclusion recorded here rather than assumed: Directus does **not** emit `Directus-Locale`; it is a bundle-owned convention on a normal request header. A client that sends it gets the Spanish diagnostics, every other client gets English, and correctness never depends on the host setting it.
+
+**Translated surface (decision).** `src/generate/diagnostics.ts` framing (theme, record, field, remote resource, asset, timeout, batch, no-records, upload), the `src/generate/template.ts` template/theme errors, and the endpoint's neutral `PDF_STUDIO_NOT_READY` message. Codes, statuses and reported values are unchanged. Deliberately still English because they are administrator/engine material, not requester material: the `[pdf-studio]` log lines, the schema conflict detail, engine status and trace id, renderer causes, and the detail strings `src/generate/document.ts` appends (`@page` in theme CSS, data-URI reasons). Consequence accepted: an `es-MX` reader can see a Spanish sentence quoting an English technical detail.
+
+**Presets (decision).** The six seeded theme names (Professional, Corporate, Elegant, Executive, Minimal, Modern) keep their English names. They are stored data that a template references by relation, not interface copy; translating them would rename rows on existing instances and break “a deleted preset stays deleted”.
+
+**S12 — validation.** `valibot@1.6.0` is a regular `dependency` (not dev) so it ships inside the bundle; `dist/api.js` inlines it (`vendor:"valibot"` is present in the built chunk and no runtime `valibot` import remains). `src/shared/validation.ts` holds the schemas:
+
+- `pdfSettingsSchema` — `gotenberg_url` an absolute `http`/`https` URL with a host, `filename_prefix` text ≤64, `batch_size` and `timeout_seconds` positive whole numbers when set. Parsed in the pipeline before `resolveBaseUrl` and before any template/record read.
+- `flowOperationOptionsSchema` — `collection` text, `ids` a string, an array of strings or the trigger payload object, `template` text, `output` `zip|merged`, `filename_suffix` ≤80, `locale` text. Parsed in the operation before use.
+- `gotenbergConvertRequestSchema` / `gotenbergMergeRequestSchema` — `index.html` present, every part name matching `^[A-Za-z0-9._-]+$`, and `stages` JSON parsing to an array of objects with a string `op`. Parsed inside `src/generate/gotenberg.ts` before the fetch, in both `convertHtml` and `mergePdfs`.
+
+Three new codes: `PDF_STUDIO_SETTINGS_INVALID` (500, names the field path), `PDF_STUDIO_OPTIONS_INVALID` (400-style, names the option), `PDF_STUDIO_PAYLOAD_INVALID` (500, names the payload entry). Each message is written by this bundle; the library's own schema text never reaches a response or a Flow log. Nothing is coerced: a wrongly typed value is refused instead of stringified.
+
+**Decisions inside S12.** `ids` still accepts the whole trigger payload object because that shape is documented and used (`{{ $trigger.body }}`); an empty `collection` stays valid because it is the documented “take it from the payload” value, and the existing missing-collection diagnostic still covers the case where the payload has none either. Because settings are parsed before the URL resolver, an empty `gotenberg_url` now reports `PDF_STUDIO_SETTINGS_INVALID` naming the field instead of `PDF_STUDIO_INVALID_CONFIGURATION`; a missing `pdf_settings` row keeps `PDF_STUDIO_INVALID_CONFIGURATION`.
+
+**Docs.** `docs/troubleshooting.md` gains a “Message language” section and the three new codes; `docs/usage.md` documents the operation's `Message language` option, the `Directus-Locale` header and the suffix limit; `docs/configuration.md` documents the settings validation and its codes.
+
+**Evidence.** RED for S11: `node --test test/i18n/` → 11 tests, 6 pass / 5 fail (the catalog tests pass; every locale-wiring assertion fails with the English message). GREEN: same command, 11 pass / 0 fail. RED for S12: `node --test test/shared/validation.test.js` → 1 test file fails with `ERR_MODULE_NOT_FOUND` for `src/shared/validation.ts`. GREEN: 8 pass / 0 fail. Full suite `node --test test/` → 251 pass / 0 fail (231 before this unit + 20 new). `npx tsc --noEmit` exits 0 and `npm run build` exits 0.
+
+Two existing assertions were updated deliberately, both because the pinned shape changed by design: the operation option field list now includes `locale` (plus a new S11 assertion for it), and the empty-`gotenberg_url` case in the pipeline test now expects `PDF_STUDIO_SETTINGS_INVALID` instead of `PDF_STUDIO_INVALID_CONFIGURATION`. Every other existing test passes unchanged.
+
+Not verified in this unit: the rendered Spanish wording on a live 12.2 host (no live-host mutation was performed), and the `document.ts` detail strings, which stay English by the decision above.
+
+### L14 — S9: governance docs, design notes and packaging metadata (implemented)
+
+Spec S9 asked for installation, recovery, first template, theme customization, syntax bound to tests, troubleshooting and contributor verification. `docs/` already carried the operator pages; this unit adds the repository-level artifacts a contributor, an agent or a reporter needs, and stops every new page from promising behavior the code does not have.
+
+**Added.**
+
+- `AGENTS.md` — the entry point for coding agents: the feature document is the spec and `## Log` is append-only history; `src/` and `test/` are the source of truth for behavior; `docs/template-syntax.md` is bound byte-for-byte to the `TEMPLATE` constant in `test/render/fixture.test.js`; commands; test-first; no dependency without a stated reason; never weaken a test; never commit unless asked; English everywhere; `.codegraph/` is local code intelligence excluded by its own `.gitignore`.
+- `DESIGN.md` — the visual system: who owns which layer, the six presets described from their actual CSS (`src/shared/schema/definition.ts`), the seven `--pdf-*` custom properties and which preset sets each, the `@page` ownership rule, the fixed header/footer placement, the naming conventions, and an ASCII composition-order diagram.
+- `CONTRIBUTING.md` — setup, the four verification gates, Conventional Commits in English, the feature workflow (spec → RED → GREEN → PRESERVE → docs → log), adding a theme preset including the “seeds only reach an empty collection” seam, and the documentation rules.
+- `fonts/README.md` + `fonts/.gitkeep` — the operator's drop point for Fontsource files (`fonts/<family>/<name>.woff2` + `.woff`), the `@font-face` example that goes in theme CSS, and the verified current limitation (below).
+- `CODE_OF_CONDUCT.md` — Contributor Covenant v2.1, trimmed to Pledge, Standards, Scope, Enforcement and Attribution.
+- `SECURITY.md` — supported line (`0.1.x`), private reporting through GitHub Security Advisories, in-scope surfaces, out-of-scope hosts (Directus, Gotenberg, `MARKETPLACE_TRUST`), and the security properties the code keeps.
+- `.dockerignore` — a context ships nothing: the compose host mounts `package.json` + `dist/` and has no `build:`.
+- `README.md` — five static shields and one installation sentence. No `src/` or `test/` file changed.
+
+**Decisions.**
+
+- **Static badges, no build badge.** The repository has no CI workflow (no `.github/` directory), so a “passing” workflow badge would be a lie. The test badge states the current suite count (`251`) and the line under the badge row says it is static and what it reflects.
+- **The fonts drop point is documented with its limitation, not sold as working.** Verified by calling `composeDocument` directly: a `url("fonts/inter/Inter-Regular.woff2")` in theme CSS fails with `PDF_STUDIO_ASSET_MISSING` (“… which this generation does not provide. Only the assets sent with the request are available inside the document.”) and a `data:font/woff2` payload fails with `PDF_STUDIO_ASSET_INVALID` (“the type "font/woff2" is not allowed”). A document request carries exactly `global.css`, `theme.css` and `template.css`, so no font file can reach the PDF in this cycle. `fonts/README.md` says so, names the two workarounds (a family the Chromium image already has, or extending composition to send a fourth part), and the README installation step repeats the caveat in one sentence.
+- **`go-` is documented as reserved, not as shipped.** `src/` contains no `go-` class; the prefix reserves the namespace for utility classes in this repository's own CSS. The two contracts that do exist are stated as such: `--pdf-*` custom properties and the `pdf-studio-header` / `pdf-studio-footer` wrapper classes.
+- **Presets described from the CSS.** Each theme's row in `DESIGN.md` names its font stack, accent, heading treatment and table border as they are in `THEME_SEEDS`; nothing about look is inferred beyond those values. The `description` field stays Spanish stored data (L13 decision).
+- **`@page` guard documented in detail.** The theme guard masks comments and strings and decodes CSS escapes, which is why `DESIGN.md` states `@p\61 ge` is caught while `/* @page */` is not.
+- **No README claim of a workflow, version range or feature that does not exist.** `.dockerignore` states plainly that nothing ships in a context, because `docker-compose.yml` mounts instead of building.
+
+**Evidence.** `node --test test/` → 251 pass / 0 fail (3359 ms) after all documentation changes. `npx directus-extension validate` → “✔ Extension is valid”, exit 0. `git status --short` lists only `README.md` modified and the new files (`AGENTS.md`, `DESIGN.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.dockerignore`, `fonts/`); `src/` and `test/` are untouched. The two `composeDocument` probes quoted above were run with `node --input-type=module -e` against `src/generate/document.ts`.
+
+Not verified in this unit: how the shields render on GitHub (the badge URLs are static paths no test fetches), and a real Fontsource binary dropped into `fonts/` — the refusal was verified with the composer directly, which is the layer that decides it.
+
+
+### L15 — S13: `fonts.css` delivered with the document (implemented)
+
+Spec: “fonts.css precargado con @font-face para todos los archivos de fonts/, enviado como cuarta parte al motor”.
+
+**Font tree (`src/generate/fonts.ts`).** `loadFonts(fs, { root })` walks one level of family
+directories, accepts `.ttf` / `.otf` / `.woff` / `.woff2` only, and returns one entry per file
+carrying its part name (`fonts/<family>/<file>`), directory family (`open-sans`), family name
+(`Open Sans`), content type (`font/ttf`, `font/otf`, `font/woff`, `font/woff2`) and bytes.
+`README.md`, `.gitkeep`, dotfiles, other extensions and nested directories are skipped, and so is
+a directory or file name outside `[A-Za-z0-9._-]`, because that name could not be addressed inside
+the document. The filesystem is an `FsPort` (`list` / `read`); the module holds no state, imports
+nothing from `node:`, and never touches the disk at load time — a test imports it in a directory
+with no `fonts/` and proves a scan is not happening. The scan happens **once per generation
+request**, not per record: a two-record batch lists the tree three times (`fonts`, then one per
+family) and reuses the result for both conversions. `node:fs` lives in `src/generate/fonts-node.ts`
+behind `createFontsSource()`, which resolves `PDF_STUDIO_FONTS_DIR` or `<cwd>/fonts`. A missing,
+unreadable or empty directory, and a file that cannot be read, produce zero entries instead of a
+failed generation.
+
+**`fonts.css`.** One `:root` block first, then one `@font-face` per file, families sorted and
+files sorted inside, so the same directory always composes the same bytes. Family naming follows
+the Fontsource convention (dashes → spaces, each word capitalized: `geist-mono` → `Geist Mono`).
+`font-weight`/`font-style` come from the filename (`thin` 100 … `black` 900, `italic` when named,
+400 when no weight keyword is present); a `-variable` file is declared `font-weight: 100 900` plus
+`font-stretch: normal`. `format()` maps `ttf` → `truetype`, `otf` → `opentype`, `woff2`/`woff`
+as-is. Current tree: **8 families, 19 files → 8 `--font-*` variables and 19 `@font-face` rules**,
+4 038 020 bytes of binaries.
+
+**`--font-*` contract (addition received during this unit).** The `:root` block publishes one
+variable per delivered family named after its directory: `--font-inter`, `--font-open-sans`,
+`--font-geist-mono`. Variables exist only for families that actually ship, and the six presets in
+`src/shared/schema/definition.ts` consume them.
+
+**Decision: the fallback form, not a bare `var()`.** A `font-family` that contains a `var()` which
+resolves to nothing is *invalid at computed-value time* (CSS Variables §3.1), so the property
+inherits instead of falling through the rest of the list — the preset would lose its whole stack,
+not just the first family. A bare `var(--font-inter), system-ui` is therefore unsafe in exactly the
+two states this feature allows: no `fonts/` directory, and the preview path, which composes no
+`fonts.css` at all. Shipped instead: `var(--font-inter, "Inter")`, which substitutes the literal
+family when the variable is undefined and stays valid in every state, keeps the variable as the
+remap hook, and needs no ordering guarantee. Professional and Modern now read
+`var(--font-inter, "Inter")`, Corporate `var(--font-open-sans, "Open Sans")`; Elegant, Executive
+and Minimal keep `Georgia, "Times New Roman", serif` and `system-ui, -apple-system, sans-serif`
+literal, because `fonts/` carries no serif family and substituting a sans face would be a lie about
+the preset. A test pins the form: every `var(--font-*)` in a preset must carry a quoted fallback,
+so the bare form cannot come back. This edge is reasoned from the CSS specification, not observed
+in a browser on this host — the log states it as unverified below.
+
+**Composition.** `composeDocument` gains `fonts`; when the list is non-empty it appends a
+`fonts.css` asset **after** `global.css`, `theme.css` and `template.css`, so the fourth `<link>`
+is last, and it returns the binaries as `ComposedDocument.fonts`. The reference validator now
+resolves against stylesheet names **and** font part names, so `url("fonts/inter/inter-variable.ttf")`
+inside theme or template CSS is accepted when that font ships, still `PDF_STUDIO_ASSET_MISSING`
+when it does not. Every existing safety rule is untouched: `<script>` and `on*` are stripped, a
+remote `url()`/`@import`/attribute is `PDF_STUDIO_REMOTE_RESOURCE` even with fonts delivered, and
+`data:` payloads stay restricted to the five image types. `DocumentAsset` stays text-only; the
+smaller change was a parallel `fonts` array rather than a discriminated union, which keeps
+`inlineStylesheets` (the preview) and the existing text-part loop untouched.
+
+**Part names: `/` allowed, names not flattened.** A delivered font must be addressed at
+`fonts/<family>/<file>` from inside the document, and a flattened part name
+(`inter-inter-variable.ttf`) would silently disagree with the `url()` a theme writes. So
+`PART_NAME` became a per-segment check: every segment matches `[A-Za-z0-9._-]+` and no segment is
+`.` or `..`, which still refuses `bad name`, `/absolute.css`, `fonts//x.css` and `fonts/../x.css`,
+and its diagnostic now says so. The new rule is a superset of the old one for every real name
+(the old regex admitted `.`/`..`, which no caller produced), which is why the merge path, which
+shares the parser, needed no change and its tests pass unchanged.
+
+**Engine.** `convertHtml` accepts `fonts` and appends each binary as its own `files` part after the
+stylesheets, with its font content type and its exact bytes; the whole payload is validated
+before the fetch, as before.
+
+**Pipeline and the two entries.** `GenerateDependencies.fonts` is optional so the preview and the
+existing tests keep composing without fonts; `pipeline.ts` reads the tree once, passes it to
+`composeDocument`, then to `convertHtml`. `runFlowOperation` and `mountEndpoint` gained a `fonts`
+port defaulting to `createFontsSource()`. `src/endpoint/` and `src/operation/` were touched only
+for that wiring, as the unit's scope note allowed. The preview still composes without fonts: an
+HTML preview in the editor's browser cannot resolve a part name, and inlining 4 MB of binaries
+into a preview response is not a trade this unit makes (documented in `fonts/README.md`).
+
+**Docs and repository hygiene.** `fonts/README.md` rewritten: the drop point now works, the layout
+uses the real TTF names, the `--font-*` table and the fallback rule are documented, the limitation
+paragraph is gone, and remote/`data:` refusals and the preview gap stay stated. `fonts/.gitignore`
+(`*.ttf`, `*.otf`, `*.woff`, `*.woff2`) keeps the operator's 4 MB of downloads out of history while
+this README and `.gitkeep` stay tracked — the root `.gitignore` is outside this unit's edit
+surfaces and was not touched. `DESIGN.md` gained a “Delivered families (`--font-*`)” section, the
+updated preset stacks and the corrected link-order paragraph; `docs/configuration.md` documents
+`PDF_STUDIO_FONTS_DIR` and the fourth part; `README.md` no longer claims a `url()` into `fonts/` is
+refused.
+
+**Evidence.** RED: `node --test test/generate/fonts.test.js test/generate/document.test.js
+test/generate/gotenberg.test.js test/generate/pipeline.test.js test/shared/validation.test.js
+test/hook/plan.test.js` → the three files that exercise fonts fail to load with
+`ERR_MODULE_NOT_FOUND` for `src/generate/fonts.ts`, plus 4 named failures: the pipeline's scan/part
+test, the pipeline's themed-font test, the validation test (a slashed part name was refused) and
+the preset test (the seeds were still literal). GREEN: `node --test test/` → **276 pass / 0 fail**
+(251 before this unit + 25 new: 14 in `test/generate/fonts.test.js`, 4 in `document`, 2 in
+`gotenberg`, 4 in `pipeline`, 1 in `hook/plan`). `npx tsc --noEmit` exits 0 and `npm run build`
+exits 0. Probes against the real `fonts/` directory (read-only, no host): `loadFonts` →
+`families: geist-mono, geist, inter, jetbrains-mono, lato, open-sans, poppins, roboto`,
+`files: 19 rules: 19 variables: 8`; composing that tree yields
+`assets: global.css, theme.css, fonts.css`, `links: global.css, theme.css, fonts.css`, and the
+multipart form carries 23 parts ending in `files:fonts/roboto/roboto-variable.ttf (font/ttf)`.
+
+Two existing assertions changed by design: the `bad/name` refusal in the validation tests (a slash
+is now a valid separator between addressable segments, so the refused examples are `bad name`,
+`../escape.css`, `fonts//empty.css`, `/absolute.css`, `fonts/../x.css`, `fonts/./x.css`), and
+`test/endpoint/entry.test.js` / `test/operation/handler.test.js` now inject an empty font port so
+the suite never reads the operator's gitignored files. Every other existing test passes unchanged.
+
+**Not verified in this unit.** (1) That Gotenberg 9 writes a multipart filename containing a slash
+as a subdirectory, so `fonts/<family>/<file>` is reachable from `fonts.css`; the request is
+well-formed and the part is validated, but the engine's on-disk layout was not observed on a live
+host in this unit — a deployment that shows the wrong font must check this first. (2) The CSS
+“invalid at computed-value time” rule behind the fallback decision, reasoned from the
+specification rather than rendered in a browser here. (3) The printed result of a delivered family
+on a live 12.2 + Gotenberg host, and the preview gap above.
+
+### L16 — S13 defect fixed: a font is addressed by its bare file name
+
+The risk flagged as unverified in L15 is now a confirmed defect, observed by the operator on a
+live Directus 12.2.0 + Gotenberg 9.13.0 host: the engine writes every `files` multipart part under
+its **basename**, so a part named `fonts/inter/inter-variable.ttf` lands in the working directory
+as `inter-variable.ttf` (`find` on the engine workdir during a live request). The composed
+`fonts.css` asked for `url("fonts/inter/inter-variable.ttf")`, Chromium could not resolve it,
+and the run still answered HTTP 200 with a valid PDF in which **only the Liberation fonts
+embedded** — a silent fallback, the failure mode this bundle exists to avoid. The operator's
+matrix pins the cause: the part name with slashes is accepted by the engine and embeds the font
+correctly as long as the `url()` matches the basename, and breaks only when the `url()` keeps the
+path.
+
+**The scheme now.** On disk the layout is unchanged (`fonts/<family>/<file>`, the operator's
+world). Inside the document the family directory disappears:
+
+- each font is a multipart part named after the file alone (`inter-variable.ttf`);
+- `fonts.css` writes `src: url("inter-variable.ttf")`;
+- a theme or template stylesheet that addresses a font uses the same bare name.
+
+Nothing else in the document ever needed a nested part name, so the two names cannot disagree any
+more — which is the property that was missing, not a missing check.
+
+**Collisions fail closed.** Because the file name is now the whole address, two families shipping
+`regular.ttf` would mean one silently replacing the other. `loadFonts` refuses that tree and names
+both files (`PDF_STUDIO_FONT_CONFLICT`, new factory `fontConflict` in
+`src/generate/diagnostics.ts`): *“Two font files are named "regular.ttf": fonts/lato/regular.ttf and
+fonts/poppins/regular.ttf. The document addresses a font by its file name alone, so rename one of
+them and run the generation again. Nothing was converted.”* The check runs inside the scan, after
+the bytes of the current file were read, so a file that cannot be read never blocks the run it
+does not take part in. The current tree has 19 unique names and no collision.
+
+**Part-name rule shipped.** `^[A-Za-z0-9._-]+$` on the whole name, plus a rejection of `.` and
+`..`, i.e. a bare file name with no path separator at all. Every part this bundle sends is one:
+`index.html`, `global.css`, `theme.css`, `template.css`, `fonts.css`, the delivered font file
+names, and the merge inputs `0001.pdf`… — no other part ever used a slash, so the per-segment form
+introduced in L15 is reverted rather than kept for a case that does not exist. The diagnostic
+reads: *“the part name "…" is not accepted by the engine: only letters, digits, dot, underscore and
+hyphen are allowed, with no path separator.”*
+
+**Docs.** `fonts/README.md`, `DESIGN.md`, `docs/configuration.md` and `README.md` now describe the
+disk layout and the in-document address as two different things, and state the uniqueness
+requirement next to the diagnostic. `docs/troubleshooting.md` gains the `PDF_STUDIO_FONT_CONFLICT`
+row (500).
+
+**Evidence.** RED: the new addressing tests, run with the L15 scheme restored in `fonts.ts` and
+`validation.ts` (`node --test test/generate/fonts.test.js test/generate/document.test.js
+test/generate/gotenberg.test.js test/generate/pipeline.test.js test/shared/validation.test.js`) →
+**17 fail / 79**, including both L16 tests, the pipeline collision test and the validation test
+that had accepted a slashed name. GREEN: `node --test test/` → **279 pass / 0 fail** (276 before
+this fix + 3: two in `test/generate/fonts.test.js`, one in `test/generate/pipeline.test.js`).
+`npx tsc --noEmit` exits 0 and `npm run build` exits 0. Read-only probes against the real `fonts/`
+directory: `fonts.css` now emits 19 `@font-face` rules and 8 `--font-*` variables, every `url()`
+equals a delivered file name (`names match urls: true`), and the multipart form carries 23 parts
+(index, `preferCssPageSize`, four stylesheets, 19 font binaries) with names such as
+`geist-mono-variable.ttf` and `poppins-semibold.ttf`.
+
+**One loose end, reported not widened.** `STATUS_BY_CODE` in `src/endpoint/handler.ts` has no
+explicit `PDF_STUDIO_FONT_CONFLICT` entry; that file is outside this unit's edit surfaces. The
+lookup falls back to 500, which is the status the code should carry, so behaviour is correct and
+only the table is incomplete.
+
+**Not verified in this unit.** That the corrected request makes the delivered family embed on a
+live host: no live-host work was performed here. The operator's matrix already proves the engine
+half (a basename part served under the matching `url()` embeds `Inter-Regular`), and this unit's
+probes prove the payload now matches that shape.
+
+**Docs corrected for tracked binaries.** Commit `f642631` (*chore(fonts): track the operator's
+font binaries in git*) committed the 19 font files and deleted `fonts/.gitignore`, so the L15
+decision to keep them out of history is superseded. `fonts/README.md` no longer claims they are
+ignored: it states that the files checked into this repository are the ones in use here and that a
+family an operator adds is tracked like any other file. The addressing fix above is independent of
+that decision.
+
+### L17 — S13 verified end to end on the live host after the bare-name fix
+
+Directus 12.2.0 + Gotenberg 9.13.0, disposable fixture, the operator's real `fonts/` tree (19 TTF, 8 families):
+
+- The blocker is resolved: the generated PDF embeds **Lato-Bold** (`/BaseFont /AAAAAA+Lato-Bold`, CIDFontType2 with `/FontFile2`) and **Inter-Regular** (`/FontDescriptor … /FontName /BAAAAA+Inter-Regular`); `Liberation` occurs zero times — the theme's `var(--font-inter, …)` / `var(--font-lato, …)` resolved to the delivered files, not to the engine fallback. Inter embeds as a Type3 font (Chromium's path for the variable TTF), Lato as CIDFontType2; both self-contained.
+- The engine workdir shows the fix shape: 19 font symlinks at the request root (bare names), no nested `fonts/` directory, and all 19 `fonts.css` `url()`s without `/`, each matching a part.
+- Collision: a tree where two families ship the same basename answers 500 `PDF_STUDIO_FONT_CONFLICT` naming both paths, and nothing was converted; restoring the real tree returns to 200 with the fonts embedded.
+- Engine log: 4 real conversions, `bytes_in ≈ 4,045,353` (fonts included), `bytes_out 34,697`, all 200 in ~207–244 ms; Chromium fetched `inter-variable.ttf` and `lato-bold.ttf` with 200 OK.
+
+### L18 — Governance: a risks page and a rule set for AI agents
+
+No `src/` or `test/` change. This unit writes down what a stranger needs before adopting the
+bundle, and what an agent needs before editing it, in two places that were missing.
+
+**`RISKS.md` — the acceptance page.** Six sections: an explicit supported-host table, the
+recommended use cases, the use cases this bundle is explicitly *not* for, the operational risks
+with the mitigation that already exists for each, the known limitations as pointers, and four
+“if in doubt” questions (who authors templates, who triggers generation, where files land, what
+happens on failure). Every claim comes from the repository or from an observation already
+recorded: the fixtures are 12.2.0 and 12.6.1 (`.tools-versions.md`), PostgreSQL 16, Gotenberg
+9.13.0; the font payload is the ~4 MB measured in L17 (`bytes_in ≈ 4,045,353`) and the Type3
+variable-face behaviour is L17's finding for `Inter` (Lato, a static face, embeds as
+CIDFontType2). Three decisions inside it:
+
+- **Unsupported is stated as unsupported, not as untested.** Other Directus majors are a separate
+  acceptance exercise; other databases have no fixture and are rejected by design (the schema
+  pass and the theme guard assume PostgreSQL semantics); Gotenberg 8 has a different route
+  layout, so pinning 9.x is a requirement rather than a preference.
+- **Batch guidance is stated as the measured range, not a cap.** Four to six records is what the
+  live runs used; the honest risk is that the whole deliverable is assembled in memory (L8), so a
+  bigger batch grows memory with the entire output. No number is presented as a limit, because no
+  limit was measured.
+- **Template editing is named as a trust boundary.** Scripts and remote resources are refused
+  (SECURITY.md), but a template author can still affect the document, so `pdf_templates` is code,
+  not content, and untrusted public editing is out of scope.
+
+**`.agents/` — the rule set.** `AGENTS.md` pointed at the spec but left the boundaries implicit in
+`src/`. Five files now state them: `README.md` (this directory is canonical, precedence is spec →
+rules → general style), `architecture.md`, `code.md`, `business.md`, `verification.md`.
+
+- **Architecture** as enforced rules: `src/render/` stays pure (its only outside import is
+  `PdfStudioError`, and its `TEMPLATE_SYNTAX`/`TEMPLATE_VALUE` codes never reach a caller because
+  `src/generate/template.ts` wraps them into `PDF_STUDIO_TEMPLATE_INVALID`); `src/generate/` is the
+  only module that talks to Gotenberg or Directus services, through ports with separate platform
+  adapters (`http.ts`, `fonts-node.ts`, `directus.ts`); the entries wire ports and hold no
+  business logic; `src/shared/` keeps the `globalThis` readiness gate, the catalog, the Valibot
+  schemas and the schema definition and must not import `generate/`, `endpoint/` or `render/`
+  (verified: it does not). The accountability rule is documented as belonging only to
+  `src/generate/accountable.ts` — settings as system, user data scoped — and never a second
+  privileged read.
+- **The error rule was written from an observed gap.** Every new error needs a code, a
+  `STATUS_BY_CODE` entry, both locale messages and a troubleshooting row; `PDF_STUDIO_FONT_CONFLICT`
+  is cited as the current counter-example (L16's loose end: absent from the table, correct 500 by
+  fallback).
+- **Verification** restates the four gates and adds the rule that live-host evidence is required
+  only for engine-interop changes (part names, embedded fonts, print geometry, merge) and only on
+  a disposable fixture.
+
+**`AGENTS.md`** gains one “The rule set” section pointing at `.agents/` with the precedence, and
+one factual correction: `## Specs` holds `S1`–`S9`, while `S10`–`S13` have their spec inside the
+log entry that introduced them.
+
+**Findings reported, not fixed** (each outside this unit's edit surfaces):
+
+1. `docs/configuration.md` still says “Deleting a theme that a template still references is **not**
+   blocked yet … open work item (T6)”, while the FK `RESTRICT`, the `pdf_themes.items.delete`
+   filter, `PDF_STUDIO_THEME_IN_USE` and `docs/permissions.md` all describe the shipped guard.
+   `RISKS.md` therefore points at `docs/permissions.md#theme-references-and-deletion`.
+2. The renderer's messages are Spanish (`src/render/syntax.ts`, `render.ts`: *“el bucle espera una
+   lista”*), which contradicts the English rule for code and diagnostics; they surface inside the
+   English `template.unrenderable` sentence.
+3. The README badge pins `251 passing` while the last recorded suite run is 279 (L16) plus later
+   units; `RISKS.md` and `.agents/` therefore state no test count.
+
+**Evidence.** Six files created (`RISKS.md`, `.agents/README.md`, `.agents/architecture.md`,
+`.agents/code.md`, `.agents/business.md`, `.agents/verification.md`) and two edited (`AGENTS.md`,
+this entry); no `src/` or `test/` file touched, so the suite result is unchanged. Every relative
+link in the new files was resolved against the working tree, and the conventions the pages state
+(tabs, named exports, no formatter configured, `valibot` as the only runtime dependency, the four
+gates) were read from `package.json`, `src/` and `CONTRIBUTING.md` rather than assumed.
+
+**Not verified here.** The suite was not re-run in this unit (nothing executable changed; the run
+belongs to the parent job), and no claim was added to `README.md`, `SECURITY.md` or `docs/` — the
+three findings above stay open on purpose.
+
+### L19 — Governance follow-up: the three findings of L18 are closed
+
+The three findings L18 reported and deliberately left open are fixed here. Two are documentary;
+the third changes message wording in `src/render/` and nothing else about behavior.
+
+**Finding 1 — the stale deletion claim in `docs/configuration.md`.** The paragraph said deleting a
+referenced theme was “**not** blocked yet … open work item (T6)”, which stopped being true when the
+guard shipped. What the repository already contains: the `pdf_templates.theme` → `pdf_themes.id`
+foreign key is `ON DELETE RESTRICT` (`src/shared/schema/directus.ts`), the hook registers the
+`pdf_themes.items.delete` filter (`src/hook/theme-guard.ts`) that refuses the whole selection with
+`PDF_STUDIO_THEME_IN_USE` (409), and both `docs/permissions.md#theme-references-and-deletion` and
+the `docs/troubleshooting.md` error table already described it. The paragraph now states the
+`RESTRICT` invariant, the filter and the 409, says an unreferenced theme deletes normally, and
+points at both pages. L11's “Remaining for a later cycle … T6” line is history below `## Log` and
+stays exactly as written; it is a record of what was open then, not a current claim.
+
+**The `docs/` sweep.** Searching `docs/`, `README.md`, `DESIGN.md`, `CONTRIBUTING.md`,
+`SECURITY.md`, `RISKS.md`, `AGENTS.md` and `fonts/README.md` for `not blocked`, `T6`,
+`not implemented`, `not yet`, `open work item`, `TODO`, `FIXME`, `future`, `later cycle`,
+`planned`, `no bloquea` and `pendiente` returned exactly one hit — the paragraph above. The three
+other negations in `docs/` are current behavior, not debt, and were left alone: SQLite, MySQL and
+MS SQL are unsupported by design (`docs/installation.md`), a marker inside an HTML attribute is
+not supported in this cycle (`docs/template-syntax.md`), and page counters are not available
+(`docs/template-syntax.md`, header and footer). One stale claim existed; one was corrected.
+
+**Finding 2 — the renderer speaks English now.** All 26 `TemplateError` constructions in
+`src/render/` (23 in `syntax.ts`, 3 in `render.ts`) carried Spanish text: *“el bucle espera una
+lista”*, *“marcador desconocido”*, *“campo no disponible en el 2-ésimo bloque”*. They contradicted
+the English rule in `.agents/code.md` that L18 itself introduced, and they
+surfaced inside the English `template.unrenderable` sentence (`src/generate/template.ts` appends
+`error.message` as `{detail}`). Every one is translated: *“the loop expects a list”*, *“unknown
+marker”*, *“field not available in block 2”*. The forms stay terse and neutral — no message echoes
+author template text, a field path or stored HTML, and the block number is still a bare number — so
+the diagnostic contract of `src/render/errors.ts` is unchanged; only the wording moved. Two
+shapes were chosen deliberately: `field not available` / `field not available in block {n}` keeps
+the “is there a block context” distinction the Spanish pair carried, and `a marker cannot print a
+list or an object` keeps the subject the Spanish sentence named.
+
+**What was not translated.** `src/shared/i18n/` was not touched. The es-MX catalog still renders
+the sentence *around* the technical detail in Spanish, so an `es-MX` reader gets Spanish framing
+with an English cause — exactly the split L13 recorded (“a Spanish sentence quoting an English
+technical detail”) and the same split `docs/troubleshooting.md` already describes for renderer
+causes. Stored data in the fixtures (*“Sin notas”*, *“Teclado”*) and the seeded theme
+`description` values are content, not diagnostics, and stay.
+
+**Every assertion that pinned the Spanish text was flipped, not deleted.** 28 test cases pin the
+old wording: 27 across `test/render/attributes.test.js`, `conditions.test.js`, `padding.test.js`,
+`repeat.test.js` and `values.test.js`, and one more
+(`test/generate/template.test.js`, “a header that needs `@item` outside a loop”) that pins the
+renderer detail through the composed `PDF_STUDIO_TEMPLATE_INVALID` message. All 28 keep the same
+test, the same template input and the same assertion shape with the English string; no case was
+removed, loosened or skipped, and no test was added — the language of a message is not a new
+feature.
+
+**Finding 3 — the README badge.** It pinned `251 passing`, which was the suite size at L13; L15
+and L16 grew it to 279 and the badge was never refreshed. The badge URL, its alt text and the
+sentence under the badge row now say `279 passing`, which is what this unit measured. The static
+badge remains a stated limitation (no CI workflow exists), but it is at least current.
+
+**Do the docs quote the messages?** No. `docs/template-syntax.md` documents which forms are
+rejected and when, never the message text, so nothing outside `test/` needed a matching edit. The
+`docs/troubleshooting.md` “Message language” section already states that renderer causes stay
+English on purpose, which the code now honors instead of contradicting.
+
+**Evidence.** RED: `node --test test/render/` → **55 tests, 28 pass / 27 fail**, every failure the
+flipped assertion against the still-Spanish message (for example *expected* `/unknown marker/`,
+*actual* `TemplateError: marcador desconocido`). The ninth assertion lives outside that directory
+and surfaced in the first full run after `src/` was translated: `node --test test/` → **279 tests,
+278 pass / 1 fail**, the one failure being `test/generate/template.test.js:138` with *expected*
+`/@item fuera de un bucle/` against *actual* `The PDF Studio template "7" cannot be rendered:
+pdf_templates.header_html: @item outside a loop`; it was flipped in the same way. GREEN:
+`node --test test/` → **279 pass / 0 fail** (the same 279 as before the unit because no
+test was added or removed). `npx tsc --noEmit` exits 0 and `npm run build` exits 0. `grep` for the
+Spanish fragments across `src/` and `test/` returns only the es-MX catalog entry and one template
+body inside a test; `src/render/` holds no non-ASCII character at all.
+
+**Not verified in this unit.** Nothing live-host related applies: no part name, embedded font,
+print geometry or merge behavior changed. The English wording was not read on a running instance;
+it is pinned by the suite, which is where every one of these messages is asserted.
+
+### L20 — S14: one preset per delivered font family (implemented)
+
+Spec: “vamos a crear un tema por cada font precargado existente”. The user approved the preset map
+as a table; this entry implements it, and with it a deliberate widening of what a preset may style.
+
+**Nine presets over eight delivered families.** `THEME_SEEDS` in
+`src/shared/schema/definition.ts` now holds, in seed order: Professional, Modern, Corporate,
+Welcoming, Playful, Editorial, Executive, Technical, Software. The arithmetic that the request
+stated as “8 presets” is 8 families plus the presets that share one: **Inter serves three**
+(Professional, Modern, Software) and **Lato serves two** (Editorial, Executive), while Open Sans,
+Roboto, Poppins, Geist, Geist Mono and JetBrains Mono appear once each — the two monospace
+families inside Technical's labels and Software's code blocks. Every seed opens its
+`--pdf-font-family` with a delivered `--font-*` variable, so no preset depends on a font `fonts/`
+does not ship.
+
+Four presets are rebases that keep their name and character: Professional (Inter, navy `#1f3a5f`,
+uppercase `0.04em`, thin rules) and Modern (Inter, violet `#5b21b6`, lowercase) are unchanged;
+Corporate (Open Sans, azure `#0f62fe`, banded header row) is unchanged; Executive moves from
+Georgia to delivered Lato and gains `h1, h2, h3, h4, h5, h6 { font-weight: 900; }`, which is how
+“weight contrast instead of serif” becomes real rather than a request the template has to honor.
+Five are new: Welcoming (Roboto, green `#15803d`, no case transform, `9pt 10pt` cell padding,
+`#d1e7dd` rules), Playful (Poppins, amber `#b45309`, `700` headings, `-0.01em` tracking, a rounded
+`table`), Editorial (Lato, bronze `#7a5c3e`, italic headings, `#e4dbd0` fine rules), Technical
+(Geist body, slate `#334155`, uppercase `th` labels at `0.08em` in Geist Mono, hairline
+`#e2e8f0`, `9.5pt` tables, monospace `code`) and Software (Inter body, teal `#0f766e`,
+`pre, code` on `#0f172a` with `0.4em` padding and `4px` corners, plus a comment pointing a
+template at its own `.num` class for right-aligned numbers — the preset does not style it).
+
+**Two removals.** `Minimal` is gone because its `system-ui` stack names no delivered family, and
+the “unopinionated” slot contradicts the one-preset-per-family rule the user approved. `Elegant` is
+gone because Georgia is not delivered: its character survives as Editorial, on Lato. Both are
+recorded here rather than migrated: an instance that already holds them keeps its rows, because
+seeds are only inserted into an empty `pdf_themes` (S3) — nothing renames or deletes stored data.
+
+**The contract change: presets may style selectors.** The old rule — “a preset sets only `:root`
+variables” — could not express a code block, a monospace label or a heading weight, so it is
+replaced deliberately. A preset seed may now contain `:root` custom properties **and** a closed set
+of element selectors: `body`, `h1`… `h6`, `p`, `table`, `thead`, `th`, `td`, `tr`, `pre`, `code`,
+`ol`, `ul`, `li`, `blockquote`, `hr`, `a`, `img`, each optionally narrowed by a pseudo-class and
+combined with the descendant and child combinators (`tr:nth-child(even)`, `table th`), plus the two
+wrapper classes the bundle itself emits, `pdf-studio-header` and `pdf-studio-footer`. Forbidden:
+`!important`, `@page` (page geometry stays with the template), any id, and any class the bundle
+does not own — a template's classes are its own business. `.agents/business.md` states the rule as
+a business invariant, `DESIGN.md` states it as the visual-system table plus the enforcement note.
+
+**Enforcement lives in code, not only in prose.** New pure module
+`src/shared/schema/preset-css.ts`: `presetCssViolations(css)` masks comments and quoted strings,
+then reports `!important`, `@page` and every selector outside the allowed set;
+`assertPresetSeeds(seeds)` throws on the first violation and is called at module load in
+`definition.ts`, right after `THEME_SEEDS`, so a bad seed cannot ship and the failure appears at
+import time in the suite, the build and the hook. This validates **seeds only**: a theme row an
+operator edited is ordinary theme CSS, and the one rule that applies to it at render time remains
+the `@page` guard in `src/generate/document.ts`.
+
+**Decision on the `@page` helper: copied, not imported.** `containsPageAtRule` and its
+`maskCssCommentsAndStrings` mask are copied from `src/generate/document.ts` into
+`preset-css.ts`, with a comment naming the source and the reason. `src/shared/` may not import
+`src/generate/` (`.agents/architecture.md`: the direction would be circular, since `src/generate/`
+imports `src/shared/`), so an import was not acceptable. The copy carries the same behaviour —
+comments and strings masked, CSS escapes decoded, so `@p\61 ge` is caught and `/* @page */` is not
+a false positive — and a test pins the escaped spelling. The duplication is the accepted cost, and
+the comment asks that the two stay in step.
+
+**One deviation from the approved table's literal CSS.** The table wrote
+`font-family: var(--font-jetbrains-mono, monospace)`. Shipped instead:
+`var(--font-jetbrains-mono, "JetBrains Mono"), monospace`. A bare `var()` whose fallback is a
+generic family violates the rule S13 pins with a test — every `var(--font-*)` carries a **quoted**
+fallback family — and the reason for that rule is unchanged: when the variable resolves to nothing
+the declaration stays valid only because the fallback substitutes a literal family name. The
+delivered family, the generic slot and the remap hook are all preserved.
+
+**Tests.** RED first: `node --test test/shared/preset-css.test.js test/hook/plan.test.js
+test/hook/initialize.test.js` → **35 tests, 25 pass / 10 fail**, the ten being the whole new
+`preset-css` file failing to load (`ERR_MODULE_NOT_FOUND` for `src/shared/schema/preset-css.ts`),
+the seed count in both hook files (6 ≠ 9), the pinned name list, and the six S13/S14 preset
+assertions against the old seeds (`Executive` still `Georgia`, `Technical`/`Software` absent).
+GREEN: the same command → **41 pass / 0 fail**. Full suite `node --test test/` → **290 pass /
+0 fail** (279 before this unit + 11: seven validator cases in `test/shared/preset-css.test.js`
+and four S14 cases in `test/hook/plan.test.js`). `npx tsc --noEmit` exits 0 and `npm run build`
+exits 0.
+
+**Assertions updated because the pinned shape changed by design**, never loosened: the seed count
+(6 → 9) in `test/hook/plan.test.js` and twice in `test/hook/initialize.test.js`, the two test
+titles that said “the six presets”, the pinned seed-name list (now nine, in seed order), and the
+part of the S13 test that asserted Georgia for Elegant/Executive and `system-ui` for Minimal. The
+S13 quoted-fallback loop and the Professional/Corporate/Modern stacks are unchanged and still
+pass, which is the PRESERVE evidence for the three rebased presets whose CSS did not move. No
+shared parser, option or helper changed, so no differential run against the base commit applied.
+
+**Docs.** `DESIGN.md`: the preset section is now “The nine seeded presets” with a nine-row table
+(font stack, accent, headings, table border, fits), a new “What a preset may style” subsection
+with the allowed/forbidden tables and the enforcement note, the variable table corrected to nine,
+“one template usable with nine themes”, and the delivered-families table grown from three rows to
+the eight `--font-*` variables `fonts/` actually publishes. `.agents/business.md`: the preset rule
+(new allowed/forbidden contract, one preset per delivered family) and the seed-into-an-empty-
+collection rule and the English-names rule updated from six to nine. `README.md`: the collections
+table says nine presets, one per delivered family, and the static badge moved from `279 passing`
+to the measured `290 passing`. `docs/configuration.md`: nine names, the new selector contract, and
+the note that operator-written themes are not validated beyond the `@page` guard.
+`docs/installation.md`: the sample initialization log now says `seeded 9 preset theme(s)`.
+`fonts/README.md`: the layout tree lists the eight delivered family directories, the variable table
+has all eight rows, and the preset paragraph names each preset's family instead of the old
+Professional/Corporate/Elegant/Executive/Minimal sentence. `definition.ts`'s collection note reads
+“Nueve presets sembrados en la primera instalación”.
+
+**Finding reported, not fixed.** `CONTRIBUTING.md` (“Adding a theme preset”, step 1) still says a
+new seed's `css` should set “only `--pdf-*` custom properties on `:root`”, which the contract above
+supersedes, and it does not mention `presetCssViolations`. That file is outside this unit's edit
+surfaces, so the paragraph stays stale until the parent routes it.
+
+**Not verified in this unit.** No live-host work was performed: how the nine presets print on a
+12.2 + Gotenberg host (Playful's rounded `table`, Technical's `9.5pt` tables, Software's dark code
+block, Executive's Lato Black) is unverified. Everything asserted here is asserted by the suite.

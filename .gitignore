@@ -7,5 +7,3 @@ dist/
 .DS_Store
 .atl/
 
-# ODD feature documents are session artifacts, not repository content
-odd/
