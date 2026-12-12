@@ -73,12 +73,19 @@ function fakeHost(config = {}) {
 
 		async readByQuery(query) {
 			if (this.collection === 'pdf_settings') {
+				// A stock instance grants pdf_settings to administrators only, so an
+				// accountability-scoped read is refused exactly as Directus refuses it.
+				if (config.settingsRequiresSystem === true && this.options.accountability !== null) {
+					throw new Error('You don\'t have permission to access collection "pdf_settings" or it does not exist.');
+				}
+
 				return [
 					{
 						gotenberg_url: 'http://gotenberg:3000',
 						filename_prefix: 'acme-',
 						batch_size: null,
 						timeout_seconds: null,
+						...config.settings,
 					},
 				];
 			}
@@ -264,6 +271,100 @@ test('S6: one record streams one PDF, with the content type and download name th
 		host.created.every((entry) => entry.collection !== 'directus_files'),
 		'nothing is persisted',
 	);
+});
+
+test('S7: an editor without pdf_settings access can still generate and stream a PDF', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: null }],
+		records: { 1: { title: 'Probe' } },
+		settingsRequiresSystem: true,
+	});
+	const transport = fakeHttp();
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http });
+
+	const res = await call(
+		router,
+		'/document/:collection/:id',
+		request({
+			params: { collection: 'pdf_probe', id: '1' },
+			accountability: { user: 'u2', role: 'editor', admin: false },
+		}),
+	);
+
+	assert.equal(res.statusCode, 200, 'the editor path does not need pdf_settings access');
+	assert.equal(res.headers['content-type'], 'application/pdf');
+	assert.match(res.headers['content-disposition'], /filename="acme-Probe\.pdf"/);
+	assert.deepEqual([...res.body], [...pdfBytes('out')]);
+	assert.equal(transport.calls.length, 1);
+});
+
+test('S7: settings are read as system while every user data read keeps the request accountability', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [{ ...TEMPLATE, theme: 3 }],
+		themesById: { 3: { id: 3, name: 'Professional', css: 'body{font-family:serif}' } },
+	});
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: fakeHttp().http });
+
+	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 200);
+
+	const created = (collection) => host.created.filter((entry) => entry.collection === collection);
+
+	assert.ok(created('pdf_settings').length > 0, 'the settings singleton is read once');
+	assert.ok(
+		created('pdf_settings').every((entry) => entry.options.accountability === null),
+		'pdf_settings is the one privileged read: operational configuration, not user data',
+	);
+
+	for (const collection of ['pdf_templates', 'pdf_themes', 'invoices']) {
+		assert.ok(created(collection).length > 0, `${collection} is read`);
+		assert.ok(
+			created(collection).every((entry) => entry.options.accountability === ACCOUNTABILITY),
+			`${collection} is read with the request accountability`,
+		);
+	}
+
+	assert.ok(
+		host.created.every((entry) => entry.collection !== 'directus_files'),
+		'nothing is persisted',
+	);
+});
+
+test('S6/S7: a failure body never carries a settings value', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		settings: {
+			gotenberg_url: 'http://gotenberg.internal:3999',
+			filename_prefix: 'confidential-',
+			timeout_seconds: 7,
+		},
+		settingsRequiresSystem: true,
+	});
+	const transport = fakeHttp(() => ({ status: 424, ok: false, traceId: 'trace-7', message: 'engine refused' }));
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http });
+
+	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 502);
+	assert.match(res.body, /PDF_STUDIO_ENGINE_FAILED/);
+	assert.match(res.body, /trace id: trace-7/);
+	assert.doesNotMatch(res.body, /gotenberg\.internal|3999|confidential-/, 'no settings value reaches the caller');
 });
 
 test('S6: a selection streams one ZIP, from a repeated id and from a comma separated list', async () => {

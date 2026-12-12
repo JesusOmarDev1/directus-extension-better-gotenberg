@@ -1,7 +1,7 @@
 import { defineEndpoint } from '@directus/extensions-sdk';
 
-import { createDataPort } from '../generate/directus.ts';
 import { createHttpPort } from '../generate/http.ts';
+import { endpointDataPort } from './data.ts';
 import { unidentifiedRequest } from './diagnostics.ts';
 import {
 	PREVIEW_CONTENT_POLICY,
@@ -34,6 +34,10 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  *
  * `?template=<id>` selects a template on any of them; without it the template is
  * resolved from the record's collection, exactly as for the operation.
+ *
+ * Every read carries the request's accountability, with one deliberate exception:
+ * `pdf_settings` is read as system, because it is administrator-owned operational
+ * configuration and requiring editors to read it would break this path (see `./data.ts`).
  *
  * Nothing is persisted: there is no Files port in this path, the deliverable is built
  * in memory and written once, and a failure answers a neutral JSON body instead of
@@ -77,22 +81,23 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	});
 
 	/**
-	 * One `DataPort` per request, so every template, theme and record read is
+	 * One `DataPort` per request, so every record, template and theme read is
 	 * permission checked for the requester and the schema cache stays per request.
 	 * An absent accountability is refused rather than passed down: `ItemsService`
 	 * without one reads as the system user (S7).
+	 *
+	 * The single exception is `pdf_settings`, which `endpointDataPort` reads as system
+	 * because it is administrator-owned operational configuration; see `./data.ts`.
 	 */
 	const dataFor = (request: RequestLike): DataPort => {
 		const accountability = request.accountability;
 
 		if (accountability === null || accountability === undefined) throw unidentifiedRequest();
 
-		return createDataPort({
-			services: context.services,
-			database: context.database,
-			getSchema: (options) => context.getSchema(options),
+		return endpointDataPort(
+			{ services: context.services, database: context.database, getSchema: (options) => context.getSchema(options) },
 			accountability,
-		});
+		);
 	};
 
 	router.get('/preview/:collection/:id', async (request: Request & RequestLike, response: Response) => {
