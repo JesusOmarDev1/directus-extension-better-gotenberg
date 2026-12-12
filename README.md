@@ -145,7 +145,7 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
   theme is read per run. Editing a seeded preset survives restarts. Copying a theme creates a
   new row and does not reassign the templates that point at the original. Preview and generation
   require a readable theme; referenced themes cannot be deleted.
-- PDF printing defaults to Letter portrait and 15 mm margins. Override page settings with
+- PDF printing defaults to A4 portrait and 12 mm margins. Override page settings with
   `@page` in template CSS, not in theme CSS.
 - `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch cap and the
   timeout. All four are read per run, so a change applies to the next generation.

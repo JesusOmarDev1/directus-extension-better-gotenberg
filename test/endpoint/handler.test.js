@@ -126,7 +126,7 @@ test('S6: preview renders the record as HTML without reading settings and withou
 	assert.match(result.html, /^<!DOCTYPE html>/);
 	assert.match(result.html, /<h1>Uno<\/h1>/, 'the field value is rendered');
 	assert.match(result.html, /<style data-asset="global\.css">/);
-	assert.match(result.html, /@page \{ size: Letter portrait; margin: 15mm; \}/);
+	assert.match(result.html, /@page \{ size: A4 portrait; margin: 12mm; \}/);
 	assert.match(result.html, /<style data-asset="template\.css">/);
 	assert.match(result.html, /h1\{color:red\}/);
 	assert.ok(result.html.indexOf('global.css') < result.html.indexOf('template.css'), 'preview inlines returned assets in order');

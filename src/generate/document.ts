@@ -17,7 +17,22 @@ import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './d
 const GLOBAL_STYLESHEET = 'global.css';
 const TEMPLATE_STYLESHEET = 'template.css';
 const THEME_STYLESHEET = 'theme.css';
-const PRINT_DEFAULTS = '@page { size: Letter portrait; margin: 15mm; }';
+
+/** Default print page rules; a template can override them in its own CSS. */
+const PRINT_DEFAULTS = '@page { size: A4 portrait; margin: 12mm; }';
+
+/**
+ * Document metas emitted in every composed head, before the stylesheet links.
+ * `responsive-embedded-sizing` allows an embedded viewer to size the preview;
+ * `format-detection` stops iOS auto-linking phones, addresses and emails in record data.
+ */
+const DEFAULT_HEAD_METAS = [
+	'<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=yes, viewport-fit=cover, interactive-widget=resizes-content">',
+	'<meta name="HandheldFriendly" content="true">',
+	'<meta name="MobileOptimized" content="width">',
+	'<meta name="responsive-embedded-sizing" content="allow-origins=*">',
+	'<meta name="format-detection" content="telephone=no, address=no, email=no">',
+];
 
 /** Image types Chromium can rasterize and that cannot carry script. */
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -71,7 +86,7 @@ export function composeDocument(input: ComposeInput): ComposedDocument {
 	const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
 
 	return {
-		html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...links, '</head>', '<body>']
+		html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
 			.concat([body, '</body>', '</html>', ''])
 			.join('\n'),
 		assets,

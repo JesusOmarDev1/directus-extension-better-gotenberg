@@ -65,7 +65,7 @@ PDF Studio writes the shell; the template supplies the body:
 
 - `index.html` — the composed document: head with `<meta charset="utf-8">`, the stylesheet
   links, and the rendered template inside `<body>`.
-- `global.css` — PDF Studio's print defaults: Letter portrait with 15 mm margins on every side.
+- `global.css` — PDF Studio's print defaults: A4 portrait with 12 mm margins on every side.
 - `theme.css` — the theme's `css`, when the template has a readable theme.
 - `template.css` — the template's `css` field, when it is not empty.
 
@@ -74,7 +74,7 @@ The assets are sent as multipart form data under `files`, in the order `global.c
 `preferCssPageSize=true`. This lets Chromium honor page settings from the template stylesheet.
 A theme cannot define `@page`; generation fails with an actionable `PDF_STUDIO_TEMPLATE_INVALID`
 diagnostic so page rules belong to template CSS. A template that omits `@page` inherits the
-Letter portrait and 15 mm defaults. A merge sends the converted PDFs to
+A4 portrait and 12 mm defaults. A merge sends the converted PDFs to
 `POST {gotenberg_url}/forms/pdf/pipe` with `stages=[{"op":"merge"}]`; inputs retain their
 zero-padded filenames so page order follows selection order.
 

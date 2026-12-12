@@ -54,7 +54,7 @@ test('S4: one record returns one PDF named after its title', async () => {
 	assert.equal(calls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'template.css']);
 	assert.match(partText(filePart(calls[0].parts, 'index.html')), /<h1>Factura 2024\/05<\/h1>/);
-	assert.equal(partText(filePart(calls[0].parts, 'global.css')), '@page { size: Letter portrait; margin: 15mm; }');
+	assert.equal(partText(filePart(calls[0].parts, 'global.css')), '@page { size: A4 portrait; margin: 12mm; }');
 	assert.equal(partText(filePart(calls[0].parts, 'template.css')), 'h1{}');
 });
 
@@ -149,7 +149,7 @@ test('S4: a readable theme stylesheet is sent with the document', async () => {
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'theme.css', 'template.css']);
-	assert.equal(partText(calls[0].parts[2]), '@page { size: Letter portrait; margin: 15mm; }');
+	assert.equal(partText(calls[0].parts[2]), '@page { size: A4 portrait; margin: 12mm; }');
 	assert.equal(partText(calls[0].parts[3]), ':root{--pdf-accent:#123;}');
 });
 

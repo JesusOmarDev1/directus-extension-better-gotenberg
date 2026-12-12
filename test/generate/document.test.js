@@ -14,7 +14,8 @@ function codeOf(error) {
 test('S4: the rendered body is wrapped in the document shell the converter receives', () => {
 	const document = composeDocument({ renderedHtml: '<h1>Factura</h1>', templateCss: null, themeCss: null });
 
-	assert.match(document.html, /^<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<link rel="stylesheet" href="global.css">\n<\/head>\n<body>\n/);
+	assert.match(document.html, /^<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" /);
+	assert.match(document.html, /<link rel="stylesheet" href="global.css">\n<\/head>\n<body>\n/);
 	assert.match(document.html, /<h1>Factura<\/h1>/);
 	assert.match(document.html, /\n<\/body>\n<\/html>\n$/);
 });
@@ -30,7 +31,7 @@ test('S3: print defaults precede theme and template styles, which retain overrid
 		document.assets.map((asset) => asset.name),
 		['global.css', 'theme.css', 'template.css'],
 	);
-	assert.equal(document.assets[0].text, '@page { size: Letter portrait; margin: 15mm; }');
+	assert.equal(document.assets[0].text, '@page { size: A4 portrait; margin: 12mm; }');
 	assert.equal(document.assets[1].text, 'body { margin: 0; }');
 	assert.equal(document.assets[2].text, ':root { --pdf-accent: #123; }');
 	assert.ok(document.html.indexOf('global.css') < document.html.indexOf('theme.css'));
@@ -42,6 +43,19 @@ test('S3: blank theme and template CSS leave the baseline print stylesheet', () 
 
 	assert.deepEqual(document.assets.map((asset) => asset.name), ['global.css']);
 	assert.match(document.html, /href="global.css"/);
+});
+
+test('S3: the composed head carries the default metas before the stylesheets', () => {
+	const document = composeDocument({ renderedHtml: '<p>body</p>' });
+
+	for (const meta of ['viewport', 'HandheldFriendly', 'MobileOptimized', 'responsive-embedded-sizing', 'format-detection']) {
+		assert.match(document.html, new RegExp('<meta name="' + meta + '" '), meta + ' meta present');
+	}
+
+	assert.ok(
+		document.html.indexOf('<meta name="format-detection"') < document.html.indexOf('<link rel="stylesheet"'),
+		'metas precede the stylesheet links',
+	);
 });
 
 test('S3: theme @page rules are rejected while template @page rules remain available', () => {
@@ -70,7 +84,7 @@ test('S3: omitted CSS values retain the default print contract', () => {
 	const document = composeDocument({ renderedHtml: '<p>x</p>' });
 
 	assert.deepEqual(document.assets.map((asset) => asset.name), ['global.css']);
-	assert.match(document.assets[0].text, /size: Letter portrait; margin: 15mm/);
+	assert.match(document.assets[0].text, /size: A4 portrait; margin: 12mm/);
 });
 
 test('S4: template content cannot run scripts', () => {
