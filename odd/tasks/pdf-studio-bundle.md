@@ -396,3 +396,12 @@ decision to keep them out of history is superseded. `fonts/README.md` no longer 
 ignored: it states that the files checked into this repository are the ones in use here and that a
 family an operator adds is tracked like any other file. The addressing fix above is independent of
 that decision.
+
+### L17 — S13 verified end to end on the live host after the bare-name fix
+
+Directus 12.2.0 + Gotenberg 9.13.0, disposable fixture, the operator's real `fonts/` tree (19 TTF, 8 families):
+
+- The blocker is resolved: the generated PDF embeds **Lato-Bold** (`/BaseFont /AAAAAA+Lato-Bold`, CIDFontType2 with `/FontFile2`) and **Inter-Regular** (`/FontDescriptor … /FontName /BAAAAA+Inter-Regular`); `Liberation` occurs zero times — the theme's `var(--font-inter, …)` / `var(--font-lato, …)` resolved to the delivered files, not to the engine fallback. Inter embeds as a Type3 font (Chromium's path for the variable TTF), Lato as CIDFontType2; both self-contained.
+- The engine workdir shows the fix shape: 19 font symlinks at the request root (bare names), no nested `fonts/` directory, and all 19 `fonts.css` `url()`s without `/`, each matching a part.
+- Collision: a tree where two families ship the same basename answers 500 `PDF_STUDIO_FONT_CONFLICT` naming both paths, and nothing was converted; restoring the real tree returns to 200 with the fonts embedded.
+- Engine log: 4 real conversions, `bytes_in ≈ 4,045,353` (fonts included), `bytes_out 34,697`, all 200 in ~207–244 ms; Chromium fetched `inter-variable.ttf` and `lato-bold.ttf` with 200 OK.
