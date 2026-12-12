@@ -1,0 +1,85 @@
+# Contributing
+
+## Setup
+
+```sh
+npm install          # npm, not pnpm: no pnpm lockfile ships
+node --test test/    # the suite: node:test, no runner dependency
+```
+
+Docker is only needed to run the compose host (`docker-compose.yml`) end to end. Nothing else
+in the workflow requires it.
+
+## Verification gates
+
+All four must pass before a change is proposed. Run them in this order; the first two are fast.
+
+| Gate | Command | What it proves |
+| --- | --- | --- |
+| Tests | `node --test test/` | Behavior, through the public entry points of each entry. |
+| Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`; no emit. |
+| Build | `npm run build` | The bundle produces `dist/app.js` and `dist/api.js`. |
+| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: three entries and `host: ^12.2.0`. |
+
+`npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
+commands without `npx`.
+
+## Branch and commits
+
+- Branch from the current feature branch (`feat/pdf-studio-bundle` in this cycle) with a
+  descriptive name: `feat/header-footer`, `fix/theme-guard-escapes`.
+- [Conventional Commits](https://www.conventionalcommits.org/), in English:
+  `feat(design): document the preset variables`,
+  `fix(endpoint): answer 403 when a selected id is unreadable`,
+  `test(hook): pin the guarded field list`,
+  `docs(design): correct the preset table`.
+  Scopes follow the directory or the concern: `render`, `generate`, `endpoint`, `operation`,
+  `hook`, `schema`, `i18n`, `docs`, `test`, `build`, `deps`.
+- One logical change per commit. `dist/` and `node_modules/` are ignored; never commit them.
+- Nothing is published from this repository in this cycle: no `npm publish`, no Marketplace
+  listing.
+
+## Adding a feature
+
+Test-first, and the spec comes before both:
+
+1. **Specify.** Add or amend the spec in `odd/tasks/pdf-studio-bundle.md` — a new `S<n>`
+   under `## Specs`, a task under `## Tasks` — before writing code. If you are implementing a
+   spec that already exists, leave it alone.
+2. **Red.** Add the behavior-level test that states the rule and watch it fail for the reason you
+   expect. Assert the observable effect: the returned document, the error code, the status, the
+   exact message, and that a rejected input left stored data and counters untouched.
+3. **Green.** Implement the minimum change in `src/`.
+4. **Preserve.** Add one test per existing behavior that shares the code you touched.
+5. **Document.** Update `README.md` or the page under `docs/` that describes the behavior, the
+   error table in `docs/troubleshooting.md` when a code is added, and the help text of any
+   option whose surface changed.
+6. **Log.** Append an `L<n>` entry to `odd/tasks/pdf-studio-bundle.md` with the decision, the
+   RED and GREEN evidence (commands and counts), and anything you could not verify.
+
+## Adding a theme preset
+
+1. Add the entry to `THEME_SEEDS` in `src/shared/schema/definition.ts`: `name`,
+   `description`, and `css` that sets only `--pdf-*` custom properties on `:root`.
+2. Update the pinned list and count in the tests that assert the seeds
+   (`test/hook/plan.test.js`, `test/hook/initialize.test.js`), then extend
+   [docs/configuration.md](docs/configuration.md), the preset table in
+   [DESIGN.md](DESIGN.md), and the collections table in [README.md](README.md).
+3. Accept the seam: seeds are inserted only while `pdf_themes` is empty. A new preset reaches
+   fresh installs and instances whose `pdf_themes` has no rows; an existing instance keeps its
+   current rows, so the docs must not promise that an upgrade adds a preset.
+
+A theme a user creates needs none of this: it is a row with CSS.
+
+## Documentation rules
+
+- Every template-syntax example in `docs/template-syntax.md` is rendered by a test, and the
+  complete example there must stay byte-for-byte identical to the `TEMPLATE` constant in
+  `test/render/fixture.test.js`. Adding an example means adding the test that renders it.
+- Every error code documented must exist in `src/shared/errors.ts`, with the status the docs
+  state.
+- Documented versions are the tested ones: Directus `^12.2.0`, PostgreSQL only, Gotenberg 9.x.
+  Do not write "works with any version" style claims.
+- CSS snippets in `DESIGN.md` are illustrative; only the template syntax page is bound to
+  tests.
+- All artifacts are English.

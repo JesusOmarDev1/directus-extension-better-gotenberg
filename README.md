@@ -1,5 +1,14 @@
 # directus-extension-better-gotenberg
 
+[![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
+[![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
+[![tests: current suite, 251 passing](https://img.shields.io/badge/tests-251%20passing-blue)](CONTRIBUTING.md)
+[![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
+[![docs: 6 pages](https://img.shields.io/badge/docs-6%20pages-informational)](docs/)
+
+The badges are static, not a CI result: `251 passing` is what `node --test test/` reports on
+this repository right now.
+
 A Directus extension bundle that turns collection records into PDF documents through
 [Gotenberg](https://gotenberg.dev). Rather than adding a Studio module, it ships a Flow
 operation for administrators and automation, plus an HTTP endpoint that content editors
@@ -59,6 +68,11 @@ this handler cannot be sandboxed because the Gotenberg URL is instance configura
 URL fixed at publish time. `MARKETPLACE_TRUST` is **instance-wide**: it is not trust granted
 to this package, it is trust granted to every non-sandboxed extension installed later on that
 instance.
+
+**Fonts** — the bundle never fetches a font at runtime: drop the Fontsource files you download
+into `fonts/` (`fonts/<family>/<name>.woff2` + `.woff`) and reference them from theme CSS; in
+this cycle the converter request carries only the three stylesheets, so a `url()` pointing at a
+`fonts/` file is refused — see [fonts/README.md](fonts/README.md).
 
 On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` unless
 `CHOKIDAR_USEPOLLING=true` is set; without it, a rebuild is only loaded on restart.

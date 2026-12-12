@@ -1,0 +1,10 @@
+# Nothing in this repository belongs in a Docker build context.
+#
+# docker-compose.yml has no `build:` — Directus runs the published image and mounts the built
+# bundle. If a context is ever added, these two paths are the whole payload:
+#   ./package.json -> /directus/extensions/directus-extension-better-gotenberg/package.json
+#   ./dist         -> /directus/extensions/directus-extension-better-gotenberg/dist
+*
+!package.json
+!dist
+!dist/**

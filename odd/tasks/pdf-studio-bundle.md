@@ -176,3 +176,31 @@ Two existing assertions were updated deliberately, both because the pinned shape
 
 Not verified in this unit: the rendered Spanish wording on a live 12.2 host (no live-host mutation was performed), and the `document.ts` detail strings, which stay English by the decision above.
 
+### L14 — S9: governance docs, design notes and packaging metadata (implemented)
+
+Spec S9 asked for installation, recovery, first template, theme customization, syntax bound to tests, troubleshooting and contributor verification. `docs/` already carried the operator pages; this unit adds the repository-level artifacts a contributor, an agent or a reporter needs, and stops every new page from promising behavior the code does not have.
+
+**Added.**
+
+- `AGENTS.md` — the entry point for coding agents: the feature document is the spec and `## Log` is append-only history; `src/` and `test/` are the source of truth for behavior; `docs/template-syntax.md` is bound byte-for-byte to the `TEMPLATE` constant in `test/render/fixture.test.js`; commands; test-first; no dependency without a stated reason; never weaken a test; never commit unless asked; English everywhere; `.codegraph/` is local code intelligence excluded by its own `.gitignore`.
+- `DESIGN.md` — the visual system: who owns which layer, the six presets described from their actual CSS (`src/shared/schema/definition.ts`), the seven `--pdf-*` custom properties and which preset sets each, the `@page` ownership rule, the fixed header/footer placement, the naming conventions, and an ASCII composition-order diagram.
+- `CONTRIBUTING.md` — setup, the four verification gates, Conventional Commits in English, the feature workflow (spec → RED → GREEN → PRESERVE → docs → log), adding a theme preset including the “seeds only reach an empty collection” seam, and the documentation rules.
+- `fonts/README.md` + `fonts/.gitkeep` — the operator's drop point for Fontsource files (`fonts/<family>/<name>.woff2` + `.woff`), the `@font-face` example that goes in theme CSS, and the verified current limitation (below).
+- `CODE_OF_CONDUCT.md` — Contributor Covenant v2.1, trimmed to Pledge, Standards, Scope, Enforcement and Attribution.
+- `SECURITY.md` — supported line (`0.1.x`), private reporting through GitHub Security Advisories, in-scope surfaces, out-of-scope hosts (Directus, Gotenberg, `MARKETPLACE_TRUST`), and the security properties the code keeps.
+- `.dockerignore` — a context ships nothing: the compose host mounts `package.json` + `dist/` and has no `build:`.
+- `README.md` — five static shields and one installation sentence. No `src/` or `test/` file changed.
+
+**Decisions.**
+
+- **Static badges, no build badge.** The repository has no CI workflow (no `.github/` directory), so a “passing” workflow badge would be a lie. The test badge states the current suite count (`251`) and the line under the badge row says it is static and what it reflects.
+- **The fonts drop point is documented with its limitation, not sold as working.** Verified by calling `composeDocument` directly: a `url("fonts/inter/Inter-Regular.woff2")` in theme CSS fails with `PDF_STUDIO_ASSET_MISSING` (“… which this generation does not provide. Only the assets sent with the request are available inside the document.”) and a `data:font/woff2` payload fails with `PDF_STUDIO_ASSET_INVALID` (“the type "font/woff2" is not allowed”). A document request carries exactly `global.css`, `theme.css` and `template.css`, so no font file can reach the PDF in this cycle. `fonts/README.md` says so, names the two workarounds (a family the Chromium image already has, or extending composition to send a fourth part), and the README installation step repeats the caveat in one sentence.
+- **`go-` is documented as reserved, not as shipped.** `src/` contains no `go-` class; the prefix reserves the namespace for utility classes in this repository's own CSS. The two contracts that do exist are stated as such: `--pdf-*` custom properties and the `pdf-studio-header` / `pdf-studio-footer` wrapper classes.
+- **Presets described from the CSS.** Each theme's row in `DESIGN.md` names its font stack, accent, heading treatment and table border as they are in `THEME_SEEDS`; nothing about look is inferred beyond those values. The `description` field stays Spanish stored data (L13 decision).
+- **`@page` guard documented in detail.** The theme guard masks comments and strings and decodes CSS escapes, which is why `DESIGN.md` states `@p\61 ge` is caught while `/* @page */` is not.
+- **No README claim of a workflow, version range or feature that does not exist.** `.dockerignore` states plainly that nothing ships in a context, because `docker-compose.yml` mounts instead of building.
+
+**Evidence.** `node --test test/` → 251 pass / 0 fail (3359 ms) after all documentation changes. `npx directus-extension validate` → “✔ Extension is valid”, exit 0. `git status --short` lists only `README.md` modified and the new files (`AGENTS.md`, `DESIGN.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.dockerignore`, `fonts/`); `src/` and `test/` are untouched. The two `composeDocument` probes quoted above were run with `node --input-type=module -e` against `src/generate/document.ts`.
+
+Not verified in this unit: how the shields render on GitHub (the badge URLs are static paths no test fetches), and a real Fontsource binary dropped into `fonts/` — the refusal was verified with the composer directly, which is the layer that decides it.
+
