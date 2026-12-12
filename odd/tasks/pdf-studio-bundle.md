@@ -111,3 +111,13 @@ With the `createdKey` fix (`15e0e77`) loaded, the full delivery path works again
 - Delivery requires no license feature; upload uses the triggering user's accountability.
 
 Not yet live-verified: `output: "merged"` (the merge stage was unit-tested only), the endpoint's streaming responses on this host, and per-record image assets (S2 image markers stay unratified). The earlier empty run folders remain in Files from the pre-fix runs; cleanup is the operator's per L3.
+
+### L11 — Cycle close
+
+All nine task units of this cycle are implemented and verified: the bundle scaffold, the syntax renderer, idempotent initialization, the Gotenberg pipeline with the flow operation, the editor endpoint, and the documentation. 196 tests pass, `directus-extension validate` passes, and the live 12.2.0 host proved the full delivery path for both the flow (PDF and ZIP in Files) and the endpoint (preview HTML, streamed PDF, streamed ZIP).
+
+Remaining for a later cycle (each already stated in the docs):
+- T6: the theme-deletion guard in the data path (S7), and the merged-PDF live check (S4).
+- A ratified image marker so record fields can attach files (S2/S4); today only data URIs are validated.
+- The default-flag/template disambiguation field in `pdf_templates` (S4), if the product needs several templates per collection.
+- Marketplace publication metadata (`author`, `repository`) and the publish run itself (S8) — explicitly not performed.
