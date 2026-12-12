@@ -17,6 +17,26 @@ function convert(http, overrides = {}) {
 	return convertHtml({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, html: PARTS.html, assets: PARTS.assets, ...overrides });
 }
 
+function thrown(run) {
+	try {
+		run();
+	} catch (error) {
+		return error;
+	}
+
+	assert.fail('the call was expected to fail');
+}
+
+async function rejection(run) {
+	try {
+		await run();
+	} catch (error) {
+		return error;
+	}
+
+	assert.fail('the run was expected to fail');
+}
+
 test('S4: the engine URL is what pdf_settings holds, normalized and validated', () => {
 	assert.equal(resolveBaseUrl('http://gotenberg:3000'), 'http://gotenberg:3000');
 	assert.equal(resolveBaseUrl('http://gotenberg:3000/'), 'http://gotenberg:3000');
@@ -38,6 +58,71 @@ test('S4: the timeout comes from pdf_settings with a documented default', () => 
 	assert.equal(requestTimeoutMs(undefined), 30000);
 	assert.equal(requestTimeoutMs(0), 30000);
 	assert.equal(requestTimeoutMs(-5), 30000);
+});
+
+test('S14: the engine URL diagnostics follow the requester locale', () => {
+	// The three refusals of the same field: empty, not absolute, wrong scheme.
+	const cases = [
+		{
+			invalid: '',
+			english: /^pdf_settings\.gotenberg_url is empty\. Set the base URL of the Gotenberg service, for example http:\/\/gotenberg:3000\.$/,
+			spanish: /pdf_settings\.gotenberg_url está vacío\. Define la URL base del servicio de Gotenberg, por ejemplo http:\/\/gotenberg:3000\./,
+		},
+		{
+			invalid: 'http://',
+			english: /^pdf_settings\.gotenberg_url is not an absolute URL: "http:\/\/".$/,
+			spanish: /pdf_settings\.gotenberg_url no es una URL absoluta: "http:\/\/"/,
+		},
+		{
+			invalid: 'ftp://g.example',
+			english: /^pdf_settings\.gotenberg_url must use http or https, not "ftp:"\.$/,
+			spanish: /pdf_settings\.gotenberg_url debe usar http o https, no "ftp:"/,
+		},
+	];
+
+	for (const { invalid, english, spanish } of cases) {
+		const plain = thrown(() => resolveBaseUrl(invalid));
+		const mexican = thrown(() => resolveBaseUrl(invalid, 'es-MX'));
+		const unknown = thrown(() => resolveBaseUrl(invalid, 'fr-FR'));
+
+		assert.equal(plain.code, 'PDF_STUDIO_INVALID_CONFIGURATION', String(invalid));
+		assert.match(plain.message, english, String(invalid));
+		assert.equal(mexican.code, plain.code, `${invalid}: the code never changes with the locale`);
+		assert.match(mexican.message, spanish, String(invalid));
+		assert.doesNotMatch(mexican.message, english, `${invalid}: the Spanish message is not the English one`);
+		assert.equal(unknown.message, plain.message, `${invalid}: an unsupported locale falls back to en-US`);
+	}
+});
+
+test('S14: an engine failure follows the requester locale and keeps the engine detail', async () => {
+	const answer = { status: 422, ok: false, traceId: 'trace-abc123', bytes: new Uint8Array(), message: 'invalid form data' };
+	const respond = () => answer;
+
+	const english = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1' }));
+	const spanish = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1', locale: 'es-MX' }));
+	const unknown = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1', locale: 'zh-CN' }));
+
+	assert.equal(english.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.match(english.message, /^Gotenberg rejected record 1: status 422\. invalid form data\. \(trace id: trace-abc123\)$/);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.match(spanish.message, /^PDF Studio no pudo completar la conversión: /, 'the frame is in Spanish');
+	assert.match(spanish.message, /status 422/, 'the engine status is quoted as it arrived');
+	assert.match(spanish.message, /invalid form data/, 'the engine text is quoted as it arrived');
+	assert.match(spanish.message, /trace id: trace-abc123/, 'the trace id survives the translation');
+	assert.doesNotMatch(spanish.message, /<!DOCTYPE html>/);
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+});
+
+test('S14: a timed out conversion is reported in the requester locale', async () => {
+	const { http } = fakeHttp(() => Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' }));
+
+	const english = await rejection(() => convert(http, { timeoutMs: 45000, label: 'record 1' }));
+	const spanish = await rejection(() => convert(http, { timeoutMs: 45000, label: 'record 1', locale: 'es-MX' }));
+
+	assert.equal(english.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
+	assert.match(english.message, /^Gotenberg did not answer within 45 seconds while converting record 1\./);
+	assert.equal(spanish.code, english.code);
+	assert.match(spanish.message, /^Gotenberg no respondió en 45 segundos al convertir record 1\./);
 });
 
 test('S4: html conversion is a multipart POST to the chromium endpoint with index.html and its CSS', async () => {

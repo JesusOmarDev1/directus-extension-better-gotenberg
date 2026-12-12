@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
+import { fontConflict } from '../../src/generate/diagnostics.ts';
 import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
@@ -20,6 +21,16 @@ function deps(overrides = {}) {
 
 function filePart(parts, name) {
 	return parts.find((part) => part.filename === name);
+}
+
+async function rejection(run) {
+	try {
+		await run();
+	} catch (error) {
+		return error;
+	}
+
+	assert.fail('the run was expected to fail');
 }
 
 function zipEntryNames(bytes) {
@@ -385,4 +396,108 @@ test('L16: a font name shared by two families fails the run before anything is s
 	});
 
 	assert.deepEqual(calls, [], 'no conversion is attempted');
+});
+
+test('S14: a missing collection is reported in the requester locale', async () => {
+	const { data, http } = deps();
+
+	const english = await rejection(() => generate({ collection: '  ', ids: ['r1'] }, { data, http }));
+	const spanish = await rejection(() => generate({ collection: '  ', ids: ['r1'], locale: 'es-MX' }, { data, http }));
+	const unknown = await rejection(() => generate({ collection: '  ', ids: ['r1'], locale: 'pt-BR' }, { data, http }));
+
+	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+	assert.match(english.message, /No collection was given: generation needs the collection the selected records belong to\./);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.match(spanish.message, /No se indicó ninguna colección: la generación necesita la colección/);
+	assert.doesNotMatch(spanish.message, /No collection was given/);
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+	assert.deepEqual(data.calls.records, [], 'nothing is read');
+	assert.equal(data.calls.settings, 0, 'the collection is checked before any read');
+});
+
+test('S14: a font name conflict is reported in the requester locale', () => {
+	const first = 'fonts/lato/regular.ttf';
+	const second = 'fonts/poppins/regular.ttf';
+	const english = fontConflict('regular.ttf', first, second);
+	const spanish = fontConflict('regular.ttf', first, second, 'es-MX');
+	const unknown = fontConflict('regular.ttf', first, second, 'ja-JP');
+
+	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
+	assert.match(english.message, /^Two font files are named "regular\.ttf": fonts\/lato\/regular\.ttf and fonts\/poppins\/regular\.ttf\./);
+	assert.match(english.message, /Nothing was converted\.$/);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.match(spanish.message, /^Dos archivos de fuente se llaman "regular\.ttf": fonts\/lato\/regular\.ttf y fonts\/poppins\/regular\.ttf\./);
+	assert.match(spanish.message, /No se convirtió nada\.$/);
+	assert.doesNotMatch(spanish.message, /Two font files/);
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+});
+
+test('S14: a missing pdf_settings row is reported in the requester locale', async () => {
+	const data = fakeDataPort({ settings: null });
+	const http = fakeHttp().http;
+
+	const english = await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http }));
+	const spanish = await rejection(() => generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http }));
+	const unknown = await rejection(() => generate({ collection: 'invoices', ids: ['r1'], locale: 'fr-FR' }, { data, http }));
+
+	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+	assert.equal(
+		english.message,
+		'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
+	);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.equal(
+		spanish.message,
+		'pdf_settings no tiene ninguna fila. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote.',
+	);
+	assert.doesNotMatch(spanish.message, /has no row/, 'the Spanish message is not the English one');
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+	assert.equal(data.calls.records.length, 0, 'nothing is read without a settings row');
+});
+
+test('S14: a font conflict found during generation follows the requester locale', async () => {
+	const { data, http, calls } = deps({ config: { records: [{ id: 'r1', title: 'Uno' }] } });
+	const conflicting = () => ({ fs: fakeFontTree({ lato: ['regular.ttf'], poppins: ['regular.ttf'] }) });
+
+	const english = await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts: conflicting() }),
+	);
+	const spanish = await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http, fonts: conflicting() }),
+	);
+
+	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
+	assert.match(english.message, /^Two font files are named "regular\.ttf": fonts\/lato\/regular\.ttf and fonts\/poppins\/regular\.ttf\./);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.equal(
+		spanish.message,
+		'Dos archivos de fuente se llaman "regular.ttf": fonts/lato/regular.ttf y fonts/poppins/regular.ttf. El documento referencia una fuente por su nombre de archivo únicamente, así que renombra uno de ellos y vuelve a ejecutar la generación. No se convirtió nada.',
+	);
+	assert.doesNotMatch(spanish.message, /Two font files/);
+	assert.deepEqual(calls, [], 'no conversion is attempted');
+});
+
+test('S14: an engine failure follows the requester locale and quotes the engine detail', async () => {
+	const answer = { status: 500, ok: false, traceId: 'trace-9', bytes: new Uint8Array(), message: 'chromium crashed' };
+	const transport = fakeHttp(() => answer);
+	const { data } = deps({
+		config: { records: [{ id: 'r1', title: 'Uno' }] },
+		transport,
+	});
+
+	const english = await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http: transport.http }));
+	const spanish = await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http: transport.http }),
+	);
+	const unknown = await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'], locale: 'sv-SE' }, { data, http: transport.http }),
+	);
+
+	assert.equal(english.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.match(english.message, /^Gotenberg rejected record r1: status 500\. chromium crashed\. \(trace id: trace-9\)$/);
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.match(spanish.message, /^PDF Studio no pudo completar la conversión: /, 'the frame is in Spanish');
+	assert.match(spanish.message, /status 500/, 'the engine status is quoted as it arrived');
+	assert.match(spanish.message, /trace id: trace-9/, 'the trace id survives the translation');
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
 });

@@ -12,19 +12,106 @@ with the `template` option or query parameter.
 
 ## The Flow path (administrators and automation)
 
-1. Create a Flow with a **Manual Trigger** and bind it to the collection. Directus then shows a
-   button on the collection page with multi-record selection.
-2. Add the **PDF Studio: generate** operation.
-3. Map the trigger payload into the operation's options:
+A Manual Trigger can generate a file for the selected records. Use a separate, guarded flow to
+link that file back to one selected record; a batch result is one ZIP or merged PDF per run, not
+one output per record.
 
-   | Option | Value |
-   | --- | --- |
-   | `Collection` | `{{ $trigger.body.collection }}` |
-   | `Record IDs` | `{{ $trigger.body.keys }}` |
+### Generate for a selection
 
-   The bare `{{ $trigger }}` is the whole trigger object and yields no ids. The two paths above
-   were verified on Directus 12.2.0: the flow log records the resolved options.
-4. Select the records on the collection page and press the button.
+1. Create an active Flow named **PDF Studio — batch** with a **Manual Trigger** bound to
+   `invoices`; require a selection. Use a unique operation key `generate_batch` for **PDF Studio:
+   generate**.
+2. Set **Collection** to `{{ $trigger.body.collection }}` and **Record IDs** to
+   `{{ $trigger.body.keys }}`. Leave **Template** empty for collection-based resolution and keep
+   **Batch output** at `Separate PDFs in a ZIP` (or explicitly choose `One merged PDF`). Select
+   records in the collection page and run the flow.
+3. The result is one file per execution: one PDF for one selected record, or one ZIP/merged PDF
+   for a multi-record selection. The operation returns `{ file_id, filename, count }`; it does not
+   link a batch file to each selected record.
+
+The Manual Trigger supplies `body.collection` and `body.keys`; the bare `{{ $trigger }}` is the
+whole trigger object, not the ID list. These paths were observed in the Directus 12.2.0 flow log
+and are also the operation's documented option templates. Manual Trigger requires authentication
+and read permission on the selected collection (and verifies the selected keys for non-admins).
+Do not grant content roles `directus_flows`; see [permissions](permissions.md#why-no-content-role-gets-directus_flows).
+
+### Generate and link one selected record
+
+Use this separate flow only when exactly one invoice is selected. Its first operation is a guard,
+so an empty or multi-selection throws before generation or any write. Then generate one PDF and
+update only that selected invoice's file relation.
+
+1. Create an active Flow named **PDF Studio — invoice PDF** with a **Manual Trigger** bound to
+   `invoices`; require a selection. Add these operations in order, using the exact unique keys:
+   `guard_one_invoice`, `generate_invoice_pdf`, `link_invoice_pdf`.
+2. **Run Script** (`guard_one_invoice`), with this code:
+
+   ```js
+   module.exports = (data) => {
+     const keys = data.$trigger?.body?.keys;
+     const key = Array.isArray(keys) && keys.length === 1 ? keys[0] : null;
+     if (!(typeof key === 'string' && key.length > 0) &&
+         !(typeof key === 'number' && Number.isFinite(key))) {
+       throw new Error('Select exactly one invoice with a valid key before generating its PDF.');
+     }
+     return [key];
+   };
+   ```
+
+   Connect its success path to the generator and its reject path to the end of the flow. The
+   generator receives the unchanged Manual Trigger selection; the guard's returned key is used by
+   Update Data.
+3. **PDF Studio: generate** (`generate_invoice_pdf`): set **Collection** to
+   `{{ $trigger.body.collection }}`, **Record IDs** to `{{ $trigger.body.keys }}`, and leave
+   **Template** empty. Its output is available under its operation key, not as `file_id` itself.
+4. **Update Data** (`link_invoice_pdf`): collection `invoices`, **IDs** `{{ guard_one_invoice }}`
+   (the whole one-element array, unchanged), **Payload** `{"pdf_file":"{{ generate_invoice_pdf.file_id }}"}`, and
+   **Permissions** `$trigger`. Replace `pdf_file` with the actual Directus File relation field on your
+   invoice collection. IDs select which row is updated; Payload contains the field values to write.
+   The guard returns an array so Update Data's `toArray(key)` always receives a truthy key list;
+   do not change this to a scalar. Leave **Emit Events** off (the default) to avoid event-trigger
+   loops. Connect the generator's success path to Update Data; connect the guard's reject path to
+   the flow end and do not connect it to generation or a write. Do not connect a failed generation
+   to a write.
+5. Select one invoice and run the flow. Confirm that only its `pdf_file` relation points to the
+   generated file in `directus_files`.
+
+For a concrete test record, use **Create Item** on `invoices` with this example payload (only if
+these fields exist and the key is unused):
+
+```json
+{"id":"pdf-flow-demo-001","title":"PDF Flow Demo","pdf_file":null}
+```
+
+This example assumes a string primary key and a file relation named `pdf_file`; replace the
+relation field with the actual field name. Select exactly `pdf-flow-demo-001` in Studio. The guard
+accepts exactly one nonempty string key or finite numeric key (including numeric zero), and returns
+`[key]`; it rejects missing, empty, multi-key, empty-string, and non-finite/non-string/non-number
+keys. The Update Data IDs expression `{{ guard_one_invoice }}` resolves to that one-element array
+unchanged, and its payload shape is `{"pdf_file":"<returned file_id>"}`. This prevents a falsy
+scalar key from taking Update Data's unfiltered `updateByQuery({})` path. To replay, reset the
+relation to `null` and select only that key. For the batch flow, select two existing invoice keys;
+no creation or per-record link is needed. A Manual Trigger configured to require selection rejects
+empty selections before the flow starts; the Run Script guard independently enforces one valid key
+before generation or update.
+
+**Permissions and trigger safety.** The Manual Trigger runs as the triggering user. That user
+needs read access to `invoices`; Update Data uses `$trigger` accountability and therefore also
+needs update access to the selected invoice and permission to write its file relation. Keep this
+as a Manual Trigger flow, not an `items.update` event flow: linking the relation must not retrigger
+generation. Update Data's `emitEvents` defaults off in the pinned Directus 12.2.0 source; leave it
+off. No access to `pdf_settings` is needed by the user-facing role; the generator reads settings
+as system. The flow creator still needs the appropriate administrative permission to configure
+and run flows.
+
+**Studio verification (Directus 12.2.0, PostgreSQL 16, Gotenberg 9.x).** The documented single-
+record flow was triggered from Studio with `pdf-flow-demo-001`; the observed trigger body was
+`{ collection: 'invoices', keys: ['pdf-flow-demo-001'] }`. The public data API showed the new PDF
+linked only to that invoice, while `pdf-flow-demo-002` remained unlinked. The downloaded file had
+`application/pdf` and a `%PDF-` signature. A multi-key trigger was also rejected without changing
+invoice relations or the Files count. Separately, ZIP and merged batch executions each created
+exactly one file with the expected MIME type and ZIP/`%PDF-` signature; invoice relations were
+unchanged. These observations verify one output per batch execution, not one per selected record.
 
 The other options:
 

@@ -44,6 +44,31 @@ const enUS = {
 		'pdf_templates.{id}.html is empty. A template needs an HTML body with the PDF Studio syntax.',
 	'template.unrenderable':
 		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}',
+	'template.missing_for_collection':
+		'No PDF Studio template is configured for collection "{collection}". Create one in pdf_templates with collection = "{collection}", or set the template option on the operation.',
+	'template.ambiguous_for_collection':
+		'More than one PDF Studio template is configured for collection "{collection}": {candidates} candidates were read and generation needs exactly one. Set the template option on the operation to choose one.',
+	'template.not_found_or_unreadable':
+		'PDF Studio template "{id}" was not found or is not readable with this request\'s permissions. Check the template option or the pdf_templates permissions.',
+	'template.mismatched_collection':
+		'The selected PDF Studio template is bound to collection "{templateCollection}" but the records come from "{collection}".',
+	'collection.absent':
+		'No collection was given: generation needs the collection the selected records belong to.',
+	'settings.gotenberg_url_empty':
+		'pdf_settings.gotenberg_url is empty. Set the base URL of the Gotenberg service, for example http://gotenberg:3000.',
+	'settings.gotenberg_url_invalid':
+		'pdf_settings.gotenberg_url is not an absolute URL: "{value}".',
+	'settings.gotenberg_url_scheme':
+		'pdf_settings.gotenberg_url must use http or https, not "{scheme}".',
+	'settings.row_missing':
+		'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
+	'font.conflict':
+		'Two font files are named "{name}": {first} and {second}. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.',
+	// The engine detail is composed where the engine answer is known (status, label,
+	// trace id, engine text), so the English entry passes it through untouched: the
+	// sentence this bundle already ships is the English one. Only a translated locale
+	// needs a frame of its own.
+	'engine.failed': '{detail}',
 } as const;
 
 /** One message key; the English catalog decides the set, so a locale cannot invent one. */
@@ -86,6 +111,28 @@ const esMX: Record<MessageKey, string> = {
 		'pdf_templates.{id}.html está vacío. Una plantilla necesita un cuerpo HTML con la sintaxis de PDF Studio.',
 	'template.unrenderable':
 		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}',
+	'template.missing_for_collection':
+		'No hay ninguna plantilla de PDF Studio configurada para la colección "{collection}". Crea una en pdf_templates con collection = "{collection}", o define la opción template en la operación.',
+	'template.ambiguous_for_collection':
+		'Hay más de una plantilla de PDF Studio configurada para la colección "{collection}": se leyeron {candidates} candidatas y la generación necesita exactamente una. Define la opción template en la operación para elegir una.',
+	'template.not_found_or_unreadable':
+		'La plantilla de PDF Studio "{id}" no se encontró o no es legible con los permisos de esta solicitud. Revisa la opción template o los permisos de pdf_templates.',
+	'template.mismatched_collection':
+		'La plantilla de PDF Studio seleccionada está vinculada a la colección "{templateCollection}" pero los registros provienen de "{collection}".',
+	'collection.absent':
+		'No se indicó ninguna colección: la generación necesita la colección a la que pertenecen los registros seleccionados.',
+	'settings.gotenberg_url_empty':
+		'pdf_settings.gotenberg_url está vacío. Define la URL base del servicio de Gotenberg, por ejemplo http://gotenberg:3000.',
+	'settings.gotenberg_url_invalid':
+		'pdf_settings.gotenberg_url no es una URL absoluta: "{value}".',
+	'settings.gotenberg_url_scheme':
+		'pdf_settings.gotenberg_url debe usar http o https, no "{scheme}".',
+	'settings.row_missing':
+		'pdf_settings no tiene ninguna fila. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote.',
+	'font.conflict':
+		'Dos archivos de fuente se llaman "{name}": {first} y {second}. El documento referencia una fuente por su nombre de archivo únicamente, así que renombra uno de ellos y vuelve a ejecutar la generación. No se convirtió nada.',
+	'engine.failed':
+		'PDF Studio no pudo completar la conversión: {detail}',
 };
 
 export { enUS, esMX };

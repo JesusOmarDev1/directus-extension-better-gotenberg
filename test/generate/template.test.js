@@ -6,6 +6,16 @@ import { fakeDataPort } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'p{}', theme: null };
 
+async function rejection(run) {
+	try {
+		await run();
+	} catch (error) {
+		return error;
+	}
+
+	assert.fail('the run was expected to fail');
+}
+
 test('S4: the option value wins over the collection and is read by id', async () => {
 	const data = fakeDataPort({ templatesById: { 7: TEMPLATE }, templatesForCollection: [{ ...TEMPLATE, id: 9 }] });
 
@@ -69,6 +79,54 @@ test('S4: a template bound to another collection is refused', async () => {
 		assert.match(error.message, /"invoices"/);
 		return true;
 	});
+});
+
+test('S14: the four template-resolution diagnostics follow the requester locale', async () => {
+	// S11 states that every requester-facing diagnostic is rendered in the requester's
+	// locale; these four were the ones still shipping fixed English text.
+	const cases = [
+		{
+			label: 'no candidate',
+			data: () => fakeDataPort({ templatesForCollection: [] }),
+			input: { collection: 'invoices' },
+			english: /No PDF Studio template is configured for collection "invoices"/,
+			spanish: /No hay ninguna plantilla de PDF Studio configurada para la colección "invoices"/,
+		},
+		{
+			label: 'several candidates',
+			data: () => fakeDataPort({ templatesForCollection: [TEMPLATE, { ...TEMPLATE, id: 8 }] }),
+			input: { collection: 'invoices' },
+			english: /More than one PDF Studio template is configured for collection "invoices": 2 candidates/,
+			spanish: /Hay más de una plantilla de PDF Studio configurada para la colección "invoices": se leyeron 2 candidatas/,
+		},
+		{
+			label: 'unreadable option',
+			data: () => fakeDataPort({ templatesById: {} }),
+			input: { collection: 'invoices', templateId: '7' },
+			english: /PDF Studio template "7" was not found or is not readable/,
+			spanish: /La plantilla de PDF Studio "7" no se encontró o no es legible/,
+		},
+		{
+			label: 'another collection',
+			data: () => fakeDataPort({ templatesById: { 7: { ...TEMPLATE, collection: 'quotes' } } }),
+			input: { collection: 'invoices', templateId: '7' },
+			english: /The selected PDF Studio template is bound to collection "quotes" but the records come from "invoices"/,
+			spanish: /está vinculada a la colección "quotes" pero los registros provienen de "invoices"/,
+		},
+	];
+
+	for (const { label, data, input, english, spanish } of cases) {
+		const plain = await rejection(() => loadTemplate(data(), input));
+		const mexican = await rejection(() => loadTemplate(data(), { ...input, locale: 'es-MX' }));
+		const unknown = await rejection(() => loadTemplate(data(), { ...input, locale: 'de-DE' }));
+
+		assert.equal(plain.code, 'PDF_STUDIO_INVALID_CONFIGURATION', label);
+		assert.match(plain.message, english, label);
+		assert.equal(mexican.code, plain.code, `${label}: the diagnostic code never changes`);
+		assert.match(mexican.message, spanish, label);
+		assert.doesNotMatch(mexican.message, english, `${label}: the Spanish message is not the English one`);
+		assert.equal(unknown.message, plain.message, `${label}: an unsupported locale falls back to en-US`);
+	}
 });
 
 test('S2: an unusable template is refused before any record is read', async () => {

@@ -1,4 +1,5 @@
 import { invalidConfiguration } from '../shared/errors.ts';
+import { t } from '../shared/i18n/index.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
 import { engineFailed, engineTimeout } from './diagnostics.ts';
 import type { DocumentAsset } from './document.ts';
@@ -44,25 +45,21 @@ const MAX_ENGINE_MESSAGE = 200;
 const PDF_MAGIC = '%PDF-';
 
 /** The base URL from `pdf_settings`, validated and without a trailing slash. */
-export function resolveBaseUrl(raw: string | null | undefined): string {
+export function resolveBaseUrl(raw: string | null | undefined, locale?: string | null): string {
 	const value = (raw ?? '').trim();
 
-	if (value === '') {
-		throw invalidConfiguration(
-			'pdf_settings.gotenberg_url is empty. Set the base URL of the Gotenberg service, for example http://gotenberg:3000.',
-		);
-	}
+	if (value === '') throw invalidConfiguration(t(locale, 'settings.gotenberg_url_empty'));
 
 	let parsed: URL;
 
 	try {
 		parsed = new URL(value);
 	} catch {
-		throw invalidConfiguration(`pdf_settings.gotenberg_url is not an absolute URL: "${value}".`);
+		throw invalidConfiguration(t(locale, 'settings.gotenberg_url_invalid', { value }));
 	}
 
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw invalidConfiguration(`pdf_settings.gotenberg_url must use http or https, not "${parsed.protocol}".`);
+		throw invalidConfiguration(t(locale, 'settings.gotenberg_url_scheme', { scheme: parsed.protocol }));
 	}
 
 	return value.replace(/\/+$/, '');
@@ -85,6 +82,8 @@ export type ConvertInput = {
 	fonts?: readonly FontFile[] | null;
 	/** Named in diagnostics, for example `record 42`. */
 	label?: string;
+	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 /** Converts one composed document and returns the PDF bytes. */
@@ -120,6 +119,7 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		form,
 		timeoutMs: input.timeoutMs,
 		label: input.label ?? 'the document',
+		locale: input.locale,
 	});
 }
 
@@ -129,6 +129,8 @@ export type MergeInput = {
 	timeoutMs: number;
 	/** In selection order; the internal names carry that order to the engine. */
 	files: readonly { name: string; bytes: Uint8Array }[];
+	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
+	locale?: string | null;
 };
 
 /** Merges the converted PDFs in one document through the engine's merge stage. */
@@ -152,6 +154,7 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		form,
 		timeoutMs: input.timeoutMs,
 		label: 'the merge',
+		locale: input.locale,
 	});
 }
 
@@ -161,6 +164,7 @@ type PostInput = {
 	form: FormData;
 	timeoutMs: number;
 	label: string;
+	locale?: string | null;
 };
 
 async function post(input: PostInput): Promise<Uint8Array> {
@@ -174,11 +178,12 @@ async function post(input: PostInput): Promise<Uint8Array> {
 		throw transportFailure(error, input, signal.aborted);
 	}
 
-	if (!response.ok) throw engineFailed(describeRejection(response, input.label));
+	if (!response.ok) throw engineFailed(describeRejection(response, input.label), input.locale);
 
 	if (!isPdf(response.bytes)) {
 		throw engineFailed(
 			`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
+			input.locale,
 		);
 	}
 
@@ -201,12 +206,12 @@ function transportFailure(error: unknown, input: PostInput, aborted: boolean): E
 	// A timeout is the one failure the operator can fix from pdf_settings, so it never
 	// gets reported as a generic engine error.
 	if (aborted || name === 'AbortError' || name === 'TimeoutError') {
-		return engineTimeout(input.timeoutMs / 1000, input.label);
+		return engineTimeout(input.timeoutMs / 1000, input.label, input.locale);
 	}
 
 	const detail = (error instanceof Error ? error.message : String(error)).trim().slice(0, MAX_ENGINE_MESSAGE);
 
-	return engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived: ${detail}`);
+	return engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived: ${detail}`, input.locale);
 }
 
 /**

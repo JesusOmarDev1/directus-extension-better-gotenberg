@@ -301,6 +301,38 @@ test('S13: the tree is read on every call, so a change on disk needs no restart'
 	assert.equal(fs.calls.read.length, 2, 'nothing is cached between requests');
 });
 
+test('S14: a font conflict is reported in the requester locale, en-US by default', async () => {
+	const tree = () => fakeFontTree({ lato: ['regular.ttf'], poppins: ['regular.ttf'] });
+	const conflict = async (options) => {
+		try {
+			await loadFonts(tree(), options);
+		} catch (error) {
+			return error;
+		}
+
+		assert.fail('the scan was expected to fail');
+	};
+
+	const english = await conflict();
+	const explicitEnglish = await conflict({ locale: 'en-US' });
+	const spanish = await conflict({ locale: 'es-MX' });
+	const unknown = await conflict({ locale: 'ja-JP' });
+
+	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
+	assert.equal(
+		english.message,
+		'Two font files are named "regular.ttf": fonts/lato/regular.ttf and fonts/poppins/regular.ttf. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.',
+	);
+	assert.equal(explicitEnglish.message, english.message, 'the English wording is the literal that was replaced');
+	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
+	assert.equal(
+		spanish.message,
+		'Dos archivos de fuente se llaman "regular.ttf": fonts/lato/regular.ttf y fonts/poppins/regular.ttf. El documento referencia una fuente por su nombre de archivo únicamente, así que renombra uno de ellos y vuelve a ejecutar la generación. No se convirtió nada.',
+	);
+	assert.doesNotMatch(spanish.message, /Two font files/, 'the Spanish message is not the English one');
+	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+});
+
 test('S13: importing the module performs no filesystem work', () => {
 	const moduleUrl = new URL('../../src/generate/fonts.ts', import.meta.url).href;
 	const empty = mkdtempSync(join(tmpdir(), 'pdf-studio-fonts-'));

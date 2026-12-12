@@ -25,9 +25,63 @@ that fails is refused with `PDF_STUDIO_SETTINGS_INVALID`, whose message names th
 example `pdf_settings.batch_size is invalid: it must be a positive whole number`) and never the
 validator's own error. Correcting the row applies to the next run; nothing needs a restart.
 
-The bundle's Gotenberg calls are bounded by `timeout_seconds`; the engine's own ceiling is set
-in compose with `--api-timeout=60s`. Keep the engine ceiling above `timeout_seconds` so a slow
-conversion reports a timeout instead of a transport reset.
+What one run asks of the Gotenberg service, and how to size it, is in
+[engine capacity](#engine-capacity).
+
+## Engine capacity
+
+`batch_size` and `timeout_seconds` decide what a run asks of the engine. Neither adds capacity
+to it, and both are read on every run.
+
+**Both are checked before anything is read.** The row is parsed, `gotenberg_url` is resolved
+and `batch_size` is applied before any template or record is read. A URL the row cannot use
+is refused with `PDF_STUDIO_SETTINGS_INVALID` naming `pdf_settings.gotenberg_url`, and the
+same value is resolved again as an absolute `http`/`https` URL before it is used
+(`PDF_STUDIO_INVALID_CONFIGURATION` if that fails; a missing `pdf_settings` row is the same
+code). A selection over the cap is refused with `PDF_STUDIO_BATCH_TOO_LARGE` (`413` on the
+endpoint). A run refused there reads no record, converts nothing and uploads nothing.
+
+**`batch_size` caps records, and a record is one conversion.** The value is enforced when set;
+empty means no cap of this kind. Because one record becomes one Chromium conversion, the cap
+is also the largest number of conversion requests a single run can make.
+
+**One run is sequential; runs are not.** The records of one run are converted one after
+another — one `POST /forms/chromium/convert/html` per record, plus one `POST /forms/pdf/pipe`
+after the last conversion when several records are selected in `merged` mode. The bundle holds
+no queue and no semaphore, so a second Flow execution, or a second
+`GET /pdf-studio/document/…` request, sends its own requests alongside the first: what the
+engine receives is the sum of the runs in flight. The
+preview route (`GET /pdf-studio/preview/…`) renders HTML locally and never calls the engine,
+so it consumes no engine capacity.
+
+**`timeout_seconds` bounds one request, not the run.** Every conversion, and the merge as a
+request of its own, gets the full `timeout_seconds` (30 seconds when empty). Raising
+`batch_size` therefore lengthens a run without shrinking any single conversion's allowance.
+When a request does not answer in time the run fails with `PDF_STUDIO_ENGINE_TIMEOUT` (`504`
+on the endpoint), whose message names the setting to raise; the PDFs already converted are
+discarded and nothing is uploaded. Raise `timeout_seconds` when a single conversion is
+legitimately slow — a large template, many fonts, a small engine container. It is not a fix
+for concurrent load, which appears as every request in flight timing out at once.
+
+**Engine-side limits are outside this bundle.** How many conversions the engine accepts at a
+time, and its own request ceiling, belong to Gotenberg's configuration, not to
+`pdf_settings`: this bundle sets no engine limit and cannot raise one. Keep the engine's own
+`--api-timeout` above `timeout_seconds` (the compose file starts it with `60s`) so a slow
+conversion reports a timeout instead of a transport reset, and give the engine container
+enough CPU and memory for the runs you allow to be in flight.
+
+Size `batch_size` against that headroom. Raising it does not make a batch faster — the run is
+still sequential — it only makes each run longer, which raises the chance that a request is
+waiting at the engine when its timeout expires, and loses the whole run when one does. Keep
+the cap at what the engine keeps up with, raise `timeout_seconds` for a slow conversion, and
+split work with several smaller executions instead of one large one.
+
+**Output is one file per execution.** A selection of several records never produces one file
+per record: `zip` (the default) returns one ZIP holding one PDF per record (`0001.pdf`,
+`0002.pdf`, …), and `merged` returns one combined PDF. A one-record run returns that PDF
+directly rather than a ZIP of one. Nothing is linked automatically either: the run returns a
+single file, and pointing a record's file field at it is the Flow's own step (see the
+[Flow path](usage.md#generate-for-a-selection)).
 
 ## Names of generated files
 

@@ -1,5 +1,6 @@
 import { renderTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
+import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
 import { composeDocument } from './document.ts';
@@ -59,9 +60,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const locale = request.locale;
 	const collection = request.collection.trim();
 
-	if (collection === '') {
-		throw invalidConfiguration('No collection was given: generation needs the collection the selected records belong to.');
-	}
+	if (collection === '') throw invalidConfiguration(t(locale, 'collection.absent'));
 
 	const ids = uniqueIds(request.ids);
 
@@ -69,16 +68,12 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const row = await dependencies.data.readSettings();
 
-	if (row === null) {
-		throw invalidConfiguration(
-			'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
-		);
-	}
+	if (row === null) throw invalidConfiguration(t(locale, 'settings.row_missing'));
 
 	// The row is untyped at the boundary, so it is parsed before a single value is used
 	// (S12); a malformed setting is reported by field instead of reaching the engine.
 	const settings = parsePdfSettings(row);
-	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
+	const baseUrl = resolveBaseUrl(settings.gotenberg_url, locale);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
 	const batchSize = settings.batch_size;
 
@@ -100,7 +95,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// the same parts, and the directory is not scanned again per record.
 	const fonts = dependencies.fonts === undefined || dependencies.fonts === null
 		? []
-		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root });
+		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root, locale });
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
@@ -144,6 +139,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				assets: document.assets,
 				fonts: document.fonts,
 				label: document.label,
+				locale,
 			}),
 		});
 	}
@@ -163,7 +159,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	}
 
 	if (request.output === 'merged') {
-		const merged = await mergePdfs({ http: dependencies.http, baseUrl, timeoutMs, files });
+		const merged = await mergePdfs({ http: dependencies.http, baseUrl, timeoutMs, files, locale });
 
 		return {
 			bytes: merged,

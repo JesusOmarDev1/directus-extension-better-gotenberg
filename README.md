@@ -2,12 +2,11 @@
 
 [![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
 [![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
-[![tests: current suite, 290 passing](https://img.shields.io/badge/tests-290%20passing-blue)](CONTRIBUTING.md)
+[![tests: Node test suite](https://img.shields.io/badge/tests-node%3Atest-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
-[![docs: 6 pages](https://img.shields.io/badge/docs-6%20pages-informational)](docs/)
+[![docs: 7 pages](https://img.shields.io/badge/docs-7%20pages-informational)](docs/)
 
-The badges are static, not a CI result: `290 passing` is what `node --test test/` reports on
-this repository right now.
+The badges are static, not a CI result.
 
 A Directus extension bundle that turns collection records into PDF documents through
 [Gotenberg](https://gotenberg.dev). Rather than adding a Studio module, it ships a Flow
@@ -33,6 +32,7 @@ checks, same diagnostics.
 | `generate-document` | operation | Renders records, converts them with Gotenberg, uploads the result to Directus Files. |
 | `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup and gates readiness. |
+| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview and PDF download actions. |
 
 ## Collections
 
@@ -84,7 +84,7 @@ On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` u
 
 ### Editor path: the endpoint
 
-A signed-in editor calls the endpoint; every read uses that editor's permissions.
+A signed-in editor can call the endpoint directly or add the optional **PDF Studio actions** alias presentation field to a collection. Every read uses that editor's permissions; setup and removal are documented in [Item actions](docs/item-actions.md).
 
 ```sh
 # HTML preview of one record, no Gotenberg call
@@ -206,6 +206,7 @@ Not in this cycle:
 - [Usage](docs/usage.md) — the Flow path and the endpoint path
 - [Template syntax](docs/template-syntax.md) — every supported form
 - [Troubleshooting](docs/troubleshooting.md) — error codes, trace ids, recovery
+- [Item actions](docs/item-actions.md) — optional alias field setup, authenticated preview and download
 
 ## Development
 

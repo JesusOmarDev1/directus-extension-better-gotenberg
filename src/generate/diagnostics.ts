@@ -63,11 +63,8 @@ export function assetMissing(name: string, where: string, locale?: string | null
  * name alone. Two files with the same name would mean one silently replaces the other, so
  * the run stops and the operator renames a file.
  */
-export function fontConflict(name: string, first: string, second: string): PdfStudioError {
-	return new PdfStudioError(
-		'PDF_STUDIO_FONT_CONFLICT',
-		`Two font files are named "${name}": ${first} and ${second}. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.`,
-	);
+export function fontConflict(name: string, first: string, second: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_FONT_CONFLICT', t(locale, 'font.conflict', { name, first, second }));
 }
 
 /** An embedded image whose bytes are unusable or whose type is refused. */
@@ -75,9 +72,15 @@ export function assetInvalid(detail: string, locale?: string | null): PdfStudioE
 	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', t(locale, 'asset.invalid', { detail }));
 }
 
-/** The engine answered with a failure, or with something that is not a PDF. */
-export function engineFailed(detail: string): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_ENGINE_FAILED', detail);
+/**
+ * The engine answered with a failure, or with something that is not a PDF.
+ *
+ * `detail` is composed where the engine answer is known (label, status, trace id and the
+ * engine's own short text), so it is quoted as it arrived; the catalog only frames it in
+ * the requester's locale.
+ */
+export function engineFailed(detail: string, locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ENGINE_FAILED', t(locale, 'engine.failed', { detail }));
 }
 
 /** The engine did not answer in time. */

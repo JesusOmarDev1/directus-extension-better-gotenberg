@@ -49,3 +49,100 @@ test('S11: an unknown locale renders the English message, and an unknown paramet
 	assert.match(visible, /\{id\}/, 'a missing parameter stays visible instead of printing undefined');
 	assert.doesNotMatch(visible, /undefined/);
 });
+
+/**
+ * S14: the diagnostics that used to ship fixed English text.
+ *
+ * Each one is catalogued under the same key set as the rest of the catalog, keeps its
+ * named parameters, and is rendered in both locales. `collection.absent`, the
+ * `pdf_settings.gotenberg_url` refusals, `settings.row_missing`, `font.conflict` and
+ * `engine.failed` are the adjacent fixed-text diagnostics that were never catalogued.
+ */
+const S14_MESSAGES = [
+	{
+		key: 'template.missing_for_collection',
+		params: { collection: 'invoices' },
+		english: /^No PDF Studio template is configured for collection "invoices"\./,
+		spanish: /^No hay ninguna plantilla de PDF Studio configurada para la colección "invoices"\./,
+	},
+	{
+		key: 'template.ambiguous_for_collection',
+		params: { collection: 'invoices', candidates: 3 },
+		english: /^More than one PDF Studio template is configured for collection "invoices": 3 candidates were read/,
+		spanish: /^Hay más de una plantilla de PDF Studio configurada para la colección "invoices": se leyeron 3 candidatas/,
+	},
+	{
+		key: 'template.not_found_or_unreadable',
+		params: { id: 7 },
+		english: /^PDF Studio template "7" was not found or is not readable/,
+		spanish: /^La plantilla de PDF Studio "7" no se encontró o no es legible/,
+	},
+	{
+		key: 'template.mismatched_collection',
+		params: { templateCollection: 'quotes', collection: 'invoices' },
+		english: /^The selected PDF Studio template is bound to collection "quotes" but the records come from "invoices"\.$/,
+		spanish: /^La plantilla de PDF Studio seleccionada está vinculada a la colección "quotes" pero los registros provienen de "invoices"\.$/,
+	},
+	{
+		key: 'collection.absent',
+		params: {},
+		english: /^No collection was given: generation needs the collection the selected records belong to\.$/,
+		spanish: /^No se indicó ninguna colección: la generación necesita la colección a la que pertenecen los registros seleccionados\.$/,
+	},
+	{
+		key: 'settings.gotenberg_url_empty',
+		params: {},
+		english: /^pdf_settings\.gotenberg_url is empty\./,
+		spanish: /^pdf_settings\.gotenberg_url está vacío\./,
+	},
+	{
+		key: 'settings.gotenberg_url_invalid',
+		params: { value: 'gotenberg:3000' },
+		english: /^pdf_settings\.gotenberg_url is not an absolute URL: "gotenberg:3000"\.$/,
+		spanish: /^pdf_settings\.gotenberg_url no es una URL absoluta: "gotenberg:3000"\.$/,
+	},
+	{
+		key: 'settings.gotenberg_url_scheme',
+		params: { scheme: 'ftp:' },
+		english: /^pdf_settings\.gotenberg_url must use http or https, not "ftp:"\.$/,
+		spanish: /^pdf_settings\.gotenberg_url debe usar http o https, no "ftp:"\.$/,
+	},
+	{
+		key: 'settings.row_missing',
+		params: {},
+		english: /^pdf_settings has no row\. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings\.$/,
+		spanish: /^pdf_settings no tiene ninguna fila\. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote\.$/,
+	},
+	{
+		key: 'font.conflict',
+		params: { name: 'regular.ttf', first: 'fonts/lato/regular.ttf', second: 'fonts/poppins/regular.ttf' },
+		english: /^Two font files are named "regular\.ttf": fonts\/lato\/regular\.ttf and fonts\/poppins\/regular\.ttf\./,
+		spanish: /^Dos archivos de fuente se llaman "regular\.ttf": fonts\/lato\/regular\.ttf y fonts\/poppins\/regular\.ttf\./,
+	},
+	{
+		key: 'engine.failed',
+		params: { detail: 'Gotenberg rejected record 1: status 422.' },
+		english: /^Gotenberg rejected record 1: status 422\.$/,
+		spanish: /^PDF Studio no pudo completar la conversión: Gotenberg rejected record 1: status 422\.$/,
+	},
+];
+
+test('S14: the newly catalogued diagnostics render in both locales with their parameters', () => {
+	for (const { key, params, english, spanish } of S14_MESSAGES) {
+		const renderedEnglish = t('en-US', key, params);
+		const renderedSpanish = t('es-MX', key, params);
+
+		assert.match(renderedEnglish, english, key);
+		assert.match(renderedSpanish, spanish, key);
+		assert.notEqual(renderedSpanish, renderedEnglish, `${key} is translated`);
+		assert.equal(t('fr-FR', key, params), renderedEnglish, `${key} falls back to en-US`);
+		assert.equal(t(null, key, params), renderedEnglish, `${key} falls back to en-US without a locale`);
+	}
+});
+
+test('S14: every newly catalogued key is present in both catalogs', () => {
+	for (const { key } of S14_MESSAGES) {
+		assert.ok(key in enUS, `${key} is in the English catalog`);
+		assert.ok(key in esMX, `${key} is in the Spanish catalog`);
+	}
+});

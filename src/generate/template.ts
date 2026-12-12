@@ -34,41 +34,40 @@ export type LoadTemplateInput = {
 
 export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Promise<LoadedTemplate> {
 	const requested = input.templateId === null || input.templateId === undefined ? '' : String(input.templateId).trim();
-	const template = requested === '' ? await fromCollection(data, input.collection) : await byId(data, requested);
+	const template = requested === ''
+		? await fromCollection(data, input.collection, input.locale)
+		: await byId(data, requested, input.locale);
 
 	if (template.collection !== input.collection) {
 		throw invalidConfiguration(
-			`The selected PDF Studio template is bound to collection "${template.collection}" but the records come from "${input.collection}".`,
+			t(input.locale, 'template.mismatched_collection', {
+				templateCollection: template.collection,
+				collection: input.collection,
+			}),
 		);
 	}
 
 	return validated(template, input.locale);
 }
 
-async function byId(data: DataPort, id: string): Promise<TemplateRow> {
+async function byId(data: DataPort, id: string, locale?: string | null): Promise<TemplateRow> {
 	const template = await data.readTemplateById(id);
 
-	if (template === null) {
-		throw invalidConfiguration(
-			`PDF Studio template "${id}" was not found or is not readable with this request's permissions. Check the template option or the pdf_templates permissions.`,
-		);
-	}
+	if (template === null) throw invalidConfiguration(t(locale, 'template.not_found_or_unreadable', { id }));
 
 	return template;
 }
 
-async function fromCollection(data: DataPort, collection: string): Promise<TemplateRow> {
+async function fromCollection(data: DataPort, collection: string, locale?: string | null): Promise<TemplateRow> {
 	const candidates = await data.readTemplatesForCollection(collection);
 
 	if (candidates.length === 0) {
-		throw invalidConfiguration(
-			`No PDF Studio template is configured for collection "${collection}". Create one in pdf_templates with collection = "${collection}", or set the template option on the operation.`,
-		);
+		throw invalidConfiguration(t(locale, 'template.missing_for_collection', { collection }));
 	}
 
 	if (candidates.length > 1) {
 		throw invalidConfiguration(
-			`More than one PDF Studio template is configured for collection "${collection}": ${candidates.length} candidates were read and generation needs exactly one. Set the template option on the operation to choose one.`,
+			t(locale, 'template.ambiguous_for_collection', { collection, candidates: candidates.length }),
 		);
 	}
 

@@ -78,10 +78,11 @@ there is no compile step for tests.
 | `src/generate/` | The shared pipeline: template and theme loading, document composition, Gotenberg calls, ZIP and merge, naming, diagnostics. |
 | `src/endpoint/` | `GET /pdf-studio/preview/…` and `GET /pdf-studio/document/…`. |
 | `src/operation/` | The `pdf-studio-generate` Flow operation (`app.ts` options, `api.ts` handler). |
+| `src/interface/` | The optional alias presentation interface for authenticated item preview and PDF download. |
 | `src/hook/` | Startup initialization, readiness gate, theme-deletion guard. |
 | `src/shared/` | Schema definition and initialization plan, i18n catalog, Valibot schemas, error codes. |
 | `test/` | Mirrors `src/`; every directory is behavior-level, not unit-per-function. |
-| `docs/` | The six human pages linked from the README. |
+| `docs/` | The seven human pages linked from the README. |
 
 `.codegraph/` holds a local code-intelligence database (symbols, callers, impact). It is not
 part of the product: its own `.gitignore` keeps its files out of commits, so never treat its

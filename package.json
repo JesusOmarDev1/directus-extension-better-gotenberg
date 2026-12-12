@@ -37,6 +37,11 @@
 				"type": "hook",
 				"name": "initialize",
 				"source": "src/hook/index.ts"
+			},
+			{
+				"type": "interface",
+				"name": "pdf-studio-actions",
+				"source": "src/interface/index.ts"
 			}
 		],
 		"host": "^12.2.0"

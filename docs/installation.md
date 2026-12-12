@@ -18,7 +18,7 @@ npm run build
 ```
 
 The build writes `dist/` with `app.js` and `api.js`. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the three entries
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
 are declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
@@ -73,8 +73,8 @@ deliberately.
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and the three entries `generate-document` (operation),
-  `preview` (endpoint), `initialize` (hook).
+  `enabled: true`, `host: ^12.2.0` and the four entries `generate-document` (operation),
+  `preview` (endpoint), `initialize` (hook), and `pdf-studio-actions` (interface).
 - The API log shows the initialization line a few seconds after start:
 
   ```
@@ -85,6 +85,10 @@ deliberately.
   idempotent and never duplicates the preset themes or seeds example templates.
 - `pdf_settings` has exactly one row. Set `gotenberg_url` to your service (for example
   `http://gotenberg:3000`); it is required before any generation can run.
+
+## Optional item actions
+
+The bundle registers the **PDF Studio actions** interface. To place it on a record page, add an alias field under **Settings → Data Model → [collection] → Add Field → Presentation** and select the interface. See [Item actions](item-actions.md) for setup, permissions, and removal. The bundle does not add fields to user collections.
 
 ## Reloading after a rebuild
 

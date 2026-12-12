@@ -24,7 +24,11 @@ the records, the template, the theme, and any related items reached through a fi
 - A template the editor cannot read is treated as missing: `PDF_STUDIO_INVALID_CONFIGURATION`.
 
 Editors need **no** permission on `directus_files` or `directus_folders`: the endpoint builds
-the document in memory and returns it, and never writes to Files.
+the document in memory and returns it, and never writes to Files. The optional PDF Studio
+alias presentation interface uses the same authenticated endpoint and adds no grants. It
+works for a saved record the user may read even if Studio disables editing; update permission
+is not required. The endpoint still checks the caller's record, template, and theme access.
+See [Item actions](item-actions.md) for setup and removal.
 
 `pdf_templates` and `pdf_themes` are separate collections with separate policies, so a role can
 read the template it needs and only read the themes it may use.
