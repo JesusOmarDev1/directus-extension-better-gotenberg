@@ -1,7 +1,7 @@
 <template>
 	<div class="actions" :aria-busy="loading">
-		<button type="button" :disabled="!ready || loading" @click="run('preview')">Preview</button>
-		<button type="button" :disabled="!ready || loading" @click="run('download')">Download PDF</button>
+		<button type="button" :disabled="!ready || loading" @click="run('preview')">{{ ui('interface.preview') }}</button>
+		<button type="button" :disabled="!ready || loading" @click="run('download')">{{ ui('interface.download') }}</button>
 		<button
 			v-if="showRegenerate"
 			type="button"
@@ -9,19 +9,22 @@
 			:disabled="!ready || loading"
 			:title="regenerateHint"
 			@click="run('regenerate')"
-		>Regenerate</button>
+		>{{ ui('interface.regenerate') }}</button>
 		<p v-if="linkedLabel" class="linked">{{ linkedLabel }}</p>
-		<p v-if="!ready" class="hint" role="status">Save this record before using PDF Studio actions.</p>
+		<p v-if="!ready" class="hint" role="status">{{ ui('interface.save_first') }}</p>
 		<p v-if="loading" role="status">{{ status }}</p>
 		<p v-if="error" role="alert">{{ error }}</p>
 		<dialog ref="dialog" :aria-labelledby="`${instanceId}-preview-title`" @close="closePreview">
 			<h2 :id="`${instanceId}-preview-title`">{{ dialogTitle }}</h2>
-			<button type="button" @click="dialog?.close()">Close preview</button>
-			<a v-if="pdfUrl" :href="pdfUrl" :download="pdfFilename">Download this PDF</a>
-			<iframe v-if="preview" title="PDF document preview" sandbox="" :srcdoc="preview"></iframe>
+			<div class="dialog-actions">
+				<button type="button" @click="dialog?.close()">{{ closeLabel }}</button>
+				<a v-if="previewUrl" class="open-tab secondary" :href="previewUrl" target="_blank" rel="noopener">{{ ui('interface.open_new_tab') }}</a>
+			</div>
+			<a v-if="pdfUrl" :href="pdfUrl" :download="pdfFilename">{{ ui('interface.download_this_pdf') }}</a>
 			<iframe v-if="pdfUrl" :src="pdfUrl" title="Regenerated PDF preview" class="pdf"></iframe>
+			<iframe v-if="preview" title="PDF document preview" sandbox="" :srcdoc="preview"></iframe>
 		</dialog>
-		<label v-if="choices.length > 1" :for="`${instanceId}-template-choice`">Template</label>
+		<label v-if="choices.length > 1" :for="`${instanceId}-template-choice`">{{ ui('interface.template_label') }}</label>
 		<select
 			v-if="choices.length > 1"
 			:id="`${instanceId}-template-choice`"
@@ -29,8 +32,8 @@
 			:disabled="loading"
 			@change="rememberTemplate"
 		>
-			<option value="">Choose a template</option>
-			<option v-for="template in choices" :key="template.id" :value="String(template.id)">Template {{ template.id }}</option>
+			<option value="">{{ ui('interface.choose_template') }}</option>
+			<option v-for="template in choices" :key="template.id" :value="String(template.id)">{{ ui('interface.template_option', { id: template.id }) }}</option>
 		</select>
 	</div>
 </template>
@@ -53,8 +56,9 @@ import {
 	safePreviewDocument,
 	selectedTemplateId,
 	suggestedFilename,
-	versionMismatchAdvisory,
 } from './actions.ts';
+import { resolveLocale, t } from '../shared/i18n/index.ts';
+import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
 import type { ApiClient, ItemAction, TemplateRow } from './actions.ts';
 
 /**
@@ -79,9 +83,12 @@ export default defineComponent({
 		/** True when the host does not allow editing this field; informational only, never a gate (S15). */
 		disabled: { type: Boolean, default: false },
 	},
-	setup(props) {
+		setup(props) {
 		const api = useApi();
 		const instanceId = `pdf-studio-${useId().replace(/:/g, '-')}`;
+		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
+		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
+		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
 		/** The form values Directus provides to interfaces rendered inside an item form. */
 		const injectedValues = inject<{ value: Record<string, unknown> | null } | null>('values', null);
 		const itemPayload = computed<unknown>(() => props.item ?? injectedValues?.value ?? null);
@@ -97,7 +104,7 @@ export default defineComponent({
 		const defaultTemplate = computed(() => defaultTemplateFromOptions(fieldOptions.value));
 		const linkedLabel = computed(() => linkedFileLabel(
 			linkedFileMetadata(itemPayload.value, linkedField.value),
-			typeof navigator === 'undefined' ? null : navigator.language,
+			locale,
 		));
 		const choices = ref<TemplateRow[]>([]);
 		const selectedTemplate = ref(defaultTemplate.value ?? '');
@@ -105,17 +112,21 @@ export default defineComponent({
 		const status = ref('');
 		const error = ref('');
 		const preview = ref('');
+		const previewUrl = ref('');
 		const pdfUrl = ref('');
 		const pdfFilename = ref('');
 		const dialog = ref<HTMLDialogElement | null>(null);
 		const ready = computed(() => isReadyForRecordActions(props.collection, props.primaryKey));
 		const showRegenerate = computed(() => ready.value && canRegenerate(itemPayload.value, linkedField.value));
-		const dialogTitle = computed(() => (pdfUrl.value === '' ? 'PDF preview' : 'Regenerated PDF'));
-		const regenerateHint = 'Generates a fresh PDF for preview and download. Nothing is saved to the record or to Directus Files.';
+		const dialogTitle = computed(() => (pdfUrl.value === '' ? ui('interface.dialog_preview_title') : ui('interface.dialog_regenerated_title')));
+		const closeLabel = computed(() => (pdfUrl.value === '' ? ui('interface.close_preview') : ui('interface.close')));
+		const regenerateHint = ui('interface.regenerate_hint');
 		let objectUrl: string | null = null;
+		let previewObjectUrl: string | null = null;
 
 		onBeforeUnmount(() => {
 			releaseUrl();
+			releasePreviewUrl();
 			releasePdfUrl();
 		});
 
@@ -123,7 +134,7 @@ export default defineComponent({
 			if (!ready.value || loading.value) return;
 			loading.value = true;
 			error.value = '';
-			status.value = 'Loading readable templates…';
+			status.value = ui('interface.loading_templates');
 
 			try {
 				const result = await requestItemDocument(api as unknown as ApiClient, {
@@ -140,10 +151,13 @@ export default defineComponent({
 					return;
 				}
 				selectedTemplate.value = result.templateId ?? selectedTemplate.value;
-				status.value = action === 'preview' ? 'Loading preview…' : 'Generating PDF…';
+				status.value = action === 'preview' ? ui('interface.loading_preview') : ui('interface.generating_pdf');
 
 				if (action === 'preview') {
+					releasePreviewUrl();
 					preview.value = safePreviewDocument(String(result.response?.data));
+					previewObjectUrl = URL.createObjectURL(new Blob([preview.value], { type: 'text/html;charset=utf-8' }));
+					previewUrl.value = previewObjectUrl;
 					await nextTick();
 					dialog.value?.showModal();
 				} else if (action === 'download') {
@@ -174,22 +188,21 @@ export default defineComponent({
 		/** One failure, one sentence: what to check, plus the refresh hint for a 404 (S15). */
 		function messageFor(cause: unknown, action: ItemAction): string {
 			if (cause instanceof ItemActionError) {
-				if (cause.reason === 'unsaved') return 'Save this record before using PDF Studio actions.';
-				if (cause.reason === 'no-templates') return 'No readable PDF Studio template is configured for this collection.';
-				if (cause.reason === 'template-list-incomplete') return 'The readable PDF Studio templates could not be listed completely. Refine template access or contact an administrator.';
-				if (cause.reason === 'template-list') return 'PDF Studio could not list readable templates. Check read access to pdf_templates, then try again.';
+				if (cause.reason === 'unsaved') return ui('interface.save_first');
+				if (cause.reason === 'no-templates') return ui('interface.no_templates');
+				if (cause.reason === 'template-list-incomplete') return ui('interface.list_incomplete');
+				if (cause.reason === 'template-list') return ui('interface.list_failed');
 
 				const base = action === 'preview'
-					? 'Preview failed. Check that this record and its template and theme are readable, then try again.'
+					? ui('interface.preview_failed')
 					: action === 'regenerate'
-						? 'The fresh PDF could not be generated. Check that this record and its template and theme are readable, then try again.'
-						: 'PDF download failed. Check that this record and its template and theme are readable, then try again.';
-				const advisory = versionMismatchAdvisory(cause.status);
+						? ui('interface.regenerate_failed')
+						: ui('interface.download_failed');
 
-				return advisory === null ? base : `${base} ${advisory}`;
+				return cause.status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
 			}
 
-			return 'PDF Studio could not complete the request. Check the Directus log for the details.';
+			return ui('interface.generic_failed');
 		}
 
 		/**
@@ -217,6 +230,12 @@ export default defineComponent({
 			releasePdfUrl();
 		}
 
+		function releasePreviewUrl(): void {
+			if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+			previewObjectUrl = null;
+			previewUrl.value = '';
+		}
+
 		function releaseUrl(): void {
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
 			objectUrl = null;
@@ -236,6 +255,7 @@ export default defineComponent({
 			status,
 			error,
 			preview,
+			previewUrl,
 			pdfUrl,
 			pdfFilename,
 			dialog,
@@ -244,6 +264,8 @@ export default defineComponent({
 			showRegenerate,
 			regenerateHint,
 			linkedLabel,
+			closeLabel,
+			ui,
 			run,
 			rememberTemplate,
 			closePreview,
@@ -264,8 +286,10 @@ select { min-height: 2.5rem; padding: 0.5rem 2rem 0.5rem 0.75rem; border: 1px so
 .actions .linked { flex-basis: auto; color: var(--theme--foreground-subdued, #596579); font-size: 0.875rem; }
 .hint { color: var(--theme--foreground-subdued, #596579); }
 a { color: var(--theme--primary, #6644ff); }
-dialog { width: min(90vw, 72rem); height: min(85vh, 55rem); border: 0; border-radius: var(--theme--border-radius, 8px); background: var(--theme--background, #fff); color: var(--theme--foreground, #18202a); }
+dialog { width: min(90vw, 72rem); height: min(85vh, 55rem); border: 0; border-radius: var(--theme--border-radius, 8px); background: var(--theme--background, #fff); color: var(--theme--foreground, #18202a); padding: 1rem 1.25rem; }
 dialog::backdrop { background: rgb(0 0 0 / 0.55); }
-iframe { width: 100%; height: calc(100% - 3rem); border: 1px solid var(--theme--border-color, #ccc); }
+.dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; }
+a.open-tab { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0.5rem 0.875rem; border: 1px dashed var(--theme--primary, #6644ff); border-radius: var(--theme--border-radius, 6px); color: var(--theme--primary, #6644ff); font-weight: 600; text-decoration: none; }
+iframe { width: 100%; height: calc(100% - 3rem); border: 1px solid var(--theme--border-color, #ccc); margin-top: 0.75rem; }
 iframe.pdf { height: calc(100% - 5rem); }
 </style>

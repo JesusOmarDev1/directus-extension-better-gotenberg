@@ -55,6 +55,15 @@ test('S2: templates may still be saved without selecting a theme', () => {
 	assert.notEqual(theme.nullable, false);
 });
 
+test('S16: a user audit relation is created with SET NULL semantics and keeps its relation metadata', async () => {
+	const { port, context } = harness('RESTRICT');
+
+	await port.createRelation({ collection: 'pdf_templates', field: 'user_created', relatedCollection: 'directus_users', onDelete: 'SET NULL', onUpdate: 'NO ACTION' });
+
+	assert.deepEqual(context.createdRelation.schema, { on_delete: 'SET NULL', on_update: 'NO ACTION' });
+	assert.equal(context.createdRelation.meta.one_collection, 'directus_users');
+});
+
 test('S2: a new owned relation is created with restrictive delete semantics', async () => {
 	const { port, context } = harness('RESTRICT');
 

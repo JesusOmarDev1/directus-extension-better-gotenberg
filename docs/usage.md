@@ -123,10 +123,13 @@ The other options:
 | `Batch output` | `Separate PDFs in a ZIP` (default) or `One merged PDF`. A single record always produces one PDF. |
 | `Filename suffix` | Replaces the readable part of the filename; the configured prefix stays. Up to 80 characters. |
 | `Message language` | `en-US` (default) or `es-MX`: the language of the diagnostics this run reports. Codes and statuses are unchanged; see [message language](troubleshooting.md#message-language). |
+| `Store output` | `Upload to Files` (default) or `None (report only)`. With `None` the run is still recorded in the Flow log, but the document is not uploaded to Directus Files and the result carries no `file_id`. |
 
-The operation returns `{ file_id, filename, count }`. Generated output is uploaded to Directus
-Files, inside a `PDF Studio` folder, one `run-<timestamp>` folder per run. The flow log shows the
-resolved options and, on failure, the diagnostic code and message.
+The operation returns `{ file_id, filename, count }` by default. Generated output is uploaded to
+Directus Files, inside a `PDF Studio` folder, one `run-<timestamp>` folder per run. With `Store
+output: None` it returns `{ filename, count }` and stores nothing: useful when a downstream step
+only reads the Flow log. The flow log shows the resolved options and, on failure, the diagnostic
+code and message.
 
 ## The endpoint path (content editors)
 
@@ -137,9 +140,12 @@ The endpoint is mounted at `/pdf-studio`.
 | `GET /pdf-studio/preview/:collection/:id` | `text/html; charset=utf-8` for one record |
 | `GET /pdf-studio/document/:collection/:id` | one `application/pdf` |
 | `GET /pdf-studio/document/:collection?id=a&id=b` | one PDF for a single id, otherwise `application/zip` |
+| `GET /pdf-studio/document/:collection?id=a&id=b&output=merged` | one merged `application/pdf` for the selection |
 
 Every route accepts `?template=<id>`; without it the template is resolved from the record's
-collection.
+collection. The document routes also accept `?output=zip` (the default) or `?output=merged`;
+`merged` combines a multi-record selection into one PDF. An unsupported output value is
+`PDF_STUDIO_REQUEST_INVALID`.
 
 Failures answer in `en-US` unless the request carries a `Directus-Locale` header with a supported
 locale (`es-MX` or `en-US`). Directus does not send it by itself, so add it from your client:
@@ -203,8 +209,9 @@ Failures answer JSON in the Directus error shape:
 | 400 | `PDF_STUDIO_REQUEST_INVALID`, `PDF_STUDIO_NO_RECORDS`, `PDF_STUDIO_OPTIONS_INVALID` |
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` |
 | 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
+| 409 | `PDF_STUDIO_THEME_IN_USE` (raised by the theme-deletion guard, not by this endpoint) |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
-| 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
+| 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
 | 503 | `PDF_STUDIO_NOT_READY` |
 | 504 | `PDF_STUDIO_ENGINE_TIMEOUT` |

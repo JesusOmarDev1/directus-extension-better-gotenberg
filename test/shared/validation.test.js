@@ -96,6 +96,7 @@ test('S12: valid operation options are normalized and preserve the documented sh
 		output: null,
 		filename_suffix: null,
 		locale: null,
+		persist: null,
 	});
 
 	const parsed = parseOperationOptions({
@@ -109,6 +110,7 @@ test('S12: valid operation options are normalized and preserve the documented sh
 
 	assert.equal(parsed.output, 'merged');
 	assert.equal(parsed.locale, 'es-MX');
+	assert.equal(parsed.persist, null);
 	assert.deepEqual(parsed.ids, ['r1', 'r2']);
 
 	assert.deepEqual(parseOperationOptions({ ids: '{"collection":"invoices","ids":["r1"]}' }).ids, '{"collection":"invoices","ids":["r1"]}');

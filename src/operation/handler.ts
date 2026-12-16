@@ -36,6 +36,8 @@ export type FlowOperationOptions = {
 	filename_suffix?: string | null;
 	/** Language of the diagnostics this run reports (S11); absent means `en-US`. */
 	locale?: string | null;
+	/** S15: `files` (default) uploads the deliverable; `none` drops it after the run is recorded. */
+	persist?: 'files' | 'none' | string | null;
 };
 
 /** What the operation needs from the context the host passes to `handler`. */
@@ -52,7 +54,8 @@ export type OperationPorts = {
 };
 
 export type FlowOperationResult = {
-	file_id: string;
+	/** Present only when the run persisted the deliverable (`persist: 'files'`). */
+	file_id?: string;
 	filename: string;
 	count: number;
 };
@@ -79,6 +82,9 @@ export async function runFlowOperation(
 
 	if (parsed.ids.length === 0) throw noRecords(locale);
 
+	// S15: `persist: 'none'` is decided before the Files port is even built, so a
+	// no-persist run cannot touch folders or uploads no matter what fails later.
+
 	// One composed port: `pdf_settings` is read as system, every user data read keeps
 	// the trigger's accountability (see `./data.ts`).
 	const data = ports.data ?? operationDataPort(context);
@@ -101,6 +107,12 @@ export async function runFlowOperation(
 	);
 
 	try {
+		if (options.persist === 'none') {
+			// The deliverable stays in memory only: the Flow log records the run, the
+			// document is not uploaded, and there is no file_id to return.
+			return { filename: result.filename, count: result.count };
+		}
+
 		const folder = await files.openRunFolder(runFolderName(now()));
 		const fileId = await files.upload({
 			filename: result.filename,

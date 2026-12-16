@@ -30,9 +30,10 @@ checks, same diagnostics.
 | Entry | Type | Purpose |
 | --- | --- | --- |
 | `generate-document` | operation | Renders records, converts them with Gotenberg, uploads the result to Directus Files. |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP; add `output=merged` for one merged PDF. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup and gates readiness. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview and PDF download actions. |
+| `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merge-download and ZIP-download for selected records. |
 
 ## Collections
 
@@ -40,9 +41,11 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes` |
-| `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, `date_created`, `date_updated` |
-| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds` |
+| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
+| `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, plus hidden audit fields |
+| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, plus hidden audit fields |
+
+All three collections carry hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created` and `user_updated` are relations to `directus_users` with `SET NULL` on delete, and `sort` is configured as each collection's sort field. Collections and fields include es-MX and en-US labels, Spanish placeholders and input icons. Field notes and placeholders use Directus Translation Strings (`$t:pdf_studio.…`) seeded in `directus_translations` for both languages; existing operator translations are preserved.
 
 ## Installing
 
@@ -119,8 +122,8 @@ Failures answer JSON in the Directus error shape:
    The bare `{{ $trigger }}` is the whole trigger object and yields no ids.
 3. The operation renders each record, converts it with Gotenberg and uploads the result to
    Files in a folder owned by the bundle, one folder per run.
-4. It returns `{ file_id, filename, count }`. Separate PDFs in one ZIP by default; the
-   `Batch output` option selects one merged PDF instead.
+4. It returns `{ file_id, filename, count }` (no `file_id` when the `Store output` option is `None`).
+   Separate PDFs in one ZIP by default; the `Batch output` option selects one merged PDF instead.
 
 The flow needs no license feature. Its reads and the upload use the triggering user's
 accountability.

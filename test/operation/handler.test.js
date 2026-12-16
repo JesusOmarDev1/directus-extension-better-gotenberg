@@ -185,3 +185,24 @@ test('S4: the settings prefix is used verbatim and never comes from the operator
 	assert.equal(files.calls.uploads[0].filename, 'acme-acme-hijack.pdf');
 	assert.equal(settings().filename_prefix, 'acme-', 'the prefix stays the configured value');
 });
+
+test('S15: persist none drops the deliverable instead of uploading it, and returns no file_id', async () => {
+	const { overrides, files } = harness();
+
+	const result = await runFlowOperation({ collection: 'invoices', ids: ['r1'], persist: 'none' }, context, overrides);
+
+	assert.equal(result.file_id, undefined, 'no file exists to reference');
+	assert.deepEqual(result, { filename: 'acme-Uno.pdf', count: 1 });
+	assert.deepEqual(files.calls.folders, [], 'no folder is created when nothing is stored');
+	assert.deepEqual(files.calls.uploads, [], 'no upload happens when persist is none');
+});
+
+test('S15: persist none with a batch drops the whole ZIP the same way', async () => {
+	const { overrides, files } = harness({ records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] });
+
+	const result = await runFlowOperation({ collection: 'invoices', ids: ['r1', 'r2'], persist: 'none' }, context, overrides);
+
+	assert.deepEqual(result, { filename: 'acme-2-documents.zip', count: 2 });
+	assert.deepEqual(files.calls.folders, []);
+	assert.deepEqual(files.calls.uploads, []);
+});

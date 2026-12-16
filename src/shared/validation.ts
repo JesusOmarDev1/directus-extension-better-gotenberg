@@ -103,6 +103,7 @@ export const flowOperationOptionsSchema = v.object({
 	output: v.optional(v.nullable(v.picklist(['zip', 'merged']))),
 	filename_suffix: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
 	locale: v.optional(v.nullable(v.string())),
+	persist: v.optional(v.nullable(v.picklist(['files', 'none']))),
 });
 
 export type ValidatedOperationOptions = {
@@ -113,6 +114,8 @@ export type ValidatedOperationOptions = {
 	output: 'zip' | 'merged' | null;
 	filename_suffix: string | null;
 	locale: string | null;
+	/** Where the deliverable goes: uploaded to Files (default) or dropped after the Flow log records the run. */
+	persist: 'files' | 'none' | null;
 };
 
 /** What each option accepts, in the words of the diagnostic rather than the schema. */
@@ -123,6 +126,7 @@ const OPTION_REQUIREMENTS: Record<string, string> = {
 	output: 'it must be "zip" or "merged"',
 	filename_suffix: 'it must be text of at most 80 characters',
 	locale: 'it must be text',
+	persist: 'it must be "files" or "none"',
 };
 
 /**
@@ -147,6 +151,7 @@ export function parseOperationOptions(input: unknown): ValidatedOperationOptions
 		output: result.output.output ?? null,
 		filename_suffix: result.output.filename_suffix ?? null,
 		locale: result.output.locale ?? null,
+		persist: result.output.persist ?? null,
 	};
 }
 

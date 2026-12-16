@@ -10,7 +10,9 @@ This field is presentation-only: PDF Studio does not create it, does not change 
 
 The interface reads the current record's collection and primary key from Studio. Actions remain available when the user can view the saved record but cannot edit it; Studio's field-editing disabled state is not an endpoint permission check. A new unsaved record (primary key `+`) keeps every action disabled and makes no request. It lists readable `pdf_templates` for that collection in pages of up to 100, never selecting an arbitrary first match. With exactly one readable template it explicitly passes that template ID to the existing endpoint. With multiple matches, choose one in the interface; the chosen ID is passed as `?template=<id>`. With none, the interface reports that no readable template is configured. The endpoint remains authoritative for template, record, and theme permissions.
 
-Preview opens in a sandboxed frame with a restrictive Content Security Policy; scripts and active document behavior are not enabled. Download streams the authenticated endpoint response as a PDF and uses its attachment filename. Temporary object URLs are revoked after the download and when the interface is destroyed.
+Preview opens in a sandboxed frame with a restrictive Content Security Policy; scripts and active document behavior are not enabled. The preview dialog also offers **Open in new tab**, which opens the same CSP-protected HTML as a temporary blob URL in a new tab. Download streams the authenticated endpoint response as a PDF and uses its attachment filename. Temporary object URLs are revoked after the download and when the interface is destroyed.
+
+The interface labels follow the Studio document language when it is `es-MX` or `en-US` (falling back to the browser locale). All action, dialog, status and error copy is catalogued in both locales; Portuguese or other locales fall back to English.
 
 ## Field options
 
@@ -24,6 +26,15 @@ The alias field has two optional settings:
 A saved default is used only while that template is still readable for the collection. With two or more readable templates and a readable default, the first action runs with the default and the picker shows it, so it can be changed per use. When the saved default is unreadable or was deleted, the picker opens unset and no document is rendered from an invisible selection; the sole-template case ignores the setting entirely because there is nothing to choose.
 
 The default is saved through the host's own field options (`PATCH /fields/<collection>/<field>` with a `meta.options` body) and is attempted for any field that has a name, whatever Studio reports about editing the field value: the write changes field configuration, never item data, so the alias field's non-editable value state does not prevent it. The write is best effort and failures are ignored silently: a user whose role lacks the schema/field write permission it needs gets a `403` that is swallowed, keeps working, sees no error, and the interface never waits for it or reports it. Nothing else is written — no record, no Directus Files entry.
+
+## Collection sidebar
+
+The bundle also registers the **PDF** section in the right sidebar of the native tabular collection page. It is available for user collections (not `directus_*` collections) and uses the current table selection:
+
+- **Combinar y descargar PDF** / **Merge and download PDF** requests `/pdf-studio/document/:collection?id=…&output=merged` and downloads one merged PDF when more than one record is selected.
+- **Descargar ZIP** / **Download ZIP** requests the existing collection document route and downloads a ZIP with one PDF per selected record; it is enabled from two selected records.
+
+Both actions are authenticated downloads that build the document in memory and write nothing to Directus Files; they follow the same record, template and theme permissions as the endpoint. With no selection the buttons stay disabled and the sidebar explains what to select. The section copy follows the same `es-MX`/`en-US` localization as the item actions, and the sidebar keeps the native tabular layout and its options/actions intact.
 
 ## Regenerate
 

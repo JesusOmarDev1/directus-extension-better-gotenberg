@@ -138,6 +138,8 @@ export type DocumentRequest = {
 	ids: unknown;
 	/** The `template` query parameter; empty resolves the template from the collection. */
 	templateId?: string | null;
+	/** `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs. */
+	output?: unknown;
 };
 
 /**
@@ -175,12 +177,23 @@ export async function streamDocument(
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
-			output: null,
+			output: parseOutput(request.output),
 			filenameSuffix: null,
 			locale: requester.locale,
 		},
 		dependencies,
 	);
+}
+
+function parseOutput(value: unknown): 'zip' | 'merged' | null {
+	if (value === null || value === undefined) return null;
+
+	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+	if (text === '') return null;
+	if (text === 'zip' || text === 'merged') return text;
+
+	throw requestInvalid('The output query parameter must be "zip" or "merged".');
 }
 
 /**
@@ -258,6 +271,8 @@ const STATUS_BY_CODE: Record<string, number> = {
 	PDF_STUDIO_REMOTE_RESOURCE: 500,
 	PDF_STUDIO_ASSET_MISSING: 500,
 	PDF_STUDIO_ASSET_INVALID: 500,
+	PDF_STUDIO_FONT_CONFLICT: 500,
+	PDF_STUDIO_THEME_IN_USE: 409,
 	PDF_STUDIO_INVALID_CONFIGURATION: 500,
 	PDF_STUDIO_SETTINGS_INVALID: 500,
 	PDF_STUDIO_OPTIONS_INVALID: 400,

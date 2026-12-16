@@ -1,13 +1,17 @@
+import type { FieldTranslation, CollectionTranslation } from './types.ts';
 import type { SchemaPort } from './apply.ts';
 import type {
 	CollectionSnapshot,
+	CollectionUpdate,
 	DesiredCollection,
 	DesiredField,
 	DesiredRelation,
 	DesiredSchema,
 	FieldSnapshot,
+	FieldUpdate,
 	SchemaSnapshot,
 	ThemeSeed,
+	TranslationSeed,
 } from './types.ts';
 
 /**
@@ -36,13 +40,33 @@ type ServiceOptions = { knex?: unknown; accountability?: unknown; schema: unknow
 type FieldRecord = {
 	field: string;
 	type: string;
-	meta?: { interface?: string | null; special?: string[] | null } | null;
+	meta?: {
+		interface?: string | null;
+		special?: string[] | null;
+		options?: Record<string, unknown> | null;
+		note?: string | null;
+		translations?: unknown;
+		searchable?: boolean;
+		hidden?: boolean;
+		readonly?: boolean;
+	} | null;
+	schema?: { is_nullable?: boolean; is_unique?: boolean; is_indexed?: boolean } | null;
 };
 
-type CollectionsApi = { createOne(payload: unknown): Promise<unknown> };
+type CollectionRecord = {
+	collection: string;
+	meta?: { note?: string | null; translations?: unknown; sort_field?: string | null } | null;
+};
+
+type CollectionsApi = {
+	createOne(payload: unknown): Promise<unknown>;
+	readByQuery(): Promise<CollectionRecord[]>;
+	updateOne(collection: string, payload: unknown): Promise<unknown>;
+};
 type FieldsApi = {
 	readAll(collection: string): Promise<FieldRecord[]>;
 	createField(collection: string, field: unknown, table?: unknown, options?: unknown): Promise<unknown>;
+	updateField(collection: string, field: unknown, options?: unknown): Promise<unknown>;
 };
 type RelationsApi = { createOne(relation: unknown): Promise<unknown> };
 type ForeignKeyBuilder = {
@@ -109,11 +133,16 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 
 				const fieldsService = new services.FieldsService(options());
 				const fields = await fieldsService.readAll(definition.collection);
+				const collectionRows = await new services.CollectionsService(options()).readByQuery();
+				const meta = collectionRows.find((row) => row.collection === definition.collection)?.meta;
 
 				collections[definition.collection] = {
 					singleton: existing.singleton,
 					hasItems: await hasItems(itemsService(definition.collection), existing.primary),
 					fields: toFieldSnapshots(fields),
+					note: meta?.note ?? null,
+					translations: toCollectionTranslations(meta?.translations),
+					sortField: meta?.sort_field ?? null,
 				};
 			}
 
@@ -140,6 +169,35 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			await refresh();
 		},
 
+		async updateField(update: FieldUpdate): Promise<void> {
+			const payload: Record<string, unknown> = {
+				field: update.definition.field,
+				meta: fieldMeta(update.definition, null),
+			};
+
+			if (update.schema) {
+				payload.schema = {
+					is_nullable: update.definition.nullable ?? true,
+					is_unique: update.definition.unique ?? false,
+					is_indexed: update.definition.indexed ?? false,
+				};
+			}
+
+			await new services.FieldsService(options()).updateField(update.collection, payload);
+			await refresh();
+		},
+
+		async updateCollection(update: CollectionUpdate): Promise<void> {
+			const meta: Record<string, unknown> = {};
+
+			if (update.note !== undefined) meta.note = update.note;
+			if (update.translations !== undefined) meta.translations = update.translations;
+			if (update.sortField !== undefined) meta.sort_field = update.sortField;
+
+			await new services.CollectionsService(options()).updateOne(update.collection, { meta });
+			await refresh();
+		},
+
 		async createRelation(relation: DesiredRelation): Promise<void> {
 			await new services.RelationsService(options()).createOne(relationPayload(relation));
 			await refresh();
@@ -147,6 +205,19 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 
 		async seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void> {
 			await itemsService(collection).createMany(rows.map((row) => ({ ...row })));
+		},
+
+		async ensureTranslations(rows: readonly TranslationSeed[]): Promise<void> {
+			const service = itemsService('directus_translations');
+			const existing = await service.readByQuery({ limit: -1, fields: ['key', 'language'] });
+			const seen = new Set(existing.map((row) => {
+				const entry = row as { key?: unknown; language?: unknown };
+
+				return `${String(entry.language ?? '')}:${String(entry.key ?? '')}`;
+			}));
+			const missing = rows.filter((row) => !seen.has(`${row.language}:${row.key}`));
+
+			if (missing.length > 0) await service.createMany(missing.map((row) => ({ ...row })));
 		},
 
 		async ensureThemeDeleteRestricted(): Promise<void> {
@@ -202,10 +273,66 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			type: String(field.type),
 			interface: field.meta?.interface ?? null,
 			special: field.meta?.special ?? [],
+			options: field.meta?.options ?? null,
+			note: field.meta?.note ?? null,
+			translations: toFieldTranslations(field.meta?.translations),
+			searchable: field.meta?.searchable ?? true,
+			hidden: field.meta?.hidden ?? false,
+			readonly: field.meta?.readonly ?? false,
+			nullable: field.schema?.is_nullable ?? true,
+			unique: field.schema?.is_unique ?? false,
+			indexed: field.schema?.is_indexed ?? false,
 		};
 	}
 
 	return snapshots;
+}
+
+function toFieldTranslations(value: unknown): FieldTranslation[] | null {
+	const list = parseJsonArray(value);
+
+	if (list === null) return null;
+
+	return list.flatMap((entry) => {
+		if (!entry || typeof entry !== 'object') return [];
+		const row = entry as { language?: unknown; translation?: unknown };
+		if (typeof row.language !== 'string' || typeof row.translation !== 'string') return [];
+
+		return [{ language: row.language, translation: row.translation }];
+	});
+}
+
+function toCollectionTranslations(value: unknown): CollectionTranslation[] | null {
+	const list = parseJsonArray(value);
+
+	if (list === null) return null;
+
+	return list.flatMap((entry) => {
+		if (!entry || typeof entry !== 'object') return [];
+		const row = entry as { language?: unknown; translation?: unknown; singular?: unknown; plural?: unknown };
+		if (typeof row.language !== 'string' || typeof row.translation !== 'string') return [];
+
+		return [{
+			language: row.language,
+			translation: row.translation,
+			singular: typeof row.singular === 'string' ? row.singular : row.translation,
+			plural: typeof row.plural === 'string' ? row.plural : row.translation,
+		}];
+	});
+}
+
+function parseJsonArray(value: unknown): unknown[] | null {
+	if (Array.isArray(value)) return value;
+	if (typeof value === 'string') {
+		try {
+			const parsed: unknown = JSON.parse(value);
+			return Array.isArray(parsed) ? parsed : null;
+		} catch {
+			return null;
+		}
+	}
+
+	return null;
 }
 
 function collectionPayload(definition: DesiredCollection): Record<string, unknown> {
@@ -216,6 +343,8 @@ function collectionPayload(definition: DesiredCollection): Record<string, unknow
 			note: definition.note,
 			singleton: definition.singleton,
 			hidden: false,
+			translations: definition.translations ?? null,
+			sort_field: definition.sortField ?? null,
 		},
 		schema: {},
 		fields: definition.fields.map((field, index) => fieldPayload(field, index)),
@@ -230,19 +359,27 @@ function fieldPayload(definition: DesiredField, sort: number | null): Record<str
 			is_nullable: definition.nullable ?? true,
 			is_primary_key: definition.primaryKey ?? false,
 			has_auto_increment: definition.autoIncrement ?? false,
+			is_unique: definition.unique ?? false,
+			is_indexed: definition.indexed ?? false,
 			default_value: definition.defaultValue ?? null,
 		},
-		meta: {
-			interface: definition.interface ?? null,
-			options: definition.options ?? null,
-			special: definition.special ? [...definition.special] : null,
-			note: definition.note ?? null,
-			hidden: definition.hidden ?? false,
-			readonly: definition.readonly ?? false,
-			required: definition.required ?? false,
-			width: definition.width ?? 'full',
-			sort,
-		},
+		meta: fieldMeta(definition, sort),
+	};
+}
+
+function fieldMeta(definition: DesiredField, sort: number | null): Record<string, unknown> {
+	return {
+		interface: definition.interface ?? null,
+		options: definition.options ?? null,
+		special: definition.special ? [...definition.special] : null,
+		note: definition.note ?? null,
+		translations: definition.translations ?? null,
+		hidden: definition.hidden ?? false,
+		readonly: definition.readonly ?? false,
+		required: definition.required ?? false,
+		searchable: definition.searchable ?? true,
+		width: definition.width ?? 'full',
+		...(sort === null ? {} : { sort }),
 	};
 }
 
@@ -252,7 +389,10 @@ function relationPayload(relation: DesiredRelation): Record<string, unknown> {
 		collection: relation.collection,
 		field: relation.field,
 		related_collection: relation.relatedCollection,
-		schema: { on_delete: 'RESTRICT', on_update: 'NO ACTION' },
+		schema: {
+			on_delete: relation.onDelete ?? 'RESTRICT',
+			on_update: relation.onUpdate ?? 'NO ACTION',
+		},
 		meta: {
 			many_collection: relation.collection,
 			many_field: relation.field,

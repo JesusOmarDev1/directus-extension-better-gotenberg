@@ -321,10 +321,23 @@ test('S15: regenerate renders a fresh document through the download endpoint and
 	assert.equal(calls.every((call) => call.url.startsWith('/pdf-studio/document') || call.url === '/items/pdf_templates'), true);
 });
 
+test('S17: preview dialog exposes a translated open-in-new-tab link and the interface uses catalog copy', async () => {
+	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(source, /interface\.open_new_tab/);
+	assert.match(source, /target="_blank"/);
+	assert.match(source, /rel="noopener"/);
+	assert.match(source, /previewUrl/);
+	assert.match(source, /resolveLocale/);
+	assert.match(source, /document\.documentElement\.lang/);
+	assert.match(source, /interface\.preview/);
+	assert.match(source, /interface\.download/);
+});
+
 test('S2: bundle registers one alias presentation interface without replacing existing entries', async () => {
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
-		['operation', 'generate-document'], ['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'],
+		['operation', 'generate-document'], ['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
 	]);
 });

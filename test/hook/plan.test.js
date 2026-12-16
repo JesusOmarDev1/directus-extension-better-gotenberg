@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { describeConflicts, planSchema } from '../../src/shared/schema/plan.ts';
-import { PDF_STUDIO_SCHEMA, THEME_SEEDS } from '../../src/shared/schema/definition.ts';
+import { PDF_STUDIO_SCHEMA, THEME_SEEDS, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
 import { notReady } from '../../src/shared/errors.ts';
 
 /**
@@ -20,10 +20,26 @@ function installedSnapshot() {
 				type: field.type,
 				interface: field.interface ?? null,
 				special: [...(field.special ?? [])],
+				options: field.options ?? null,
+				note: field.note ?? null,
+				translations: field.translations ?? null,
+				searchable: field.searchable ?? true,
+				hidden: field.hidden ?? false,
+				readonly: field.readonly ?? false,
+				nullable: field.nullable ?? true,
+				unique: field.unique ?? false,
+				indexed: field.indexed ?? false,
 			};
 		}
 
-		collections[definition.collection] = { singleton: definition.singleton, hasItems: true, fields };
+		collections[definition.collection] = {
+			singleton: definition.singleton,
+			hasItems: true,
+			fields,
+			note: definition.note,
+			translations: definition.translations ?? null,
+			sortField: definition.sortField ?? null,
+		};
 	}
 
 	const relations = PDF_STUDIO_SCHEMA.flatMap((definition) =>
@@ -52,9 +68,19 @@ test('S3: a clean install plans the three collections, the theme relation and th
 		['pdf_templates', 'pdf_themes', 'pdf_settings'],
 	);
 	assert.deepEqual(plan.addFields, []);
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(plan.updateCollections, []);
 	assert.deepEqual(
 		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}->${relation.relatedCollection}`),
-		['pdf_templates.theme->pdf_themes'],
+		[
+			'pdf_templates.theme->pdf_themes',
+			'pdf_templates.user_created->directus_users',
+			'pdf_templates.user_updated->directus_users',
+			'pdf_themes.user_created->directus_users',
+			'pdf_themes.user_updated->directus_users',
+			'pdf_settings.user_created->directus_users',
+			'pdf_settings.user_updated->directus_users',
+		],
 	);
 	assert.deepEqual(
 		plan.seedItems.map((seed) => seed.collection),
@@ -97,9 +123,18 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 		PDF_STUDIO_SCHEMA.map((collection) => [collection.collection, collection.fields.map((field) => field.field)]),
 	);
 
-	assert.deepEqual(fields.pdf_templates, ['id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme']);
-	assert.deepEqual(fields.pdf_themes, ['id', 'name', 'description', 'css', 'date_created', 'date_updated']);
-	assert.deepEqual(fields.pdf_settings, ['id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds']);
+	assert.deepEqual(fields.pdf_templates, [
+		'id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme',
+		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
+	]);
+	assert.deepEqual(fields.pdf_themes, [
+		'id', 'name', 'description', 'css',
+		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
+	]);
+	assert.deepEqual(fields.pdf_settings, [
+		'id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds',
+		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
+	]);
 
 	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
 	const themes = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_themes');
@@ -119,8 +154,16 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 18, 'every existing field is reported as skipped');
-	assert.deepEqual(plan.skip.relations, ['pdf_templates.theme']);
+	assert.equal(plan.skip.fields.length, 31, 'every existing field is reported as skipped');
+	assert.deepEqual(plan.skip.relations, [
+		'pdf_templates.theme',
+		'pdf_templates.user_created',
+		'pdf_templates.user_updated',
+		'pdf_themes.user_created',
+		'pdf_themes.user_updated',
+		'pdf_settings.user_created',
+		'pdf_settings.user_updated',
+	]);
 });
 
 test('S3: a second run after a successful first run has nothing to create', () => {
@@ -133,6 +176,8 @@ test('S3: a second run after a successful first run has nothing to create', () =
 		'createRelations',
 		'seedItems',
 		'skip',
+		'updateCollections',
+		'updateFields',
 	]);
 	assert.equal(
 		plan.createCollections.length + plan.addFields.length + plan.createRelations.length + plan.seedItems.length,
@@ -145,7 +190,9 @@ test('S3: an edited preset theme is never re-seeded, so no operation can overwri
 	const plan = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
 
 	assert.deepEqual(plan.seedItems, []);
-	assert.ok(!exportedPlanKeys(plan).some((key) => /update|replace|alter/i.test(key)), 'a plan carries no overwrite step');
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(plan.updateCollections, []);
+	assert.ok(!exportedPlanKeys(plan).some((key) => /replace|overwrite/i.test(key)), 'a plan carries no overwrite step');
 });
 
 test('S3: a preset theme collection that is empty is seeded again', () => {
@@ -211,7 +258,7 @@ test('S3: a newly added Code field is planned with the interface S3 requires', (
 	assert.deepEqual(plan.conflicts, []);
 	assert.equal(plan.addFields.length, 1);
 	assert.equal(plan.addFields[0].definition.interface, 'input-code');
-	assert.deepEqual(plan.addFields[0].definition.options, { language: 'css' });
+	assert.equal(plan.addFields[0].definition.options?.language, 'css');
 });
 
 test('S3: a missing relation on an existing theme field is created on its own', () => {
@@ -225,13 +272,25 @@ test('S3: a missing relation on an existing theme field is created on its own', 
 	assert.deepEqual(plan.addFields, []);
 	assert.deepEqual(
 		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}`),
-		['pdf_templates.theme'],
+		[
+			'pdf_templates.theme',
+			'pdf_templates.user_created',
+			'pdf_templates.user_updated',
+			'pdf_themes.user_created',
+			'pdf_themes.user_updated',
+			'pdf_settings.user_created',
+			'pdf_settings.user_updated',
+		],
 	);
 });
 
 test('S3: a relation pointing at another collection conflicts instead of being replaced', () => {
 	const snapshot = installedSnapshot();
-	snapshot.relations = [{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'some_other_collection' }];
+	snapshot.relations = snapshot.relations.map((relation) =>
+		relation.collection === 'pdf_templates' && relation.field === 'theme'
+			? { ...relation, relatedCollection: 'some_other_collection' }
+			: relation,
+	);
 
 	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
 
@@ -251,6 +310,132 @@ test('S3: a collection whose singleton flag does not match conflicts at collecti
 	assert.equal(plan.conflicts[0].location, 'pdf_settings');
 	assert.equal(plan.conflicts[0].field, null);
 	assert.match(plan.conflicts[0].reason, /singleton/);
+});
+
+test('S16: every owned collection and field carries es-MX labels, icons/placeholders and audit configuration', () => {
+	for (const collection of PDF_STUDIO_SCHEMA) {
+		assert.ok(collection.translations?.some((entry) => entry.language === 'es-MX' && entry.translation), `${collection.collection} has an es-MX collection label`);
+		assert.ok(collection.translations?.some((entry) => entry.language === 'en-US' && entry.translation), `${collection.collection} has an en-US collection label`);
+		assert.equal(collection.sortField, 'sort');
+
+		for (const field of collection.fields) {
+			assert.ok(field.translations?.some((entry) => entry.language === 'es-MX' && entry.translation), `${collection.collection}.${field.field} has an es-MX label`);
+			assert.ok(field.translations?.some((entry) => entry.language === 'en-US' && entry.translation), `${collection.collection}.${field.field} has an en-US label`);
+		}
+
+		for (const audit of ['date_created', 'date_updated', 'user_created', 'user_updated', 'sort']) {
+			const field = collection.fields.find((entry) => entry.field === audit);
+			assert.ok(field, `${collection.collection}.${audit} exists`);
+			assert.equal(field.hidden, true, `${collection.collection}.${audit} is hidden`);
+			assert.equal(field.searchable, false, `${collection.collection}.${audit} is not searchable`);
+		}
+
+		const relations = (collection.relations ?? []).map((relation) => `${relation.field}->${relation.relatedCollection}`);
+		assert.ok(relations.includes('user_created->directus_users'));
+		assert.ok(relations.includes('user_updated->directus_users'));
+	}
+
+	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
+	const themes = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_themes');
+	const settings = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_settings');
+	const html = templates.fields.find((field) => field.field === 'html');
+	const theme = templates.fields.find((field) => field.field === 'theme');
+	const name = themes.fields.find((field) => field.field === 'name');
+	const gotenberg = settings.fields.find((field) => field.field === 'gotenberg_url');
+
+	assert.equal(html.searchable, false);
+	assert.equal(html.options?.placeholder, '$t:pdf_studio.field.templates.html.placeholder');
+	assert.equal(html.options?.iconRight, 'code');
+	assert.equal(templates.fields.find((field) => field.field === 'collection').indexed, true);
+	assert.equal(theme.indexed, true);
+	assert.equal(theme.nullable, true);
+	assert.equal(name.unique, true);
+	assert.equal(name.nullable, false);
+	assert.equal(gotenberg.options?.placeholder, '$t:pdf_studio.field.settings.gotenberg_url.placeholder');
+	assert.equal(gotenberg.options?.iconRight, 'link');
+	assert.equal(gotenberg.searchable, false);
+	assert.equal(
+		templates.translations.find((entry) => entry.language === 'en-US')?.translation,
+		'PDF Templates',
+	);
+	assert.equal(
+		theme.translations.find((entry) => entry.language === 'en-US')?.translation,
+		'Theme',
+	);
+	assert.equal(
+		templates.fields.find((field) => field.field === 'collection').translations.find((entry) => entry.language === 'en-US')?.translation,
+		'Collection',
+	);
+});
+
+test('S19: every $t: key used by owned schema notes/placeholders is seeded in es-MX and en-US', () => {
+	const keys = new Set();
+
+	for (const collection of PDF_STUDIO_SCHEMA) {
+		if (collection.note?.startsWith('$t:')) keys.add(collection.note.slice(3));
+
+		for (const field of collection.fields) {
+			if (field.note?.startsWith('$t:')) keys.add(field.note.slice(3));
+			const placeholder = field.options?.placeholder;
+			if (typeof placeholder === 'string' && placeholder.startsWith('$t:')) keys.add(placeholder.slice(3));
+		}
+	}
+
+	for (const key of keys) {
+		for (const language of ['es-MX', 'en-US']) {
+			assert.ok(
+				TRANSLATION_STRINGS.some((row) => row.key === key && row.language === language),
+				`${key} has a ${language} translation seed`,
+			);
+		}
+	}
+
+	assert.equal(new Set(TRANSLATION_STRINGS.map((row) => `${row.language}:${row.key}`)).size, TRANSLATION_STRINGS.length);
+	assert.ok(TRANSLATION_STRINGS.length >= keys.size * 2);
+});
+
+test('S16: a legacy owned schema plans additive metadata, index/unique and audit-field updates', () => {
+	const snapshot = installedSnapshot();
+
+	for (const collection of Object.values(snapshot.collections)) {
+		collection.translations = null;
+		collection.sortField = null;
+
+		for (const field of Object.values(collection.fields)) {
+			field.translations = null;
+			field.options = null;
+			field.searchable = true;
+			field.hidden = false;
+			field.unique = false;
+			field.indexed = false;
+		}
+	}
+
+	for (const name of ['date_created', 'date_updated', 'user_created', 'user_updated', 'sort']) {
+		delete snapshot.collections.pdf_templates.fields[name];
+	}
+
+	snapshot.relations = snapshot.relations.filter((relation) => relation.collection !== 'pdf_templates' || relation.field !== 'user_created' && relation.field !== 'user_updated');
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, []);
+	assert.deepEqual(plan.updateCollections.map((update) => update.collection), ['pdf_templates', 'pdf_themes', 'pdf_settings']);
+	assert.deepEqual(plan.addFields.map((addition) => `${addition.collection}.${addition.definition.field}`), [
+		'pdf_templates.date_created',
+		'pdf_templates.date_updated',
+		'pdf_templates.user_created',
+		'pdf_templates.user_updated',
+		'pdf_templates.sort',
+	]);
+	assert.deepEqual(plan.createRelations.map((relation) => `${relation.collection}.${relation.field}`), [
+		'pdf_templates.user_created',
+		'pdf_templates.user_updated',
+	]);
+	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_templates' && update.definition.field === 'html'));
+	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_themes' && update.definition.field === 'name' && update.schema === true));
+	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_templates' && update.definition.field === 'collection' && update.schema === true));
 });
 
 test('S3: describeConflicts feeds notReady with the exact location and reason', () => {
@@ -273,7 +458,7 @@ test('S10: header_html and footer_html are optional Code fields of pdf_templates
 
 		assert.equal(field.type, 'text');
 		assert.equal(field.interface, 'input-code');
-		assert.deepEqual(field.options, { language: 'html' });
+		assert.equal(field.options?.language, 'html');
 		assert.notEqual(field.required, true);
 		assert.equal(field.nullable, true);
 	}
@@ -285,7 +470,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme'],
+		['id', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 

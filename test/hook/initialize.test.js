@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { runInitialization } from '../../src/shared/schema/initialize.ts';
-import { PDF_STUDIO_SCHEMA, THEME_SEEDS } from '../../src/shared/schema/definition.ts';
+import { PDF_STUDIO_SCHEMA, THEME_SEEDS, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
 import { getFailure, isReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { notReady } from '../../src/shared/errors.ts';
 
@@ -16,6 +16,7 @@ function fakeDirectus(initial = {}) {
 		collections: initial.collections ?? {},
 		relations: initial.relations ?? [],
 		items: initial.items ?? {},
+		translations: initial.translations ?? [],
 	};
 
 	function port({ writes = [], failOn = null, failure = 'boom' } = {}) {
@@ -37,6 +38,9 @@ function fakeDirectus(initial = {}) {
 						singleton: existing.singleton,
 						hasItems: (state.items[definition.collection] ?? []).length > 0,
 						fields: structuredClone(existing.fields),
+						note: existing.note ?? null,
+						translations: existing.translations ?? null,
+						sortField: existing.sortField ?? null,
 					};
 				}
 
@@ -49,24 +53,41 @@ function fakeDirectus(initial = {}) {
 				const fields = {};
 
 				for (const field of definition.fields) {
-					fields[field.field] = {
-						type: field.type,
-						interface: field.interface ?? null,
-						special: [...(field.special ?? [])],
-					};
+					fields[field.field] = fieldState(field);
 				}
 
-				state.collections[definition.collection] = { singleton: definition.singleton, fields };
+				state.collections[definition.collection] = {
+					singleton: definition.singleton,
+					fields,
+					note: definition.note,
+					translations: definition.translations ?? null,
+					sortField: definition.sortField ?? null,
+				};
 				state.items[definition.collection] = [];
 			},
 
 			async createField(collection, definition) {
 				record('createField', { collection, field: definition.field });
 
-				state.collections[collection].fields[definition.field] = {
-					type: definition.type,
-					interface: definition.interface ?? null,
-					special: [...(definition.special ?? [])],
+				state.collections[collection].fields[definition.field] = fieldState(definition);
+			},
+
+			async updateField(update) {
+				record('updateField', { collection: update.collection, field: update.definition.field });
+
+				const current = state.collections[update.collection].fields[update.definition.field];
+				state.collections[update.collection].fields[update.definition.field] = { ...current, ...fieldState(update.definition) };
+			},
+
+			async updateCollection(update) {
+				record('updateCollection', { collection: update.collection });
+
+				const current = state.collections[update.collection];
+				state.collections[update.collection] = {
+					...current,
+					...(update.note !== undefined ? { note: update.note } : {}),
+					...(update.translations !== undefined ? { translations: update.translations } : {}),
+					...(update.sortField !== undefined ? { sortField: update.sortField } : {}),
 				};
 			},
 
@@ -86,6 +107,16 @@ function fakeDirectus(initial = {}) {
 				state.items[collection] = [...(state.items[collection] ?? []), ...structuredClone(rows)];
 			},
 
+			async ensureTranslations(rows) {
+				const seen = new Set(state.translations.map((row) => `${row.language}:${row.key}`));
+				const missing = rows.filter((row) => !seen.has(`${row.language}:${row.key}`));
+
+				if (missing.length > 0) {
+					record('ensureTranslations', { collection: 'directus_translations' });
+					state.translations.push(...structuredClone(missing));
+				}
+			},
+
 			async ensureThemeDeleteRestricted() {
 				if (failOn === 'ensureThemeDeleteRestricted') throw new Error(failure);
 			},
@@ -93,6 +124,23 @@ function fakeDirectus(initial = {}) {
 	}
 
 	return { state, port };
+}
+
+function fieldState(field) {
+	return {
+		type: field.type,
+		interface: field.interface ?? null,
+		special: [...(field.special ?? [])],
+		options: field.options ?? null,
+		note: field.note ?? null,
+		translations: field.translations ?? null,
+		searchable: field.searchable ?? true,
+		hidden: field.hidden ?? false,
+		readonly: field.readonly ?? false,
+		nullable: field.nullable ?? true,
+		unique: field.unique ?? false,
+		indexed: field.indexed ?? false,
+	};
 }
 
 /** State of an instance where every collection and field already matches. */
@@ -104,14 +152,16 @@ function installedState() {
 		const fields = {};
 
 		for (const field of definition.fields) {
-			fields[field.field] = {
-				type: field.type,
-				interface: field.interface ?? null,
-				special: [...(field.special ?? [])],
-			};
+			fields[field.field] = fieldState(field);
 		}
 
-		collections[definition.collection] = { singleton: definition.singleton, fields };
+		collections[definition.collection] = {
+			singleton: definition.singleton,
+			fields,
+			note: definition.note,
+			translations: definition.translations ?? null,
+			sortField: definition.sortField ?? null,
+		};
 		items[definition.collection] = [];
 	}
 
@@ -125,7 +175,7 @@ function installedState() {
 		})),
 	);
 
-	return { collections, relations, items };
+	return { collections, relations, items, translations: structuredClone(TRANSLATION_STRINGS) };
 }
 
 function captureLogger() {
@@ -155,12 +205,20 @@ test('S3: a clean install creates the schema, seeds the nine presets and opens t
 			'createCollection:pdf_themes',
 			'createCollection:pdf_settings',
 			'createRelation:pdf_templates.theme',
+			'createRelation:pdf_templates.user_created',
+			'createRelation:pdf_templates.user_updated',
+			'createRelation:pdf_themes.user_created',
+			'createRelation:pdf_themes.user_updated',
+			'createRelation:pdf_settings.user_created',
+			'createRelation:pdf_settings.user_updated',
 			'seedItems:pdf_themes',
+			'ensureTranslations:directus_translations',
 		],
 	);
 	assert.equal(isReady(), true);
 	assert.equal(directus.state.items.pdf_themes.length, 9);
-	assert.equal(directus.state.relations.length, 1);
+	assert.equal(directus.state.translations.length, TRANSLATION_STRINGS.length);
+	assert.equal(directus.state.relations.length, 7);
 	assert.equal(directus.state.relations[0].relatedCollection, 'pdf_themes');
 	assert.deepEqual(directus.state.items.pdf_templates, [], 'no example templates are seeded');
 	assert.equal(directus.state.collections.pdf_templates.fields.css.interface, 'input-code');
@@ -180,6 +238,25 @@ test('S2: a failed theme-delete constraint transition keeps initialization unrea
 	assert.equal(entries.filter((entry) => entry.level === 'error').length, 1);
 });
 
+test('S19: existing translation strings are preserved while missing language rows are seeded', async () => {
+	resetReadiness();
+
+	const initial = installedState();
+	initial.translations = [{ key: 'pdf_studio.field.templates.html.note', language: 'es-MX', value: 'Custom operator wording' }];
+
+	const directus = fakeDirectus(initial);
+
+	await runInitialization(directus.port());
+
+	assert.equal(
+		directus.state.translations.find((row) => row.key === 'pdf_studio.field.templates.html.note' && row.language === 'es-MX')?.value,
+		'Custom operator wording',
+	);
+	assert.ok(directus.state.translations.some((row) => row.key === 'pdf_studio.field.templates.html.note' && row.language === 'en-US'));
+	assert.equal(directus.state.translations.length, TRANSLATION_STRINGS.length);
+	assert.equal(isReady(), true);
+});
+
 test('S3: a second run after a successful first run writes nothing', async () => {
 	resetReadiness();
 
@@ -194,7 +271,7 @@ test('S3: a second run after a successful first run writes nothing', async () =>
 	assert.deepEqual(secondRun, []);
 	assert.equal(isReady(), true);
 	assert.equal(directus.state.items.pdf_themes.length, 9, 'the presets are not duplicated');
-	assert.equal(directus.state.relations.length, 1);
+	assert.equal(directus.state.relations.length, 7);
 });
 
 test('S3: an edited preset theme survives a restart untouched', async () => {

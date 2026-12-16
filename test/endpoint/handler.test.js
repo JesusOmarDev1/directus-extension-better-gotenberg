@@ -219,6 +219,38 @@ test('S6: one record becomes one PDF with the filename the naming module builds'
 	assert.equal(httpCalls[0].url, 'http://gotenberg:3000/forms/chromium/convert/html');
 });
 
+test('S6: the endpoint can request a merged PDF for a selection', async () => {
+	const records = [
+		{ id: 'r1', title: 'Uno' },
+		{ id: 'r2', title: 'Dos' },
+	];
+	const batch = harness({ records });
+
+	const result = await streamDocument(
+		{ collection: 'invoices', ids: 'r1,r2', output: 'merged' },
+		{ data: batch.data, http: batch.http },
+	);
+
+	assert.equal(result.contentType, 'application/pdf');
+	assert.equal(result.count, 2);
+	assert.equal(batch.httpCalls.at(-1).url, 'http://gotenberg:3000/forms/pdf/pipe');
+});
+
+test('S6: an invalid output query is refused before reading anything', async () => {
+	const { data, http, httpCalls } = harness();
+
+	await assert.rejects(
+		() => streamDocument({ collection: 'invoices', ids: 'r1', output: 'pdf' }, { data, http }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_REQUEST_INVALID');
+			assert.match(error.message, /output/);
+			return true;
+		},
+	);
+
+	assert.deepEqual(httpCalls, []);
+});
+
 test('S6: several records become one ZIP, and pdf_settings.batch_size caps the selection', async () => {
 	const records = [
 		{ id: 'r1', title: 'Uno' },
@@ -274,6 +306,8 @@ test('S6: every diagnostic maps to one neutral status, and an unexpected error l
 		['PDF_STUDIO_INVALID_CONFIGURATION', 500],
 		['PDF_STUDIO_ENGINE_FAILED', 502],
 		['PDF_STUDIO_ENGINE_TIMEOUT', 504],
+		['PDF_STUDIO_FONT_CONFLICT', 500],
+		['PDF_STUDIO_THEME_IN_USE', 409],
 	];
 
 	for (const [code, status] of cases) {

@@ -1,6 +1,6 @@
 import { markFailed, markReady } from '../readiness.ts';
 import { applyPlan } from './apply.ts';
-import { PDF_STUDIO_SCHEMA } from './definition.ts';
+import { PDF_STUDIO_SCHEMA, TRANSLATION_STRINGS } from './definition.ts';
 import { createDirectusPort } from './directus.ts';
 import { describeConflicts, planSchema } from './plan.ts';
 import type { SchemaPort } from './apply.ts';
@@ -56,6 +56,7 @@ export async function runInitialization(port: SchemaPort, options: Initializatio
 
 		await applyPlan(plan, port);
 		await port.ensureThemeDeleteRestricted();
+		await port.ensureTranslations(TRANSLATION_STRINGS);
 		markReady();
 		logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
 	} catch (error) {
@@ -71,6 +72,8 @@ function summarize(plan: SchemaPlan): string {
 	const parts = [
 		`created ${plan.createCollections.length} collection(s)`,
 		`added ${plan.addFields.length} field(s)`,
+		`updated ${plan.updateFields.length} field(s)`,
+		`updated ${plan.updateCollections.length} collection(s)`,
 		`created ${plan.createRelations.length} relation(s)`,
 		`seeded ${plan.seedItems.reduce((total, batch) => total + batch.rows.length, 0)} preset theme(s)`,
 		`skipped ${plan.skip.collections.length} existing collection(s)`,

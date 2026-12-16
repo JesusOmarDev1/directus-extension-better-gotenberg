@@ -4,6 +4,10 @@ import type {
 	DesiredRelation,
 	DesiredSchema,
 	FieldAddition,
+	FieldUpdate,
+	CollectionUpdate,
+	CollectionTranslation,
+	FieldTranslation,
 	SchemaConflict,
 	SchemaPlan,
 	SchemaSnapshot,
@@ -22,6 +26,8 @@ import type {
 export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): SchemaPlan {
 	const createCollections: DesiredCollection[] = [];
 	const addFields: FieldAddition[] = [];
+	const updateFields: FieldUpdate[] = [];
+	const updateCollections: CollectionUpdate[] = [];
 	const createRelations: DesiredRelation[] = [];
 	const seedItems: SeedBatch[] = [];
 	const skip = { collections: [] as string[], fields: [] as string[], relations: [] as string[] };
@@ -56,6 +62,10 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 			continue;
 		}
 
+		const collectionUpdate = collectionUpdateFor(definition, existing);
+
+		if (collectionUpdate) updateCollections.push(collectionUpdate);
+
 		for (const field of definition.fields) {
 			const current = existing.fields[field.field];
 
@@ -71,6 +81,10 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 				conflicts.push(conflict);
 				continue;
 			}
+
+			const update = fieldUpdateFor(definition.collection, field, current);
+
+			if (update) updateFields.push(update);
 
 			skip.fields.push(location(definition.collection, field.field));
 		}
@@ -109,7 +123,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 		skip.collections.push(definition.collection);
 	}
 
-	return { createCollections, addFields, createRelations, seedItems, skip, conflicts };
+	return { createCollections, addFields, updateFields, updateCollections, createRelations, seedItems, skip, conflicts };
 }
 
 /**
@@ -160,6 +174,117 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 	}
 
 	return null;
+}
+
+function fieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot): FieldUpdate | null {
+	const translations = desired.translations ? mergeFieldTranslations(existing.translations, desired.translations) : undefined;
+	const options = desired.options ? { ...(existing.options ?? {}), ...desired.options } : undefined;
+	const metaDiffers =
+		(translations !== undefined && !sameFieldTranslations(existing.translations, translations)) ||
+		(options !== undefined && !sameJson(existing.options ?? {}, options)) ||
+		(desired.note !== undefined && existing.note !== desired.note) ||
+		(desired.searchable !== undefined && existing.searchable !== desired.searchable) ||
+		(desired.hidden !== undefined && existing.hidden !== desired.hidden) ||
+		(desired.readonly !== undefined && existing.readonly !== desired.readonly);
+	const schema = schemaDiffers(desired, existing);
+
+	if (!metaDiffers && !schema) return null;
+
+	return {
+		collection,
+		definition: {
+			...desired,
+			...(translations !== undefined ? { translations } : {}),
+			...(options !== undefined ? { options } : {}),
+		},
+		schema,
+	};
+}
+
+function schemaDiffers(desired: DesiredField, existing: FieldSnapshot): boolean {
+	if (desired.primaryKey) return false;
+
+	if (desired.nullable !== undefined && existing.nullable !== desired.nullable) return true;
+	if (desired.unique !== undefined && existing.unique !== desired.unique) return true;
+	if (desired.indexed !== undefined && existing.indexed !== desired.indexed) return true;
+
+	return false;
+}
+
+function collectionUpdateFor(definition: DesiredCollection, existing: SchemaSnapshot['collections'][string]): CollectionUpdate | null {
+	const translations = definition.translations
+		? mergeCollectionTranslations(existing.translations, definition.translations)
+		: undefined;
+	const sortField = definition.sortField && !existing.sortField ? definition.sortField : undefined;
+	const translationsChanged = translations !== undefined && !sameCollectionTranslations(existing.translations, translations);
+	const note = definition.note !== undefined && existing.note !== definition.note ? definition.note : undefined;
+
+	if (!translationsChanged && sortField === undefined && note === undefined) return null;
+
+	return {
+		collection: definition.collection,
+		...(note !== undefined ? { note } : {}),
+		...(translationsChanged ? { translations } : {}),
+		...(sortField !== undefined ? { sortField } : {}),
+	};
+}
+
+function mergeFieldTranslations(
+	existing: readonly FieldTranslation[] | null | undefined,
+	desired: readonly FieldTranslation[],
+): readonly FieldTranslation[] {
+	const byLanguage = new Map<string, FieldTranslation>();
+
+	for (const item of existing ?? []) byLanguage.set(item.language, item);
+	for (const item of desired) byLanguage.set(item.language, item);
+
+	return [...byLanguage.values()];
+}
+
+function mergeCollectionTranslations(
+	existing: readonly CollectionTranslation[] | null | undefined,
+	desired: readonly CollectionTranslation[],
+): readonly CollectionTranslation[] {
+	const byLanguage = new Map<string, CollectionTranslation>();
+
+	for (const item of existing ?? []) byLanguage.set(item.language, item);
+	for (const item of desired) byLanguage.set(item.language, item);
+
+	return [...byLanguage.values()];
+}
+
+function sameFieldTranslations(
+	existing: readonly FieldTranslation[] | null | undefined,
+	desired: readonly FieldTranslation[],
+): boolean {
+	if (!existing || existing.length !== desired.length) return false;
+
+	return desired.every((item) => existing.some((current) => current.language === item.language && current.translation === item.translation));
+}
+
+function sameCollectionTranslations(
+	existing: readonly CollectionTranslation[] | null | undefined,
+	desired: readonly CollectionTranslation[],
+): boolean {
+	if (!existing || existing.length !== desired.length) return false;
+
+	return desired.every((item) => existing.some((current) =>
+		current.language === item.language &&
+		current.translation === item.translation &&
+		current.singular === item.singular &&
+		current.plural === item.plural,
+	));
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+	return JSON.stringify(sortKeys(left)) === JSON.stringify(sortKeys(right));
+}
+
+function sortKeys(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(sortKeys);
+	if (value === null || typeof value !== 'object') return value;
+
+	return Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, sortKeys(entry)]));
 }
 
 function location(collection: string, field: string): string {

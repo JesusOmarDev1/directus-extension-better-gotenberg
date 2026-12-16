@@ -103,5 +103,21 @@ export default defineOperationApp({
 				},
 			},
 		},
+		{
+			field: 'persist',
+			name: 'Store output',
+			type: 'string',
+			meta: {
+				width: 'half',
+				interface: 'select-dropdown',
+				note: 'Whether the generated document is uploaded to Directus Files. Choose None when a downstream step only needs the Flow log; no file_id is returned.',
+				options: {
+					choices: [
+						{ text: 'Upload to Files (default)', value: 'files' },
+						{ text: 'None (report only)', value: 'none' },
+					],
+				},
+			},
+		},
 	],
 });

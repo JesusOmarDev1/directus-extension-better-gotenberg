@@ -146,3 +146,59 @@ test('S14: every newly catalogued key is present in both catalogs', () => {
 		assert.ok(key in esMX, `${key} is in the Spanish catalog`);
 	}
 });
+
+test('S17: item-action copy is catalogued in both locales and the Spanish labels are natural for es-MX', () => {
+	const interfaceKeys = [
+		'interface.preview',
+		'interface.download',
+		'interface.regenerate',
+		'interface.save_first',
+		'interface.loading_templates',
+		'interface.loading_preview',
+		'interface.generating_pdf',
+		'interface.dialog_preview_title',
+		'interface.dialog_regenerated_title',
+		'interface.close_preview',
+		'interface.close',
+		'interface.download_this_pdf',
+		'interface.open_new_tab',
+		'interface.template_label',
+		'interface.choose_template',
+		'interface.template_option',
+		'interface.no_templates',
+		'interface.list_incomplete',
+		'interface.list_failed',
+		'interface.preview_failed',
+		'interface.regenerate_failed',
+		'interface.download_failed',
+		'interface.generic_failed',
+		'interface.refresh_advisory',
+		'interface.regenerate_hint',
+	];
+
+	for (const key of interfaceKeys) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
+	}
+
+	assert.equal(t('es-MX', 'interface.preview'), 'Vista previa');
+	assert.equal(t('es-MX', 'interface.download'), 'Descargar PDF');
+	assert.equal(t('es-MX', 'interface.regenerate'), 'Regenerar');
+	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
+	assert.equal(t('es-MX', 'interface.template_option', { id: 7 }), 'Plantilla 7');
+});
+
+test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
+	const keys = ['layout.pdf.title', 'layout.pdf.hint', 'layout.pdf.merge', 'layout.pdf.zip', 'layout.pdf.zip_hint', 'layout.pdf.failed'];
+
+	for (const key of keys) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		if (key !== 'layout.pdf.title') assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
+	}
+
+	assert.equal(t('es-MX', 'layout.pdf.title'), 'PDF');
+	assert.equal(t('es-MX', 'layout.pdf.merge'), 'Combinar y descargar PDF');
+	assert.equal(t('es-MX', 'layout.pdf.zip'), 'Descargar ZIP');
+});

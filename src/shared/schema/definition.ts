@@ -1,5 +1,5 @@
 import { assertPresetSeeds } from './preset-css.ts';
-import type { DesiredSchema, ThemeSeed } from './types.ts';
+import type { DesiredField, DesiredRelation, DesiredSchema, ThemeSeed, TranslationSeed } from './types.ts';
 
 /**
  * The nine preset themes, matched to the families `fonts/` ships.
@@ -150,6 +150,192 @@ pre { overflow-x: auto; }
 
 assertPresetSeeds(THEME_SEEDS);
 
+const ES_MX = 'es-MX';
+const EN_US = 'en-US';
+
+const FIELD_TRANSLATIONS_EN: Record<string, string> = {
+	ID: 'ID',
+	'Fecha de creación': 'Created at',
+	'Fecha de actualización': 'Updated at',
+	'Creado por': 'Created by',
+	'Actualizado por': 'Updated by',
+	Orden: 'Sort',
+	Colección: 'Collection',
+	HTML: 'HTML',
+	CSS: 'CSS',
+	'HTML del encabezado': 'Header HTML',
+	'HTML del pie': 'Footer HTML',
+	Tema: 'Theme',
+	Nombre: 'Name',
+	Descripción: 'Description',
+	'URL de Gotenberg': 'Gotenberg URL',
+	'Prefijo de archivo': 'Filename prefix',
+	'Tamaño de lote': 'Batch size',
+	'Tiempo de espera (segundos)': 'Timeout (seconds)',
+};
+
+function fieldTranslation(translation: string): readonly { language: string; translation: string }[] {
+	return [
+		{ language: ES_MX, translation },
+		{ language: EN_US, translation: FIELD_TRANSLATIONS_EN[translation] ?? translation },
+	];
+}
+
+/**
+ * Translation Strings ($t:) for field notes and placeholders.
+ *
+ * Directus does not translate a field's `note` or `options.placeholder` through
+ * `meta.translations`; those strings have to be translation strings stored in
+ * `directus_translations` for the languages the bundle supports. The schema uses the
+ * `$t:<key>` form and initialization seeds both rows without replacing edits.
+ */
+const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
+	'pdf_studio.collection.templates.note': [
+		'Plantillas HTML que convierten registros de una colección en PDF.',
+		'HTML templates that turn records from a collection into PDFs.',
+	],
+	'pdf_studio.collection.themes.note': [
+		'Temas reutilizables por las plantillas. Nueve presets sembrados en la primera instalación.',
+		'Reusable themes for templates. Nine presets are seeded on first install.',
+	],
+	'pdf_studio.collection.settings.note': [
+		'Configuración global de PDF Studio.',
+		'Global PDF Studio settings.',
+	],
+	'pdf_studio.field.templates.collection.note': [
+		'Colección cuyos registros usa esta plantilla.',
+		'Collection whose records this template uses.',
+	],
+	'pdf_studio.field.templates.collection.placeholder': ['Ej. invoices', 'e.g. invoices'],
+	'pdf_studio.field.templates.html.note': [
+		'HTML de la plantilla, con la sintaxis de PDF Studio.',
+		'Template HTML using the PDF Studio syntax.',
+	],
+	'pdf_studio.field.templates.html.placeholder': ['HTML de la plantilla', 'Template HTML'],
+	'pdf_studio.field.templates.css.note': ['CSS propio de la plantilla.', 'Template-specific CSS.'],
+	'pdf_studio.field.templates.css.placeholder': ['CSS de la plantilla', 'Template CSS'],
+	'pdf_studio.field.templates.header_html.note': [
+		'Encabezado opcional, con la misma sintaxis que el cuerpo. Vacío significa sin encabezado.',
+		'Optional header using the same syntax as the body. Empty means no header.',
+	],
+	'pdf_studio.field.templates.header_html.placeholder': ['HTML opcional del encabezado', 'Optional header HTML'],
+	'pdf_studio.field.templates.footer_html.note': [
+		'Pie opcional, con la misma sintaxis que el cuerpo. Vacío significa sin pie.',
+		'Optional footer using the same syntax as the body. Empty means no footer.',
+	],
+	'pdf_studio.field.templates.footer_html.placeholder': ['HTML opcional del pie', 'Optional footer HTML'],
+	'pdf_studio.field.templates.theme.note': ['Tema aplicado a la plantilla.', 'Theme applied to the template.'],
+	'pdf_studio.field.templates.theme.placeholder': ['Selecciona un tema', 'Select a theme'],
+	'pdf_studio.field.themes.name.placeholder': ['Ej. Tema corporativo', 'e.g. Corporate theme'],
+	'pdf_studio.field.themes.description.placeholder': [
+		'Describe cuándo usar este tema',
+		'Describe when to use this theme',
+	],
+	'pdf_studio.field.themes.css.note': ['CSS del tema.', 'Theme CSS.'],
+	'pdf_studio.field.themes.css.placeholder': ['CSS del tema', 'Theme CSS'],
+	'pdf_studio.field.settings.gotenberg_url.note': [
+		'URL base del servicio Gotenberg, por ejemplo http://gotenberg:3000.',
+		'Base URL of the Gotenberg service, for example http://gotenberg:3000.',
+	],
+	'pdf_studio.field.settings.gotenberg_url.placeholder': ['http://gotenberg:3000', 'http://gotenberg:3000'],
+	'pdf_studio.field.settings.filename_prefix.note': [
+		'Prefijo de los archivos generados.',
+		'Prefix for generated filenames.',
+	],
+	'pdf_studio.field.settings.filename_prefix.placeholder': ['Ej. acme-', 'e.g. acme-'],
+	'pdf_studio.field.settings.batch_size.note': [
+		'Máximo de registros por ejecución.',
+		'Maximum records per run.',
+	],
+	'pdf_studio.field.settings.batch_size.placeholder': ['Ej. 50', 'e.g. 50'],
+	'pdf_studio.field.settings.timeout_seconds.note': [
+		'Segundos que puede tardar una conversión individual en Gotenberg.',
+		'Seconds a single Gotenberg conversion may take.',
+	],
+	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
+};
+
+export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TRANSLATION_TEXT).flatMap(([key, [es, en]]) => [
+	{ key, language: ES_MX, value: es },
+	{ key, language: EN_US, value: en },
+]);
+
+function tr(key: string): string {
+	if (!(key in TRANSLATION_TEXT)) throw new Error(`missing translation seed for ${key}`);
+
+	return `$t:${key}`;
+}
+
+/** The audit and ordering fields every owned collection carries, hidden from the form. */
+function auditFields(): readonly DesiredField[] {
+	return [
+		{
+			field: 'date_created',
+			type: 'timestamp',
+			interface: 'datetime',
+			special: ['date-created'],
+			readonly: true,
+			hidden: true,
+			searchable: false,
+			nullable: true,
+			translations: fieldTranslation('Fecha de creación'),
+		},
+		{
+			field: 'date_updated',
+			type: 'timestamp',
+			interface: 'datetime',
+			special: ['date-updated'],
+			readonly: true,
+			hidden: true,
+			searchable: false,
+			nullable: true,
+			translations: fieldTranslation('Fecha de actualización'),
+		},
+		{
+			field: 'user_created',
+			type: 'uuid',
+			interface: 'select-dropdown-m2o',
+			special: ['user-created'],
+			options: { template: '{{ first_name }} {{ last_name }}' },
+			readonly: true,
+			hidden: true,
+			searchable: false,
+			nullable: true,
+			indexed: true,
+			translations: fieldTranslation('Creado por'),
+		},
+		{
+			field: 'user_updated',
+			type: 'uuid',
+			interface: 'select-dropdown-m2o',
+			special: ['user-updated'],
+			options: { template: '{{ first_name }} {{ last_name }}' },
+			readonly: true,
+			hidden: true,
+			searchable: false,
+			nullable: true,
+			indexed: true,
+			translations: fieldTranslation('Actualizado por'),
+		},
+		{
+			field: 'sort',
+			type: 'integer',
+			interface: 'input',
+			hidden: true,
+			searchable: false,
+			nullable: true,
+			translations: fieldTranslation('Orden'),
+		},
+	];
+}
+
+function userAuditRelations(collection: string): readonly DesiredRelation[] {
+	return [
+		{ collection, field: 'user_created', relatedCollection: 'directus_users', onDelete: 'SET NULL', onUpdate: 'NO ACTION' },
+		{ collection, field: 'user_updated', relatedCollection: 'directus_users', onDelete: 'SET NULL', onUpdate: 'NO ACTION' },
+	];
+}
+
 /**
  * The schema S3 requires, and nothing more.
  *
@@ -163,112 +349,215 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 		collection: 'pdf_templates',
 		singleton: false,
 		icon: 'description',
-		note: 'Plantillas HTML que convierten registros de una colección en PDF.',
+		note: tr('pdf_studio.collection.templates.note'),
+		translations: [
+			{ language: ES_MX, translation: 'Plantillas PDF', singular: 'Plantilla PDF', plural: 'Plantillas PDF' },
+			{ language: EN_US, translation: 'PDF Templates', singular: 'PDF Template', plural: 'PDF Templates' },
+		],
+		sortField: 'sort',
 		fields: [
-			{ field: 'id', type: 'integer', interface: 'input', primaryKey: true, autoIncrement: true, hidden: true, readonly: true, nullable: false },
+			{
+				field: 'id',
+				type: 'integer',
+				interface: 'input',
+				primaryKey: true,
+				autoIncrement: true,
+				hidden: true,
+				readonly: true,
+				nullable: false,
+				searchable: false,
+				translations: fieldTranslation('ID'),
+			},
 			{
 				field: 'collection',
 				type: 'string',
 				interface: 'input',
+				options: { iconRight: 'folder', placeholder: tr('pdf_studio.field.templates.collection.placeholder') },
 				required: true,
 				nullable: false,
-				note: 'Colección cuyos registros usa esta plantilla.',
+				indexed: true,
+				note: tr('pdf_studio.field.templates.collection.note'),
+				translations: fieldTranslation('Colección'),
 			},
 			{
 				field: 'html',
 				type: 'text',
 				interface: 'input-code',
-				options: { language: 'html' },
-				note: 'HTML de la plantilla, con la sintaxis de PDF Studio.',
+				options: { language: 'html', iconRight: 'code', placeholder: tr('pdf_studio.field.templates.html.placeholder') },
+				searchable: false,
+				note: tr('pdf_studio.field.templates.html.note'),
+				translations: fieldTranslation('HTML'),
 			},
 			{
 				field: 'css',
 				type: 'text',
 				interface: 'input-code',
-				options: { language: 'css' },
-				note: 'CSS propio de la plantilla.',
+				options: { language: 'css', iconRight: 'code', placeholder: tr('pdf_studio.field.templates.css.placeholder') },
+				searchable: false,
+				note: tr('pdf_studio.field.templates.css.note'),
+				translations: fieldTranslation('CSS'),
 			},
 			{
 				field: 'header_html',
 				type: 'text',
 				interface: 'input-code',
-				options: { language: 'html' },
+				options: { language: 'html', iconRight: 'code', placeholder: tr('pdf_studio.field.templates.header_html.placeholder') },
 				nullable: true,
-				note: 'Encabezado opcional, con la misma sintaxis que el cuerpo. Vacío significa sin encabezado.',
+				searchable: false,
+				note: tr('pdf_studio.field.templates.header_html.note'),
+				translations: fieldTranslation('HTML del encabezado'),
 			},
 			{
 				field: 'footer_html',
 				type: 'text',
 				interface: 'input-code',
-				options: { language: 'html' },
+				options: { language: 'html', iconRight: 'code', placeholder: tr('pdf_studio.field.templates.footer_html.placeholder') },
 				nullable: true,
-				note: 'Pie opcional, con la misma sintaxis que el cuerpo. Vacío significa sin pie.',
+				searchable: false,
+				note: tr('pdf_studio.field.templates.footer_html.note'),
+				translations: fieldTranslation('HTML del pie'),
 			},
 			{
 				field: 'theme',
 				type: 'integer',
 				interface: 'select-dropdown-m2o',
-				options: { template: '{{ name }}' },
-				special: ['m2o'],
-				note: 'Tema aplicado a la plantilla.',
+				options: { template: '{{ name }}', iconRight: 'palette', placeholder: tr('pdf_studio.field.templates.theme.placeholder') },
+				 special: ['m2o'],
+				nullable: true,
+				indexed: true,
+				searchable: false,
+				note: tr('pdf_studio.field.templates.theme.note'),
+				translations: fieldTranslation('Tema'),
 			},
+			...auditFields(),
 		],
-		relations: [{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'pdf_themes' }],
+		relations: [
+			{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'pdf_themes' },
+			...userAuditRelations('pdf_templates'),
+		],
 	},
 	{
 		collection: 'pdf_themes',
 		singleton: false,
 		icon: 'palette',
-		note: 'Temas reutilizables por las plantillas. Nueve presets sembrados en la primera instalación.',
+		note: tr('pdf_studio.collection.themes.note'),
+		translations: [
+			{ language: ES_MX, translation: 'Temas PDF', singular: 'Tema PDF', plural: 'Temas PDF' },
+			{ language: EN_US, translation: 'PDF Themes', singular: 'PDF Theme', plural: 'PDF Themes' },
+		],
+		sortField: 'sort',
 		fields: [
-			{ field: 'id', type: 'integer', interface: 'input', primaryKey: true, autoIncrement: true, hidden: true, readonly: true, nullable: false },
-			{ field: 'name', type: 'string', interface: 'input', required: true, nullable: false },
-			{ field: 'description', type: 'text', interface: 'input-multiline' },
+			{
+				field: 'id',
+				type: 'integer',
+				interface: 'input',
+				primaryKey: true,
+				autoIncrement: true,
+				hidden: true,
+				readonly: true,
+				nullable: false,
+				searchable: false,
+				translations: fieldTranslation('ID'),
+			},
+			{
+				field: 'name',
+				type: 'string',
+				interface: 'input',
+				options: { iconRight: 'label', placeholder: tr('pdf_studio.field.themes.name.placeholder') },
+				required: true,
+				nullable: false,
+				unique: true,
+				translations: fieldTranslation('Nombre'),
+			},
+			{
+				field: 'description',
+				type: 'text',
+				interface: 'input-multiline',
+				options: { iconRight: 'notes', placeholder: tr('pdf_studio.field.themes.description.placeholder') },
+				nullable: true,
+				translations: fieldTranslation('Descripción'),
+			},
 			{
 				field: 'css',
 				type: 'text',
 				interface: 'input-code',
-				options: { language: 'css' },
-				note: 'CSS del tema.',
+				options: { language: 'css', iconRight: 'code', placeholder: tr('pdf_studio.field.themes.css.placeholder') },
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.themes.css.note'),
+				translations: fieldTranslation('CSS'),
 			},
-			{ field: 'date_created', type: 'timestamp', interface: 'datetime', special: ['date-created'], readonly: true },
-			{ field: 'date_updated', type: 'timestamp', interface: 'datetime', special: ['date-updated'], readonly: true },
+			...auditFields(),
 		],
+		relations: [...userAuditRelations('pdf_themes')],
 		seeds: THEME_SEEDS,
 	},
 	{
 		collection: 'pdf_settings',
 		singleton: true,
 		icon: 'settings',
-		note: 'Configuración global de PDF Studio.',
+		note: tr('pdf_studio.collection.settings.note'),
+		translations: [
+			{ language: ES_MX, translation: 'Configuración PDF Studio', singular: 'Configuración PDF Studio', plural: 'Configuración PDF Studio' },
+			{ language: EN_US, translation: 'PDF Studio Settings', singular: 'PDF Studio Settings', plural: 'PDF Studio Settings' },
+		],
+		sortField: 'sort',
 		fields: [
-			{ field: 'id', type: 'integer', interface: 'input', primaryKey: true, autoIncrement: true, hidden: true, readonly: true, nullable: false },
+			{
+				field: 'id',
+				type: 'integer',
+				interface: 'input',
+				primaryKey: true,
+				autoIncrement: true,
+				hidden: true,
+				readonly: true,
+				nullable: false,
+				searchable: false,
+				translations: fieldTranslation('ID'),
+			},
 			{
 				field: 'gotenberg_url',
 				type: 'string',
 				interface: 'input',
+				options: { iconRight: 'link', placeholder: tr('pdf_studio.field.settings.gotenberg_url.placeholder') },
 				required: true,
 				nullable: false,
-				note: 'URL base del servicio Gotenberg, por ejemplo http://gotenberg:3000.',
+				searchable: false,
+				note: tr('pdf_studio.field.settings.gotenberg_url.note'),
+				translations: fieldTranslation('URL de Gotenberg'),
 			},
 			{
 				field: 'filename_prefix',
 				type: 'string',
 				interface: 'input',
-				note: 'Prefijo de los archivos generados.',
+				options: { iconRight: 'tag', placeholder: tr('pdf_studio.field.settings.filename_prefix.placeholder') },
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.filename_prefix.note'),
+				translations: fieldTranslation('Prefijo de archivo'),
 			},
 			{
 				field: 'batch_size',
 				type: 'integer',
 				interface: 'input',
-				note: 'Máximo de registros por ejecución.',
+				options: { iconRight: 'numbers', placeholder: tr('pdf_studio.field.settings.batch_size.placeholder') },
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.batch_size.note'),
+				translations: fieldTranslation('Tamaño de lote'),
 			},
 			{
 				field: 'timeout_seconds',
 				type: 'integer',
 				interface: 'input',
-				note: 'Segundos que puede tardar una conversión individual en Gotenberg.',
+				options: { iconRight: 'timer', placeholder: tr('pdf_studio.field.settings.timeout_seconds.placeholder') },
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.timeout_seconds.note'),
+				translations: fieldTranslation('Tiempo de espera (segundos)'),
 			},
+			...auditFields(),
 		],
+		relations: [...userAuditRelations('pdf_settings')],
 	},
 ];

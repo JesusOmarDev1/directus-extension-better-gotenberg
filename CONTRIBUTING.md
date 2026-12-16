@@ -19,7 +19,7 @@ All four must pass before a change is proposed. Run them in this order; the firs
 | Tests | `node --test test/` | Behavior, through the public entry points of each entry. |
 | Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`; no emit. |
 | Build | `npm run build` | The bundle produces `dist/app.js` and `dist/api.js`. |
-| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: three entries and `host: ^12.2.0`. |
+| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: four entries (operation, endpoint, hook, interface) and `host: ^12.2.0`. |
 
 `npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
 commands without `npx`.

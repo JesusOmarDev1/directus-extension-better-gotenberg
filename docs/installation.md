@@ -18,7 +18,7 @@ npm run build
 ```
 
 The build writes `dist/` with `app.js` and `api.js`. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
 are declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
@@ -73,12 +73,12 @@ deliberately.
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and the four entries `generate-document` (operation),
-  `preview` (endpoint), `initialize` (hook), and `pdf-studio-actions` (interface).
+  `enabled: true`, `host: ^12.2.0` and the five entries `generate-document` (operation),
+  `preview` (endpoint), `initialize` (hook), `pdf-studio-actions` (interface), and `pdf-sidebar` (layout).
 - The API log shows the initialization line a few seconds after start:
 
   ```
-  [pdf-studio] schema ready: created 3 collection(s), added 0 field(s), created 1 relation(s), seeded 9 preset theme(s), skipped 0 existing collection(s)
+  [pdf-studio] schema ready: created 3 collection(s), added 0 field(s), updated 0 field(s), updated 0 collection(s), created 7 relation(s), seeded 9 preset theme(s), skipped 0 existing collection(s)
   ```
 
   A second start reports `created 0 … skipped 3 existing collection(s)`: initialization is

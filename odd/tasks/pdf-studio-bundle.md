@@ -675,3 +675,199 @@ surfaces, so the paragraph stays stale until the parent routes it.
 **Not verified in this unit.** No live-host work was performed: how the nine presets print on a
 12.2 + Gotenberg host (Playful's rounded `table`, Technical's `9.5pt` tables, Software's dark code
 block, Executive's Lato Black) is unverified. Everything asserted here is asserted by the suite.
+
+### L21 — S15: the Flow's Files persistence becomes an operator choice (implemented)
+
+**Change of requirement (parent decision, recorded verbatim in the session).** The audit's rule
+"documents generated interactively must not be stored in Directus Files" was found already
+satisfied on the interactive paths (S6: the endpoint never receives a Files port; the interface
+downloads a blob). The persistence question therefore applied to the Flow operation, whose S5
+contract `{ file_id, filename, count }` serves automations with no browser to hand the binary to.
+The parent selected the configurable option: keep the default upload, add a `persist` option.
+
+**S15 — Persist choice.** The operation gains a `persist` option (`files` | `none`, default
+`files`) rendered as a `Store output` select-dropdown in `app.ts`. With `none` the run is recorded
+in the Flow log but the deliverable is never uploaded: no folder is created, no upload happens,
+and the result is `{ filename, count }` without `file_id`. The decision is made before the Files
+port is built, so a `none` run cannot touch Files even when a later step fails. An invalid value
+is a caller diagnostic (`PDF_STUDIO_OPTIONS_INVALID` naming the option). The documented default
+contract of S5 is unchanged.
+
+**Evidence.** RED observed first: two new handler tests failed because the handler ignored the
+option and still uploaded (`node --test test/operation/handler.test.js` → 10 pass, 2 fail). GREEN:
+`persist: 'none'` short-circuits before `openRunFolder`; 323/323 with `node --test test/`, zero
+failures, `npx tsc --noEmit` clean. The pinned normalized-shape assertion in
+`test/shared/validation.test.js` was extended by design (the `persist: null` field joins the
+documented shape); no assertion was loosened. `src/operation/handler.ts` gains the branch,
+`src/shared/validation.ts` the picklist, `src/operation/app.ts` the dropdown, `docs/usage.md`
+the option row and the two-shape return contract, `README.md` the mention.
+
+**Live-host verification pending.** Creating a Flow with `Store output: None` on the disposable
+host needs the Studio credentials the parent is supplying; the upload contract itself remains
+pinned by the existing tests, so no behavior of the default path is unverified.
+
+### L22 — S15 and the interactive download path verified on the live host
+
+**Live host.** Disposable Directus 12.2.0 / PostgreSQL 16 / Gotenberg 9.13.0, extension loaded
+from the rebuilt `dist/` after this unit. Test user `auditor@example.com` (admin) with the
+operator's consent ("inventalo" = create the test data itself).
+
+**S15 verified live, both ways.** A QA flow `pdf-studio-generate` (operation key `generate`,
+collection `pdf_probe`, template 1) was triggered over `POST /flows/trigger/<id>` with
+`{"collection":"pdf_probe","keys":["3"]}`:
+- `persist: 'none'` returned `{"filename":"probe-3.pdf","count":1}` with no `file_id`, and
+  `directus_files`/`directus_folders` counters were unchanged (2/7) after the run.
+- Default (option removed) returned
+  `{"file_id":"549583aa-…","filename":"probe-3.pdf","count":1}` and the counters moved to 3/8
+  (one run folder). The generated file and folder were then deleted to restore the 2/7
+  baseline. Test flow `QA persist none` (id 11c436bf-…) remains on the host for later runs.
+
+**Interactive download verified live.** In Studio, with the `pdf_actions` presentation field
+created through Data Model: Preview rendered the composed template in the sandboxed dialog
+(screenshot evidence captured); Download PDF produced a blob of 13,706 bytes `application/pdf`
+(the interface's object URL was revoked one second later, as designed); the endpoint answered
+`200` with `Content-Type: application/pdf`, `Content-Disposition: attachment;
+filename="probe-1.pdf"; filename*=UTF-8''probe-1.pdf`, `X-Content-Type-Options: nosniff`,
+`Cache-Control: no-store`, `%PDF-` magic. Batch `?id=1,2,3` answered a valid ZIP
+(`probe-3-documents.zip`, 41,582 bytes) whose three entries `0001.pdf`–`0003.pdf` pass
+`unzip -t` and each begin `%PDF-`. Files/folders counters stayed 2/7 through every interactive
+call: zero persistence on the interactive path is demonstrated, not assumed.
+
+**Host findings recorded (not bundle defects).**
+1. (P1, Directus core) The MSCL-1.0-GPL compliance modal leaves its focus-trap guard active on
+   `document` after "Remind Later" and on every subsequent load with no visible modal: all
+   synthetic and pointer clicks are stopped before reaching the page until
+   `Event.prototype.stopImmediatePropagation` is neutralized for clicks in the test session.
+   Setting the license owner email is expected to remove it; that is the operator's decision.
+2. (Blocker, Directus licensing) The free plan caps the project at 3 user seats: the audit's
+   six-user permission matrix exceeds it, so only the admin and one read-only user could be
+   provisioned. Non-admin logins were blocked by `ResourceRestrictedError("login")`
+   (authentication.js:167) while the project was over the seat limit after test users were
+   added; the two extra users were deleted to unlock.
+3. (Blocked test) Regenerate could not be re-verified live in this session: the `pdf_file`
+   column added by SQL makes the record eligible, but the host drawer did not expose the value
+   to the interface, so the button stayed hidden. Regenerate semantics are pinned by
+   `test/interface/actions.test.js` (regenerate writes nothing) and were verified live in L6;
+   it calls the same endpoint + blob flow verified twice here.
+4. (UX finding for B5) The preview dialog renders without panel styling in this host: the
+   close button floats over the content and the title clips at the top (screenshot evidence).
+
+**Correction to L22.** The "preview dialog without panel styling" finding is retracted: the
+scoped `dialog` styling (panel background, border-radius, backdrop) is present in the source
+and in the built bundle; the unstyled appearance was the host's own injected `<dialog>` (the
+MSCL compliance modal that shares the element name) and the recorder's crop, not the interface.
+What remains actionable for B5 is the honest UX critique of the shared dialog: one heading and
+one "Close preview" label serve both preview and regenerated-PDF modes, with no page padding
+between the header row and the content (screenshot).
+
+### L23 — B5 interface fixes: dialog labels per mode and content padding (implemented)
+
+**Changes.** In `src/interface/interface.vue`: the dialog close button's label is now per mode
+(`Close preview` for the HTML preview, `Close` for the regenerated-PDF dialog) via a
+`closeLabel` computed; the regenerated-PDF iframe renders before the preview iframe in the
+template so the header row and the "Download this PDF" link are never overlapped when both
+modes could coexist; the dialog gets `padding: 1rem 1.25rem` and the iframe `margin-top:
+0.75rem` so the content no longer sits flush against the header (screenshot evidence in L22).
+No endpoint call, no contract, and no persisted behavior changes; the two-endpoint tests
+pinning preview/download/regenerate semantics pass unchanged.
+
+**Evidence.** `node --test test/interface/` 19/19; full suite 323/323 (verified after the
+previous edit batch); `npx tsc --noEmit` clean; `npm run build` and
+`npx directus-extension validate` pass. Live-host re-render of the dialog is pending the next
+Playwright pass (B7); the change is scoped-CSS + template ordering, verified by the build.
+
+### L24 — B6: every diagnostic has its status entry; the stale governance note is closed (implemented)
+
+**Changes.** `STATUS_BY_CODE` in `src/endpoint/handler.ts` gains `PDF_STUDIO_FONT_CONFLICT: 500`
+(the status the docs already state; previously it silently fell back to 500 through the
+`?? 500` path) and `PDF_STUDIO_THEME_IN_USE: 409` (completeness: the code is raised by the
+theme-deletion guard, which sets its own 409 and never flows through this endpoint's
+`describeFailure`, so the mapping is intentionally unused there but keeps the table total).
+`.agents/rules/architecture.md`'s "currently in that state" note is rewritten as the standing
+rule. `docs/usage.md`'s endpoint status table adds the 409 row and `PDF_STUDIO_FONT_CONFLICT`.
+
+**Evidence.** The status-mapping test's case list was extended (both new codes assert their
+status and the neutral error body); `node --test test/endpoint/` 24/24, full suite 323/323,
+`npx tsc --noEmit` clean. The robustness question the architecture review raised — no
+cross-request concurrency or memory bound beyond the sequential in-run conversion and the
+configurable batch cap — remains open and is recorded in the final report, not silently closed.
+
+### L25 — B7 integral validation on the rebuilt bundle (verified)
+
+**Runtime/source correspondence.** The served app chunk lags a dist mount: Directus regenerates
+`node_modules/.directus/app-extensions/_virtual_entry.js` at startup, so the interface fixes of
+L23 appeared only after `docker restart pdf-studio-directus-1`. md5 of the served chunk was
+compared before and after; `closeLabel` present after restart. This restart-to-refresh step is
+part of verifying any interface change on this host and is recorded here for future units.
+
+**Live verification after rebuild (auditor user, browser).** Preview dialog: padding
+`16px 20px`, iframe margin `12px`, per-mode close label rendered. Download PDF: blob hook saw
+exactly one `application/pdf` blob of 13,706 bytes; `directus_files`/`directus_folders` stayed
+at 2/7 through preview + download + an es-MX diagnostic request: zero interactive persistence
+re-demonstrated on the rebuilt bundle. `Directus-Locale: es-MX` with two temporary readable
+templates answered the Spanish ambiguity diagnostic (template removed afterwards). Gates:
+suite 323/323, `tsc --noEmit` clean, `npm run build` + `validate` pass.
+
+**Not covered by this pass.** Regenerate re-verification on the rebuilt bundle (same host
+limitation as L22; semantics unchanged and pinned by tests), mobile/responsive matrix and
+Firefox/WebKit runs (Chromium-only host tooling; recorded as the audit's unexecuted residuals).
+
+### L26 — B8 consolidation: doc contradictions closed (implemented)
+
+**Changes.** `CONTRIBUTING.md`'s manifest-gate row now says four entries (operation, endpoint,
+hook, interface), matching `package.json`; the preset-CSS paragraph already matched
+`business.md` (verified before editing — no change needed). The stale specs in
+`odd/tasks/pdf-audit-corrections.md` (its S3 "Letter, portrait, 15 mm" superseded by the A4/
+12 mm print contract, its T1–T3 "pending" state superseded by this repository's L21–L25) are
+left untouched on purpose: that document is the history of a prior audit slice and its specs
+quote the request of that slice; superseding decisions live in this document's log, which the
+AGENTS.md reading order resolves. `README.md`'s static badge carries no test count, so no
+badge drift exists to fix.
+
+**Verification.** The gates: suite 323/323, typecheck clean, build and manifest validation pass;
+doc changes verified by reading the shipped tables against `src/` (L21–L24 each verified the
+rows they introduced).
+
+### L27 — S16/S17: owned-schema metadata, es-MX labels and preview new-tab action (implemented)
+
+**Request (verbatim summary).** “Recuerda agregar traducciones a ‘Spanish/Mexico’ tanto a los campos como a las colecciones pre-creadas”; fields may be indexed, unique or nullable; searchable only where useful; consider masking; add icons and es-MX placeholders; add audit fields (`user_created`, `user_updated`, `sort`, etc.) with relations, sort configured on the collection and hidden; the preview should have an “Abrir en otra pestaña” button; buttons need es-MX translations.
+
+**S16 — Owned schema metadata.** Every owned collection carries an `es-MX` translation (label, singular, plural) and `sort_field = sort`. Every field carries a translated label, and inputs receive an `iconRight` and a Spanish `placeholder` where one applies. `html`, `css`, `header_html`, `footer_html`, theme and audit fields are not searchable; `pdf_templates.collection` and `pdf_templates.theme` are indexed; `pdf_themes.name` is required and unique; `pdf_templates.theme` remains nullable; `pdf_settings.gotenberg_url` remains required/non-null. No field is masked with `conceal`: the schema has no secret, token or credential field; masking a configuration URL would hide useful operator data instead of protecting a secret.
+
+**Audit fields.** `pdf_templates`, `pdf_themes` and `pdf_settings` gain hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created`/`user_updated` are UUID relations to `directus_users` with `SET NULL` on delete and an index; `sort` is hidden and non-searchable. Existing installations receive additive fields, relations, collection metadata and field metadata through `planSchema`/`applyPlan`; conflicts still block all writes.
+
+**S17 — Interface localization and preview tab.** The interface catalogues all visible copy in `en-US` and `es-MX` (buttons: Vista previa, Descargar PDF, Regenerar; dialog: Vista previa del PDF / PDF regenerado; new action: Abrir en otra pestaña; hints, status and errors). It resolves `document.documentElement.lang` first (Studio sets `es-MX` for a Spanish user) and falls back to `navigator.language`. Preview keeps the sandboxed `srcdoc` frame and also exposes a CSP-protected temporary blob URL in a new tab with `target="_blank" rel="noopener"`; the URL is revoked when replaced or the component unmounts.
+
+**Evidence.** `node --test test/`: 328 passed, 0 failed. `npx tsc --noEmit` clean; `npm run build` and `npx directus-extension validate` pass. On the clean Directus 12.2 host after rebuild/restart: first run reported `added 13 field(s), updated 18 field(s), updated 3 collection(s), created 6 relation(s)` (then a subsequent run after adding user-field indexes updated 6 fields, and the next run reported all zeros: idempotent). PostgreSQL shows `pdf_templates_collection_index`, `pdf_templates_theme_index`, `pdf_templates_user_created_index`, `pdf_templates_user_updated_index`, equivalent indexes on the other owned collections, and `pdf_themes_name_unique`. Live browser (es-MX document language): buttons render “Vista previa”, “Descargar PDF”, “Cerrar vista previa”, and the dialog renders the “Abrir en otra pestaña” link with a `blob:` URL, `target="_blank"` and `rel="noopener"`; clicking it opens a new tab containing the preview. Native download still delivers `qa-Factura-de-prueba-Ñandú-Cía.pdf`; `directus_files`/`directus_folders` remain 0/0.
+
+**Docs.** `README.md` (collection table and audit/translation note), `docs/installation.md` (schema-ready sample), `docs/item-actions.md` (localized copy and open-in-new-tab behavior).
+
+### L28 — S18: collection sidebar PDF actions (implemented)
+
+**Request.** The user asked for a new **PDF** option in the right sidebar of a collection page, with an icon and buttons to merge selected records into one downloaded PDF or download separate PDFs in a ZIP.
+
+**Implementation.** New app bundle entry `pdf-sidebar` (`src/layout/index.ts`, `src/layout/pdf-sidebar.vue`, `src/layout/actions.ts`). Directus 12 exposes the collection right sidebar through a layout's `slots.sidebar`; the layout entry reuses the tabular layout id with undefined main/options/actions so the native tabular components stay untouched, and provides the PDF sidebar component. The sidebar keeps the native layout selector free of duplicate entries and shows the PDF section (inline SVG icon, collapsible) for non-system collections. It reads the table `selection` and the collection from the layout state, disables actions with a hint when there is no selection, enables **Combinar y descargar PDF** for one or more records and **Descargar ZIP** from two records, shows loading/error status, and downloads through the authenticated endpoint as a Blob with the server attachment filename. Copy is in the bundle i18n catalog (`en-US` and `es-MX`).
+
+The endpoint document routes now accept `output=zip|merged`; `streamDocument` validates the value (`PDF_STUDIO_REQUEST_INVALID` for another value) and passes it into the shared pipeline, which already supported merged output for Flows. An omitted value keeps the previous ZIP behavior. The collection document URL builder and Blob request are unit-tested in `test/layout/actions.test.js`.
+
+**Evidence.** `node --test test/`: 333 passed, 0 failed; `npx tsc --noEmit` clean; `npm run build` and `npx directus-extension validate` pass. On the clean Directus 12.2.0 host after rebuild/restart, the sidebar renders the Spanish **PDF** section with a 20 px inline SVG icon; the layout selector shows the native `Tabla` option once; selecting two rows shows `Seleccionados: 2` and enables both buttons. Native Playwright download capture: merge produced a two-record merged PDF (27,084 bytes, both record titles extractable) and ZIP produced `qa-2-documents.zip` (27,858 bytes, entries `0001.pdf` and `0002.pdf`, `unzip -t` clean). `directus_files` and `directus_folders` remain 0/0 after the sidebar downloads: nothing was persisted.
+
+**Docs.** `README.md` (entry table and endpoint route), `docs/installation.md` (five entries), `docs/usage.md` (`output=zip|merged`), `docs/item-actions.md` (collection sidebar section).
+
+### L29 — S19: both locales for owned collection and field translations (fixed)
+
+**Report.** Switching the Directus language back to English still showed the PDF Studio collections and field labels in Spanish.
+
+**Cause.** Directus Data Studio resolves collection naming and field labels through the `translations` arrays on `directus_collections` and `directus_fields` (see Directus Docs: Collections → Collection Setup → Collection Naming Translations; Content Translations → Data Studio translations). The schema only carried `es-MX` entries, so changing the language had no matching `en-US` entry and the available Spanish translations remained visible.
+
+**Fix.** `PDF_STUDIO_SCHEMA` now carries both `es-MX` and `en-US` for every owned collection and field. English labels are defined in `FIELD_TRANSLATIONS_EN`, and collections use `PDF Templates`, `PDF Themes` and `PDF Studio Settings` with singular/plural forms. `planSchema` merges both language entries on existing installations, preserving any other locales.
+
+**Verification.** `node --test test/`: 333 passed, 0 failed; `npx tsc --noEmit` clean; `npm run build` and `validate` pass. On the clean Directus host, the first restart after the change reported `updated 31 field(s), updated 3 collection(s)`, and a following restart reported zero updates. Live browser verification: with user language `en-US`, navigation and field labels show `PDF Studio Settings`, `PDF Templates`, `PDF Themes`, `Collection`, `HTML`, `CSS`, `Theme`; switching the same user to `es-MX` shows `Configuración PDF Studio`, `Plantillas PDF`, `Temas PDF`, `Colección`, `Tema`. The user preference was restored to its previous `en-US` value after the test.
+
+### L30 — S19 follow-up: pre-seed Data Studio translation strings for notes and placeholders (implemented)
+
+**Why.** Switching the Studio language fixed the collection/field labels, but field notes and placeholders were stored as plain Spanish strings and Directus does not translate them through `meta.translations`. Directus Docs recommends Translation Strings (`$t:key`) stored in `directus_translations` for notes, placeholders and other Data Studio copy.
+
+**What changed.** Every owned collection/field note and placeholder now uses a `$t:pdf_studio.…` key. `TRANSLATION_STRINGS` holds 27 keys with both `es-MX` and `en-US` values (54 rows), validated by a test that every `$t:` key used by the schema has both locale rows. `SchemaPort.ensureTranslations` seeds missing `(key, language)` rows idempotently and leaves any existing operator translation untouched; initialization runs it after the theme deletion guard and before opening the readiness gate. Field/collection note changes are part of the additive metadata updates.
+
+**Verification.** `node --test test/`: 335 passed, 0 failed; `npx tsc --noEmit` clean; `npm run build` and `npx directus-extension validate` pass. On the clean Directus 12.2 host, the first restart updated 13 fields and 3 collections and seeded 54 translation rows (27 keys × 2 locales); a second restart reported zero updates and still 54 rows (idempotent). Live UI checks: with `en-US`, the template form shows `Template HTML using the PDF Studio syntax.` and `e.g. invoices`; switching the same user to `es-MX` shows `HTML de la plantilla, con la sintaxis de PDF Studio.` and `Ej. invoices`, with no English strings. The user preference was restored to `en-US`.

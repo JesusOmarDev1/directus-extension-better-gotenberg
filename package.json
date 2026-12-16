@@ -42,6 +42,11 @@
 				"type": "interface",
 				"name": "pdf-studio-actions",
 				"source": "src/interface/index.ts"
+			},
+			{
+				"type": "layout",
+				"name": "pdf-sidebar",
+				"source": "src/layout/index.ts"
 			}
 		],
 		"host": "^12.2.0"

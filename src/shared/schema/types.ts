@@ -6,11 +6,30 @@
  * module that narrows the real context into these shapes.
  */
 
+/** One translated label for a field or collection, as Directus stores it. */
+export type FieldTranslation = { language: string; translation: string };
+
+export type CollectionTranslation = {
+	language: string;
+	translation: string;
+	singular: string;
+	plural: string;
+};
+
 /** One existing field, as far as the decision depends on it. */
 export type FieldSnapshot = {
 	type: string;
 	interface: string | null;
 	special: readonly string[];
+	options?: Record<string, unknown> | null;
+	note?: string | null;
+	translations?: readonly FieldTranslation[] | null;
+	searchable?: boolean;
+	hidden?: boolean;
+	readonly?: boolean;
+	nullable?: boolean;
+	unique?: boolean;
+	indexed?: boolean;
 };
 
 /** One existing collection, as far as the decision depends on it. */
@@ -19,6 +38,9 @@ export type CollectionSnapshot = {
 	/** Whether the collection already holds at least one row. */
 	hasItems: boolean;
 	fields: Record<string, FieldSnapshot>;
+	note?: string | null;
+	translations?: readonly CollectionTranslation[] | null;
+	sortField?: string | null;
 };
 
 export type RelationSnapshot = {
@@ -43,10 +65,14 @@ export type DesiredField = {
 	options?: Record<string, unknown>;
 	special?: readonly string[];
 	note?: string;
+	translations?: readonly FieldTranslation[];
 	required?: boolean;
 	nullable?: boolean;
 	hidden?: boolean;
 	readonly?: boolean;
+	searchable?: boolean;
+	unique?: boolean;
+	indexed?: boolean;
 	primaryKey?: boolean;
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
@@ -57,6 +83,8 @@ export type DesiredRelation = {
 	collection: string;
 	field: string;
 	relatedCollection: string;
+	onDelete?: string;
+	onUpdate?: string;
 };
 
 /** A preset theme row, seeded when the theme collection is created. */
@@ -71,6 +99,8 @@ export type DesiredCollection = {
 	singleton: boolean;
 	icon: string;
 	note: string;
+	translations?: readonly CollectionTranslation[];
+	sortField?: string;
 	fields: readonly DesiredField[];
 	relations?: readonly DesiredRelation[];
 	seeds?: readonly ThemeSeed[];
@@ -92,6 +122,26 @@ export type FieldAddition = {
 	definition: DesiredField;
 };
 
+export type FieldUpdate = {
+	collection: string;
+	definition: DesiredField;
+	/** Whether the column flags changed and Directus must alter the column. */
+	schema: boolean;
+};
+
+export type CollectionUpdate = {
+	collection: string;
+	note?: string;
+	translations?: readonly CollectionTranslation[];
+	sortField?: string;
+};
+
+export type TranslationSeed = {
+	key: string;
+	language: string;
+	value: string;
+};
+
 export type SeedBatch = {
 	collection: string;
 	rows: readonly ThemeSeed[];
@@ -101,6 +151,8 @@ export type SeedBatch = {
 export type SchemaPlan = {
 	createCollections: readonly DesiredCollection[];
 	addFields: readonly FieldAddition[];
+	updateFields: readonly FieldUpdate[];
+	updateCollections: readonly CollectionUpdate[];
 	createRelations: readonly DesiredRelation[];
 	seedItems: readonly SeedBatch[];
 	skip: {

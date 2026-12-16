@@ -13,7 +13,7 @@ test('S1: the operation entry keeps its id and exposes a handler', () => {
 test('S4: the option surface keeps template and output and adds the run-time values', () => {
 	assert.deepEqual(
 		operationApp.options.map((option) => option.field),
-		['collection', 'ids', 'template', 'output', 'filename_suffix', 'locale'],
+		['collection', 'ids', 'template', 'output', 'filename_suffix', 'locale', 'persist'],
 	);
 
 	const template = operationApp.options.find((option) => option.field === 'template');

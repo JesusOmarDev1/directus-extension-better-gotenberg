@@ -1,4 +1,4 @@
-import type { DesiredCollection, DesiredField, DesiredRelation, DesiredSchema, SchemaPlan, SchemaSnapshot, ThemeSeed } from './types.ts';
+import type { CollectionUpdate, DesiredCollection, DesiredField, DesiredRelation, DesiredSchema, FieldUpdate, SchemaPlan, SchemaSnapshot, ThemeSeed, TranslationSeed } from './types.ts';
 
 /**
  * Everything the executor needs from the host. The Directus adapter implements it;
@@ -9,8 +9,11 @@ export type SchemaPort = {
 	readSnapshot(desired: DesiredSchema): Promise<SchemaSnapshot>;
 	createCollection(definition: DesiredCollection): Promise<void>;
 	createField(collection: string, definition: DesiredField): Promise<void>;
+	updateField(update: FieldUpdate): Promise<void>;
+	updateCollection(update: CollectionUpdate): Promise<void>;
 	createRelation(relation: DesiredRelation): Promise<void>;
 	seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void>;
+	ensureTranslations(rows: readonly TranslationSeed[]): Promise<void>;
 	ensureThemeDeleteRestricted(): Promise<void>;
 };
 
@@ -26,6 +29,8 @@ export async function applyPlan(plan: SchemaPlan, port: SchemaPort): Promise<voi
 
 	for (const definition of plan.createCollections) await port.createCollection(definition);
 	for (const addition of plan.addFields) await port.createField(addition.collection, addition.definition);
+	for (const update of plan.updateFields) await port.updateField(update);
+	for (const update of plan.updateCollections) await port.updateCollection(update);
 	for (const relation of plan.createRelations) await port.createRelation(relation);
 	for (const batch of plan.seedItems) await port.seedItems(batch.collection, batch.rows);
 }
