@@ -3,14 +3,16 @@
 Instructions for AI coding agents working in this repository. Human contributors want
 [CONTRIBUTING.md](CONTRIBUTING.md); operators want [README.md](README.md).
 
-This is a Directus 12 extension bundle: one Flow operation, one HTTP endpoint and one
-initialization hook that turn collection records into PDFs through Gotenberg.
+This is a Directus 12 extension bundle: one HTTP endpoint, one initialization hook, one item
+interface and one collection sidebar layout that turn collection records into PDFs through
+Gotenberg. It is download-only: there is no Flow operation, and no code path writes to Directus
+Files or Directus Folders.
 
 ## Where the truth lives
 
 1. **`odd/tasks/pdf-studio-bundle.md` is the spec.** Read it from the top and stop at
    `## Log`. Its `## Specs` (`S1`…`S9`) are authoritative, and the quoted strings, error
-   messages and examples in them are exact; a later unit (`S10`…`S13`) gets its spec inside the
+   messages and examples in them are exact; a later unit (`S10`…`S26`) gets its spec inside the
    log entry that introduces it. Everything from `## Log` down is append-only
    history: entries record what was decided, what was observed on a live host, and what was
    deliberately left out. Read the latest entries before changing behavior — an entry usually
@@ -25,7 +27,7 @@ initialization hook that turn collection records into PDFs through Gotenberg.
 
 ## The rule set
 
-[`.agents/rules/`](.agents/rules/README.md) is the rule set this file defers to: architecture
+[`.agents/rules/`](.agents/rules/) is the rule set this file defers to: architecture
 boundaries (`architecture.md`), conventions (`code.md`), product rules a refactor must not break
 (`business.md`) and the verification gates (`verification.md`). Precedence is the feature
 document's `## Specs` first, then `.agents/rules/`, then general style. The rules below are the short
@@ -39,11 +41,14 @@ node --test test/            # the suite; `npm test` is the same command
 npx tsc --noEmit             # types; `npm run typecheck`
 npm run build                # dist/app.js + dist/api.js
 npx directus-extension validate
+npm run test:e2e             # Playwright E2E against a disposable host
 ```
 
 The suite is plain `node:test` with no runner dependency, so a single file is
 `node --test test/render/fixture.test.js`. Node strips the TypeScript types of `src/` directly;
-there is no compile step for tests.
+there is no compile step for tests. `npm run test:e2e` runs the Playwright suite against a
+disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_EMAIL` and
+`PDF_STUDIO_E2E_PASSWORD`.
 
 ## Rules
 
@@ -61,6 +66,8 @@ there is no compile step for tests.
 - **Don't relax the document safety rules** in `src/generate/document.ts`: remote references
   are refused, `<script>` and inline handlers are stripped, and only validated `data:` images
   of an allowed type pass.
+- **Stay download-only.** No code path writes to `directus_files` or `directus_folders`; the
+  bundle has no Flow operation. A download is built in memory and returned.
 - **Never commit unless asked.** Leave the working tree for the caller to review; do not stage,
   commit, push or publish.
 - **English** in code, tests, comments and every artifact in this repository. Two exceptions are
@@ -77,10 +84,10 @@ there is no compile step for tests.
 | `src/render/` | The template syntax engine. Marker parsing and HTML escaping; no I/O. |
 | `src/generate/` | The shared pipeline: template and theme loading, document composition, Gotenberg calls, ZIP and merge, naming, diagnostics. |
 | `src/endpoint/` | `GET /pdf-studio/preview/…` and `GET /pdf-studio/document/…`. |
-| `src/operation/` | The `pdf-studio-generate` Flow operation (`app.ts` options, `api.ts` handler). |
-| `src/interface/` | The optional alias presentation interface for authenticated item preview and PDF download. |
+| `src/interface/` | The optional alias presentation interface: **Preview** and **Download PDF**, with the collection's readable templates listed by name. |
+| `src/layout/` | The collection sidebar layout: merged-PDF and ZIP downloads and the collection's template selector. |
 | `src/hook/` | Startup initialization, readiness gate, theme-deletion guard. |
-| `src/shared/` | Schema definition and initialization plan, i18n catalog, Valibot schemas, error codes. |
+| `src/shared/` | Schema definition and initialization plan, i18n catalog, Valibot schemas, batch ceiling (`limits.ts`), error codes. |
 | `test/` | Mirrors `src/`; every directory is behavior-level, not unit-per-function. |
 | `docs/` | The seven human pages linked from the README. |
 
@@ -92,8 +99,8 @@ absence as a missing dependency.
 
 - `README.md`, `docs/`, `DESIGN.md`, `CONTRIBUTING.md`, `SECURITY.md` and `AGENTS.md` are
   for humans: concise, direct, examples only where they carry information.
-- Every error code mentioned in docs must exist in `src/shared/errors.ts` with the status the
-  docs state.
+- Every error code mentioned in docs must exist in the source and in the endpoint status map,
+  with the status the docs state.
 - A syntax example in `docs/template-syntax.md` without a rendering test is a bug.
 - The feature document is append-only below the first `## Log` entry: add a new `L<n>` entry,
   never rewrite an earlier one.

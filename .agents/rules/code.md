@@ -7,8 +7,9 @@
   step for `src/`, and every relative import carries its extension (`./foo.ts`).
 - **Tabs for indentation**, single quotes, semicolons, as the existing files do. No formatter or
   linter is configured; match the file you are editing rather than introducing a style.
-- **Named exports.** The only default exports in the repository are the three bundle entries
-  (`defineEndpoint`, `defineOperationApi`, `defineHook`), because the host loads them that way.
+- **Named exports.** The only default exports in the repository are the four bundle entries
+  (`defineEndpoint`, `defineHook`, `defineInterface`, `defineLayout`), because the host loads them
+  that way.
 - **Comment the non-obvious, not the obvious.** A doc comment explains why a shape exists and
   what breaks if it changes — see `src/shared/readiness.ts` or `src/generate/accountable.ts`. The
   repository favours a short "why" over a long "what".
@@ -52,6 +53,8 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the spec before al
 - **Test scratch stays outside the worktree.** Use a fresh system temp directory, never a path
   inside the repository, and clean up what you created.
 - **No runner dependency.** Plain `node:test`; one file is `node --test test/render/fixture.test.js`.
+  The Playwright suite (`npm run test:e2e`) is the separate automated E2E gate and needs a
+  disposable host; the `node:test` suite still never boots Directus.
 
 ## Documentation is bound to tests
 
@@ -60,11 +63,13 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the spec before al
   `test/render/fixture.test.js`. Change one side without the other and the contract is broken even
   when the suite is green.
 - **A changed command, option or message updates its help text and its docs** in the same change:
-  the option surface in `src/operation/app.ts`, the page under `docs/`, the error table in
-  `docs/troubleshooting.md` when a code is added.
-- **Every error code in the docs exists in `src/shared/errors.ts`** with the status the docs state.
+  the interface field options in `src/interface/index.ts`, the Studio copy in the i18n catalog,
+  the page under `docs/`, the error table in `docs/troubleshooting.md` when a code is added.
+- **Every error code in the docs exists in the source** (`src/shared/errors.ts` and the
+  diagnostics modules) with the status the docs state.
 - **Do not write version claims you did not test.** Documented versions are the tested ones:
-  Directus `^12.2.0`, PostgreSQL only, Gotenberg 9.x.
+  Directus `^12.2.0` (tested on 12.2.0 and 12.6.1), PostgreSQL only, Gotenberg
+  9.x.
 
 ## Dependencies
 
@@ -84,8 +89,8 @@ purpose, so it is bundled into `dist/api.js`.
 [Conventional Commits](https://www.conventionalcommits.org/), in English, one logical change per
 commit: `feat(design): document the preset variables`,
 `fix(endpoint): answer 403 when a selected id is unreadable`. Scopes follow the directory or the
-concern: `render`, `generate`, `endpoint`, `operation`, `hook`, `schema`, `i18n`, `docs`, `test`,
-`build`, `deps`.
+concern: `render`, `generate`, `endpoint`, `interface`, `layout`, `hook`, `schema`, `i18n`,
+`docs`, `test`, `build`, `deps`.
 
 **Never commit, stage, tag or publish unless the caller asked for it.** Leave the working tree for
 review, and report the files you changed.

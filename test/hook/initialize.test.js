@@ -412,6 +412,58 @@ test('S10: a clean install creates both optional template blocks', async () => {
 	assert.equal(isReady(), true);
 });
 
+test('S21: a clean install creates the optional template name field', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+
+	await runInitialization(directus.port());
+
+	const name = directus.state.collections.pdf_templates.fields.name;
+
+	assert.equal(name.type, 'string');
+	assert.equal(name.interface, 'input');
+	assert.equal(name.nullable, true);
+	assert.equal(name.searchable, true);
+	assert.equal(name.note, '$t:pdf_studio.field.templates.name.note');
+	assert.equal(name.options?.placeholder, '$t:pdf_studio.field.templates.name.placeholder');
+	assert.equal(isReady(), true);
+});
+
+test('S21: an existing pdf_templates gains name additively without touching rows, and the upgrade is idempotent', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	delete state.collections.pdf_templates.fields.name;
+	state.items.pdf_templates = [
+		{ id: 1, collection: 'invoices', html: '<p>Hi</p>', css: '', theme: null },
+		{ id: 2, collection: 'quotes', html: '<p>Bye</p>', css: '', theme: null },
+	];
+
+	const before = structuredClone(state.items.pdf_templates);
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}.${write.field}`),
+		['createField:pdf_templates.name'],
+	);
+	assert.equal(directus.state.collections.pdf_templates.fields.name.interface, 'input');
+	assert.equal(directus.state.collections.pdf_templates.fields.name.nullable, true);
+	assert.deepEqual(directus.state.items.pdf_templates, before, 'existing template rows are untouched');
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
+	assert.deepEqual(directus.state.items.pdf_templates, before);
+});
+
 test('S10: an existing pdf_templates gains both blocks without being recreated', async () => {
 	resetReadiness();
 

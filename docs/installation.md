@@ -4,7 +4,7 @@
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested floor: 12.2.0) |
+| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 
@@ -18,13 +18,15 @@ npm run build
 ```
 
 The build writes `dist/` with `app.js` and `api.js`. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
-are declared under `directus:extension.entries`.
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
+(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`) are
+declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
 
 This is the supported path for this cycle. `docker-compose.yml` in this repository is the
-complete host: Directus 12.2.0, PostgreSQL 16 and Gotenberg 9.
+complete host: Directus 12.2.0 (the floor of the supported `^12.2.0` range; 12.6.1 is also
+verified), PostgreSQL 16 and Gotenberg 9.
 
 ```sh
 npm install && npm run build
@@ -73,8 +75,9 @@ deliberately.
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and the five entries `generate-document` (operation),
-  `preview` (endpoint), `initialize` (hook), `pdf-studio-actions` (interface), and `pdf-sidebar` (layout).
+  `enabled: true`, `host: ^12.2.0` and exactly four entries: `preview` (endpoint), `initialize`
+  (hook), `pdf-studio-actions` (interface) and `pdf-sidebar` (layout). There is no Flow
+  operation entry.
 - The API log shows the initialization line a few seconds after start:
 
   ```
@@ -88,7 +91,12 @@ deliberately.
 
 ## Optional item actions
 
-The bundle registers the **PDF Studio actions** interface. To place it on a record page, add an alias field under **Settings → Data Model → [collection] → Add Field → Presentation** and select the interface. See [Item actions](item-actions.md) for setup, permissions, and removal. The bundle does not add fields to user collections.
+The bundle registers the **PDF Studio actions** interface and the **PDF** collection sidebar
+layout. To place the item actions on a record page, add an alias field under **Settings → Data
+Model → [collection] → Add Field → Presentation** and select the interface. The sidebar section
+appears in the native tabular collection sidebar without adding fields. See
+[Item actions](item-actions.md) for setup, permissions, and removal. The bundle does not add
+fields to user collections.
 
 ## Reloading after a rebuild
 
@@ -104,9 +112,9 @@ does not match what the bundle needs, it writes **nothing** and closes the readi
 
 What you see:
 
-- Both the operation and the endpoint refuse to work. A generation fails with
-  `PDF_STUDIO_NOT_READY`; the endpoint answers `503` with
-  "the document schema has not been initialized".
+- The endpoint refuses to work: it answers `503` with `PDF_STUDIO_NOT_READY` and
+  "the document schema has not been initialized". The item interface and collection sidebar
+  show that same message.
 - The API log carries the exact conflict:
 
   ```
@@ -132,5 +140,6 @@ the only trigger.
 
 ## Removing the bundle
 
-Delete the mount from the compose file and restart Directus. The three collections and the
-generated files in Directus Files stay; the bundle never deletes them.
+Delete the mount from the compose file and restart Directus. The three collections and their
+rows stay; the bundle never deletes them. Nothing was ever written to Directus Files or
+Directus Folders, so there is nothing to clean up there.

@@ -1,11 +1,12 @@
 # Permissions
 
-Two audiences reach PDF Studio, and they need different grants.
+One audience reaches PDF Studio: a signed-in user calling the HTTP endpoint directly or through
+the bundle's Studio entries (the item actions interface and the collection sidebar). There is no
+Flow operation, and nothing is written to Directus Files or Directus Folders.
 
 | Audience | Path | Grants |
 | --- | --- | --- |
-| Content editor | HTTP endpoint (`/pdf-studio/…`) | read on the record collection, `pdf_templates`, `pdf_themes` |
-| Administrator / automation | Flow with the `PDF Studio: generate` operation | the same reads for the triggering user, plus create on `directus_files` and `directus_folders` |
+| Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes` |
 | Nobody | `pdf_settings` | never granted — generation reads it as system |
 
 ## The editor path
@@ -16,36 +17,23 @@ the records, the template, the theme, and any related items reached through a fi
 - No accountability on the request → `PDF_STUDIO_UNIDENTIFIED_REQUEST` (401). The endpoint
   refuses rather than falling back to a system read.
 - A selected id that comes back empty counts as **not readable**, not as an empty record:
-  `PDF_STUDIO_RECORD_UNREADABLE` (403), and nothing is generated or uploaded.
+  `PDF_STUDIO_RECORD_UNREADABLE` (403), and nothing is generated or returned.
 - A field the template reads but the editor's permissions hide fails the generation with
   `PDF_STUDIO_FIELD_UNAVAILABLE`. A hidden field is never rendered as empty.
 - A template without a readable theme fails with `PDF_STUDIO_THEME_UNAVAILABLE` (403).
   Select a readable theme or grant access to the existing one.
 - A template the editor cannot read is treated as missing: `PDF_STUDIO_INVALID_CONFIGURATION`.
 
-Editors need **no** permission on `directus_files` or `directus_folders`: the endpoint builds
-the document in memory and returns it, and never writes to Files. The optional PDF Studio
-alias presentation interface uses the same authenticated endpoint and adds no grants. It
-works for a saved record the user may read even if Studio disables editing; update permission
-is not required. The endpoint still checks the caller's record, template, and theme access.
+Editors need **no** permission on `directus_files`, `directus_folders` or `directus_flows`: the
+endpoint builds the document in memory and returns it, never writes to Files, and the bundle has
+no Flow operation. The optional **PDF Studio actions** interface and the **PDF** collection
+sidebar use the same authenticated endpoint and add no grants. The item interface works for a
+saved record the user may read even if Studio disables editing; update permission is not
+required. The endpoint still checks the caller's record, template, and theme access.
 See [Item actions](item-actions.md) for setup and removal.
 
 `pdf_templates` and `pdf_themes` are separate collections with separate policies, so a role can
 read the template it needs and only read the themes it may use.
-
-## The Flow path
-
-A Flow triggered from the collection page runs as the triggering user. That identity is used
-for every read **and** for the upload:
-
-- Read on the record collection, `pdf_templates` and `pdf_themes`, exactly as for the endpoint.
-- Create on `directus_files` and `directus_folders`. The operation creates the bundle's
-  `PDF Studio` folder (once) and one `run-<timestamp>` folder per run, then stores one file
-  inside it. Without those two permissions the run fails with `PDF_STUDIO_UPLOAD_FAILED` after
-  the conversion succeeded, and the run folder may be left behind, empty.
-
-The operation never replaces the trigger's identity: an administrative run keeps its own
-accountability, and a non-admin trigger keeps its own for every user data read.
 
 ## Why no content role gets `directus_flows`
 
@@ -57,24 +45,25 @@ consequence is blunt: a role with read on `directus_flows` sees **every** flow o
 and can trigger **every** flow, not just the PDF one. Without that read the user gets 403 on
 `GET /flows` and the Studio renders no trigger button at all.
 
-That is why this bundle sends editors to the endpoint and keeps Flows for administrators and
-automation. Do not grant `directus_flows` to a content role to get the button.
+That is why this bundle has no Flow operation and sends editors to the endpoint, the item
+interface and the collection sidebar. Do not grant `directus_flows` to a content role.
 
 ## `pdf_settings`
 
 `pdf_settings` is administrator-owned operational configuration: the Gotenberg URL, filename
-prefix, batch cap and timeout. Generation reads it as system in both paths. This is deliberate:
-
-- editors are not granted it, and do not need it;
-- a Flow triggered by a content user works without granting that user read on it.
+prefix, batch limit and timeout. Generation reads it as system. This is deliberate: editors are
+not granted it, and do not need it; their endpoint, interface and sidebar requests work without
+read access to it.
 
 The values are used only to call the engine and to build a filename; no diagnostic includes
-them.
+them. `batch_size` must be between 1 and 100 and can only lower the hard ceiling of 100 records
+per request (`MAX_BATCH_RECORDS`).
 
 ## Schema initialization
 
 Initialization is privileged and separate from rendering. While the readiness gate is closed,
-both paths fail closed:
+every path fails closed: the endpoint answers `503` with `PDF_STUDIO_NOT_READY`, and the item
+interface and collection sidebar surface that same message.
 
 - an administrator gets the exact conflict (collection, field, interface), because they can
   correct it;

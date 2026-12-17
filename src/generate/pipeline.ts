@@ -1,5 +1,6 @@
 import { renderTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
+import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
@@ -14,22 +15,21 @@ import type { DataPort, GenerateResult, RecordRow } from './types.ts';
 import type { HttpPort } from './gotenberg.ts';
 
 /**
- * The shared generation pipeline (T4).
+ * The shared generation pipeline.
  *
- * Both the operation and the endpoint call this function: it resolves the template,
- * reads the records and the theme with the caller's `DataPort` (which carries the
- * request accountability), renders, converts through `HttpPort`, and returns one
- * deliverable — a PDF, a merged PDF, or a ZIP of separate PDFs.
+ * The endpoint calls this function: it resolves the template, reads the records and
+ * the theme with the caller's `DataPort` (which carries the request accountability),
+ * renders, converts through `HttpPort`, and returns one deliverable — a PDF, a merged
+ * PDF, or a ZIP of separate PDFs.
  *
  * It performs no I/O itself and owns no host state: everything leaves as the return
- * value, so a failure anywhere discards the whole run and the caller has nothing to
- * upload.
+ * value, so a failure anywhere discards the whole run and the caller receives no bytes.
  */
 
 export type GenerateRequest = {
 	collection: string;
 	ids: readonly string[];
-	/** The operation's template option; empty resolves from the record collection. */
+	/** The template query value; empty resolves from the record collection. */
 	templateId?: string | null;
 	/** `zip` (default) keeps one PDF per record; `merged` asks the engine to merge. */
 	output?: 'zip' | 'merged' | string | null;
@@ -73,13 +73,17 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// The row is untyped at the boundary, so it is parsed before a single value is used
 	// (S12); a malformed setting is reported by field instead of reaching the engine.
 	const settings = parsePdfSettings(row);
+	const configuredBatchSize = settings.batch_size;
+	const batchLimit = typeof configuredBatchSize === 'number' && configuredBatchSize > 0 && configuredBatchSize < MAX_BATCH_RECORDS
+		? configuredBatchSize
+		: MAX_BATCH_RECORDS;
+
+	if (ids.length > batchLimit) {
+		throw batchTooLarge(ids.length, batchLimit, locale);
+	}
+
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url, locale);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
-	const batchSize = settings.batch_size;
-
-	if (typeof batchSize === 'number' && batchSize > 0 && ids.length > batchSize) {
-		throw batchTooLarge(ids.length, batchSize, locale);
-	}
 
 	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId, locale });
 	const theme = await loadTheme(dependencies.data, template.theme, locale);

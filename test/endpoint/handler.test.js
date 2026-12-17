@@ -233,6 +233,7 @@ test('S6: the endpoint can request a merged PDF for a selection', async () => {
 
 	assert.equal(result.contentType, 'application/pdf');
 	assert.equal(result.count, 2);
+	assert.equal(result.filename, 'acme-2-documents.pdf');
 	assert.equal(batch.httpCalls.at(-1).url, 'http://gotenberg:3000/forms/pdf/pipe');
 });
 
@@ -271,12 +272,44 @@ test('S6: several records become one ZIP, and pdf_settings.batch_size caps the s
 		() => streamDocument({ collection: 'invoices', ids: ['r1', 'r2'] }, { data: capped.data, http: capped.http }),
 		(error) => {
 			assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
-			assert.match(error.message, /batch_size/);
+			assert.match(error.message, /limit is 1/);
 			return true;
 		},
 	);
 
 	assert.deepEqual(capped.httpCalls, [], 'a selection over the cap never reaches the engine');
+});
+
+test('S23: the endpoint accepts 100 records and refuses 101 with 413 before template or record reads', async () => {
+	const ids = Array.from({ length: 101 }, (unused, index) => `r${index + 1}`);
+	const records = ids.map((id) => ({ id, title: `Record ${id}` }));
+
+	const accepted = harness({ records: records.slice(0, 100) });
+	const acceptedResult = await streamDocument(
+		{ collection: 'invoices', ids: ids.slice(0, 100) },
+		{ data: accepted.data, http: accepted.http },
+	);
+
+	assert.equal(acceptedResult.count, 100);
+	assert.equal(acceptedResult.contentType, 'application/zip');
+	assert.equal(acceptedResult.filename, 'acme-100-documents.zip');
+	assert.equal(accepted.httpCalls.length, 100);
+
+	const refused = harness({ records });
+	await assert.rejects(
+		() => streamDocument({ collection: 'invoices', ids }, { data: refused.data, http: refused.http }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+			assert.equal(describeFailure(error).status, 413);
+			assert.match(error.message, /selected 101 records/);
+			assert.match(error.message, /limit is 100/);
+			return true;
+		},
+	);
+
+	assert.deepEqual(refused.data.calls.templatesForCollection, [], 'no template is read above the hard ceiling');
+	assert.deepEqual(refused.data.calls.records, [], 'no record is read above the hard ceiling');
+	assert.deepEqual(refused.httpCalls, [], 'nothing reaches the engine');
 });
 
 test('S6: the query selection accepts a repeated value and a comma separated list', () => {

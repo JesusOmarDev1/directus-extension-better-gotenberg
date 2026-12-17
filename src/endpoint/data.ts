@@ -11,8 +11,7 @@ import type { DataPort } from '../generate/types.ts';
  * that is not readable is refused instead of silently rendered. See that module for
  * the full reasoning, including the observed failures that motivated the split.
  *
- * This wrapper only exists to keep the endpoint's import surface local; the operation
- * consumes the shared port through `../operation/data.ts` the same way.
+ * This wrapper only exists to keep the endpoint's import surface local.
  */
 export type DataContextLike = {
 	services: unknown;

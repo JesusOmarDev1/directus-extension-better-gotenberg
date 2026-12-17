@@ -33,9 +33,11 @@ test('S11: t renders the requested locale and interpolates named parameters', ()
 	const spanish = t('es-MX', 'batch.too.large', { selected: 3, maximum: 2 });
 
 	assert.match(english, /selected 3 records/);
-	assert.match(english, /allows 2/);
+	assert.match(english, /limit is 2/);
 	assert.match(spanish, /3 registros/);
-	assert.match(spanish, /permite 2/);
+	assert.match(spanish, /límite es 2/);
+	assert.doesNotMatch(english, /batch_size/, 'the message states the effective limit generically');
+	assert.doesNotMatch(spanish, /batch_size/, 'the Spanish message states the effective limit generically');
 	assert.doesNotMatch(spanish, /selected/, 'the Spanish message is not the English one');
 	assert.notEqual(english, spanish, 'the same key renders differently per locale');
 });
@@ -151,29 +153,24 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 	const interfaceKeys = [
 		'interface.preview',
 		'interface.download',
-		'interface.regenerate',
 		'interface.save_first',
 		'interface.loading_templates',
 		'interface.loading_preview',
 		'interface.generating_pdf',
 		'interface.dialog_preview_title',
-		'interface.dialog_regenerated_title',
 		'interface.close_preview',
-		'interface.close',
-		'interface.download_this_pdf',
 		'interface.open_new_tab',
 		'interface.template_label',
 		'interface.choose_template',
 		'interface.template_option',
+		'interface.default_template_hint',
 		'interface.no_templates',
 		'interface.list_incomplete',
 		'interface.list_failed',
 		'interface.preview_failed',
-		'interface.regenerate_failed',
 		'interface.download_failed',
 		'interface.generic_failed',
 		'interface.refresh_advisory',
-		'interface.regenerate_hint',
 	];
 
 	for (const key of interfaceKeys) {
@@ -184,13 +181,36 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 
 	assert.equal(t('es-MX', 'interface.preview'), 'Vista previa');
 	assert.equal(t('es-MX', 'interface.download'), 'Descargar PDF');
-	assert.equal(t('es-MX', 'interface.regenerate'), 'Regenerar');
 	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
 	assert.equal(t('es-MX', 'interface.template_option', { id: 7 }), 'Plantilla 7');
+
+	for (const removed of ['interface.regenerate', 'interface.dialog_regenerated_title', 'interface.regenerate_failed', 'interface.regenerate_hint']) {
+		assert.equal(removed in enUS, false, `${removed} is removed from en-US`);
+		assert.equal(removed in esMX, false, `${removed} is removed from es-MX`);
+	}
+	assert.equal('upload.failed' in enUS, false, 'upload copy is removed from en-US');
+	assert.equal('upload.failed' in esMX, false, 'upload copy is removed from es-MX');
 });
 
 test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
-	const keys = ['layout.pdf.title', 'layout.pdf.hint', 'layout.pdf.merge', 'layout.pdf.zip', 'layout.pdf.zip_hint', 'layout.pdf.failed'];
+	const keys = [
+		'layout.pdf.title',
+		'layout.pdf.hint',
+		'layout.pdf.selected',
+		'layout.pdf.merge',
+		'layout.pdf.zip',
+		'layout.pdf.zip_hint',
+		'layout.pdf.failed',
+		'layout.pdf.loading_templates',
+		'layout.pdf.no_templates',
+		'layout.pdf.template_list_failed',
+		'layout.pdf.template_label',
+		'layout.pdf.choose_template',
+		'layout.pdf.output_single',
+		'layout.pdf.output_merged',
+		'layout.pdf.output_zip',
+		'layout.pdf.batch_too_large',
+	];
 
 	for (const key of keys) {
 		assert.ok(key in enUS, `${key} exists in en-US`);
@@ -201,4 +221,6 @@ test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 	assert.equal(t('es-MX', 'layout.pdf.title'), 'PDF');
 	assert.equal(t('es-MX', 'layout.pdf.merge'), 'Combinar y descargar PDF');
 	assert.equal(t('es-MX', 'layout.pdf.zip'), 'Descargar ZIP');
+	assert.match(t('en-US', 'layout.pdf.output_zip', { count: 4 }), /4 documents/);
+	assert.match(t('es-MX', 'layout.pdf.batch_too_large', { count: 101, maximum: 100 }), /101.*100/);
 });

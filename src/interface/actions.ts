@@ -1,5 +1,5 @@
-import { resolveLocale } from '../shared/i18n/index.ts';
-import type { Locale } from '../shared/i18n/index.ts';
+import { resolveLocale, t } from '../shared/i18n/index.ts';
+import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 
 export type TemplateChoice = { id: string };
 
@@ -77,8 +77,8 @@ export function suggestedFilename(disposition: string | null): string {
 	return name;
 }
 
-export type ItemAction = 'preview' | 'download' | 'regenerate';
-export type TemplateRow = { id: string | number; collection: string };
+export type ItemAction = 'preview' | 'download';
+export type TemplateRow = { id: string | number; name?: string | null; collection: string };
 export type ApiResponse = { data: unknown; headers?: Record<string, string> };
 export type ApiClient = {
 	get(url: string, config?: Record<string, unknown>): Promise<ApiResponse>;
@@ -86,15 +86,29 @@ export type ApiClient = {
 	patch?(url: string, body: unknown): Promise<unknown>;
 };
 
+/** The selector label: the template name when non-empty, else the localized `Template {id}`. */
+export function templateOptionLabel(row: Pick<TemplateRow, 'id' | 'name'>, locale?: unknown): string {
+	const name = typeof row.name === 'string' ? row.name.trim() : '';
+
+	return name !== '' ? name : t(locale, 'interface.template_option', { id: row.id });
+}
+
 export class ItemActionError extends Error {
 	readonly reason: 'unsaved' | 'no-templates' | 'template-list' | 'template-list-incomplete' | 'action-failed';
 	/** The HTTP status the endpoint answered, when the client exposed one. */
 	readonly status: number | null;
+	/** The localized endpoint message, when the failure carried a JSON error body. */
+	readonly serverMessage: string | null;
 
-	constructor(reason: 'unsaved' | 'no-templates' | 'template-list' | 'template-list-incomplete' | 'action-failed', status: number | null = null) {
+	constructor(
+		reason: 'unsaved' | 'no-templates' | 'template-list' | 'template-list-incomplete' | 'action-failed',
+		status: number | null = null,
+		serverMessage: string | null = null,
+	) {
 		super(reason);
 		this.reason = reason;
 		this.status = status;
+		this.serverMessage = serverMessage;
 	}
 }
 
@@ -113,14 +127,6 @@ export function versionMismatchAdvisory(status: unknown): string | null {
 	return status === 404 ? VERSION_MISMATCH_ADVISORY : null;
 }
 
-/** The HTTP status of a failed API call, when the client exposed one. */
-function failureStatus(error: unknown): number | null {
-	const candidate = error as { response?: { status?: unknown }; status?: unknown } | null | undefined;
-	const status = candidate?.response?.status ?? candidate?.status;
-
-	return typeof status === 'number' ? status : null;
-}
-
 /** A field-options object, whatever the host handed over. */
 function fieldOptions(options: unknown): Record<string, unknown> {
 	const candidate = options as Record<string, unknown> | null | undefined;
@@ -132,106 +138,6 @@ function textValue(value: unknown): string | null {
 	const text = typeof value === 'string' ? value.trim() : '';
 
 	return text === '' ? null : text;
-}
-
-/** The default file field the Flow links a generated PDF into (S1, S15). */
-export const DEFAULT_LINKED_FILE_FIELD = 'pdf_file';
-
-/**
- * The record field holding the linked PDF (S15).
- *
- * Read from the field options the operator saved; an absent or blank value means the
- * documented default, never an unset state the component has to guard against.
- */
-export function linkedFileField(options: unknown): string {
-	const configured = textValue(fieldOptions(options)['linked_file_field']);
-
-	return configured ?? DEFAULT_LINKED_FILE_FIELD;
-}
-
-/** One payload value, read only when the field name itself is configured. */
-function itemValue(item: unknown, fieldName: string): unknown {
-	if (fieldName === '') return undefined;
-
-	const payload = item as Record<string, unknown> | null | undefined;
-	if (payload === null || typeof payload !== 'object') return undefined;
-
-	return payload[fieldName];
-}
-
-function fileRecord(value: unknown): Record<string, unknown> | null {
-	const record = value as Record<string, unknown> | null | undefined;
-
-	return record !== null && typeof record === 'object' && !Array.isArray(record) ? record : null;
-}
-
-/**
- * The linked file id the item payload already carries (S15).
- *
- * The payload holds either the id (a plain field value) or the expanded file record.
- * Both shapes are read from what the interface received; no request is made to
- * resolve a file, so nothing here can fail on a permission it does not have.
- */
-export function linkedFileId(item: unknown, fieldName: string): string | null {
-	const value = itemValue(item, fieldName);
-
-	if (typeof value === 'string') return textValue(value);
-
-	const record = fileRecord(value);
-
-	return record === null ? null : textValue(record['id']);
-}
-
-export type LinkedPdfFile = { id: string; title: string | null; modifiedOn: string | null };
-
-/**
- * The linked file's metadata, as the item payload carries it (S15).
- *
- * `null` is the silent, expected answer: an unexpanded id, an absent field or a field
- * this requester cannot read all mean "show nothing", never an error and never an
- * extra permission request.
- */
-export function linkedFileMetadata(item: unknown, fieldName: string): LinkedPdfFile | null {
-	const record = fileRecord(itemValue(item, fieldName));
-	if (record === null) return null;
-
-	const id = linkedFileId(item, fieldName);
-	if (id === null) return null;
-
-	return {
-		id,
-		title: textValue(record['title']) ?? textValue(record['filename_download']) ?? textValue(record['filename']),
-		modifiedOn: textValue(record['modified_on']) ?? textValue(record['uploaded_on']),
-	};
-}
-
-/** A date rendered for the resolved locale, or `null` when it is not a date at all. */
-function displayDate(value: string, locale: Locale): string | null {
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) return null;
-
-	try {
-		return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
-	} catch {
-		return null;
-	}
-}
-
-/**
- * The one line rendered beside the actions: title and last-modified date (S15).
- *
- * A missing title or an unusable date is simply left out; when nothing at all can be
- * shown the answer is `null`, so the component renders nothing instead of an empty
- * placeholder.
- */
-export function linkedFileLabel(file: LinkedPdfFile | null, locale?: unknown): string | null {
-	if (file === null) return null;
-
-	const resolved = resolveLocale(locale);
-	const modified = file.modifiedOn === null ? null : displayDate(file.modifiedOn, resolved);
-	const parts = [file.title, modified].filter((part): part is string => part !== null && part !== '');
-
-	return parts.length === 0 ? null : parts.join(' · ');
 }
 
 /** The default template an operator saved into the field options (S15). */
@@ -301,11 +207,6 @@ export async function persistDefaultTemplate(
 	}
 }
 
-/** Whether the item already carries the linked PDF a Regenerate would refresh (S15). */
-export function canRegenerate(item: unknown, fieldName: string): boolean {
-	return linkedFileId(item, fieldName) !== null;
-}
-
 export async function requestItemDocument(
 	api: ApiClient,
 	request: {
@@ -315,6 +216,8 @@ export async function requestItemDocument(
 		selectedTemplate: string | number;
 		/** The field-level default, used only while it is still readable (S15). */
 		defaultTemplate?: string | number | null;
+		/** The resolved UI locale, sent as `Directus-Locale` (S22). */
+		locale?: string | null;
 	},
 ): Promise<{ choices: TemplateRow[]; requiresChoice: boolean; templateId?: string; response?: ApiResponse }> {
 	if (!request.id || request.id === '+') throw new ItemActionError('unsaved');
@@ -325,7 +228,7 @@ export async function requestItemDocument(
 		choices = await fetchAllTemplatePages(async (offset, limit) => {
 			const response = await api.get('/items/pdf_templates', { params: {
 				filter: { collection: { _eq: request.collection } },
-				fields: ['id', 'collection'], limit, offset, meta: 'filter_count',
+				fields: ['id', 'name', 'collection'], limit, offset, meta: 'filter_count',
 			} });
 			const result = response.data as { data?: unknown; meta?: { filter_count?: number | null } };
 			if (!Array.isArray(result?.data)) throw new Error('The readable PDF templates could not be listed.');
@@ -336,7 +239,12 @@ export async function requestItemDocument(
 			};
 		}, 100, 100);
 	} catch (error) {
-		throw new ItemActionError(error instanceof Error && error.message.includes('completely') ? 'template-list-incomplete' : 'template-list');
+		const serverMessage = await extractApiErrorMessage(error);
+		throw new ItemActionError(
+			error instanceof Error && error.message.includes('completely') ? 'template-list-incomplete' : 'template-list',
+			apiFailureStatus(error),
+			serverMessage,
+		);
 	}
 
 	if (choices.length === 0) throw new ItemActionError('no-templates');
@@ -348,13 +256,17 @@ export async function requestItemDocument(
 	if (!automatic && !selected) return { choices, requiresChoice: true };
 
 	const templateId = automatic?.id ?? selected!;
+	const locale = resolveLocale(request.locale);
 
 	try {
 		const url = endpointUrl('', request.action === 'preview' ? 'preview' : 'document', request.collection, request.id, templateId);
-		const response = await api.get(url, { responseType: request.action === 'preview' ? 'text' : 'blob' });
+		const response = await api.get(url, {
+			responseType: request.action === 'preview' ? 'text' : 'blob',
+			headers: { 'Directus-Locale': locale },
+		});
 
 		return { choices, requiresChoice: false, templateId, response };
 	} catch (error) {
-		throw new ItemActionError('action-failed', failureStatus(error));
+		throw new ItemActionError('action-failed', apiFailureStatus(error), await extractApiErrorMessage(error));
 	}
 }

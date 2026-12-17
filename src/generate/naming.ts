@@ -1,11 +1,12 @@
 /**
  * Filenames.
  *
- * Two names exist for every run and they are deliberately different (S4/S5):
+ * Two names exist for every run and they are deliberately different (S4/S24):
  * - the internal entry name, `0001.pdf`, which is sortable and is what the merge
  *   stage orders by;
- * - the operator facing filename, `{prefix}{suffix}.pdf`, built from the configured
- *   prefix, a readable field and the operator's optional override.
+ * - the operator facing filename: `{prefix}{suffix}.pdf`, built from the configured
+ *   prefix, a readable field for one record, or the count contract
+ *   `{prefix}{count}-documents.{pdf|zip}` for a batch or merged selection.
  */
 
 export type ContentType = 'application/pdf' | 'application/zip';
@@ -66,8 +67,8 @@ export type FilenameInput = {
 /**
  * The name the operator sees.
  *
- * A zip is named after the selection because no single record describes it; a single
- * or merged PDF is named after the first record.
+ * A zip and a multi-record merged PDF are named after the selection count because no
+ * single record describes them; a single-record PDF keeps the readable record suffix.
  */
 export function documentFilename(input: FilenameInput): string {
 	const extension = input.contentType === 'application/zip' ? 'zip' : 'pdf';
@@ -76,7 +77,7 @@ export function documentFilename(input: FilenameInput): string {
 	let suffix: string;
 
 	if (override !== '') suffix = override;
-	else if (input.contentType === 'application/zip') suffix = `${input.count}-documents`;
+	else if (input.contentType === 'application/zip' || input.count > 1) suffix = `${input.count}-documents`;
 	else suffix = readableSuffix(input.record);
 
 	const name = `${sanitizePrefix(input.prefix)}${suffix === '' ? 'document' : suffix}.${extension}`;

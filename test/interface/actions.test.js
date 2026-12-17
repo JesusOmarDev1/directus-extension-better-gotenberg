@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 
 import {
 	canPersistDefaultTemplate,
-	canRegenerate,
 	chooseTemplate,
 	defaultTemplateFromOptions,
 	endpointUrl,
@@ -13,14 +12,12 @@ import {
 	initialTemplateSelection,
 	isReadyForRecordActions,
 	ItemActionError,
-	linkedFileField,
-	linkedFileLabel,
-	linkedFileMetadata,
 	persistDefaultTemplate,
 	requestItemDocument,
 	safePreviewDocument,
 	selectedTemplateId,
 	suggestedFilename,
+	templateOptionLabel,
 	versionMismatchAdvisory,
 } from '../../src/interface/actions.ts';
 
@@ -37,6 +34,15 @@ test('S2: one applicable template is explicit, multiple require a choice, and no
 	assert.equal(chooseTemplate([]), null);
 	assert.equal(selectedTemplateId([{ id: 1 }, { id: 2 }], '2'), '2');
 	assert.equal(selectedTemplateId([{ id: 1 }, { id: 2 }], '3'), null);
+});
+
+test('S21: template selectors show the name when non-empty and fall back to the localized default label', () => {
+	assert.equal(templateOptionLabel({ id: 7, name: 'Invoices' }, 'en-US'), 'Invoices');
+	assert.equal(templateOptionLabel({ id: 7, name: '  Facturas  ' }, 'es-MX'), 'Facturas');
+	assert.equal(templateOptionLabel({ id: 7, name: '' }, 'en-US'), 'Template 7');
+	assert.equal(templateOptionLabel({ id: 7, name: '   ' }, 'es-MX'), 'Plantilla 7');
+	assert.equal(templateOptionLabel({ id: 7, name: null }, 'en-US'), 'Template 7');
+	assert.equal(templateOptionLabel({ id: 7 }, 'en-US'), 'Template 7');
 });
 
 test('S2: endpoint URLs preserve the Directus API base path and encode every segment', () => {
@@ -63,15 +69,18 @@ test('S2: controller uses the authenticated API for template listing and an expl
 	const api = { async get(url, config) {
 		calls.push({ url, config });
 		return url === '/items/pdf_templates'
-			? { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } }
+			? { data: { data: [{ id: 11, name: 'Invoices', collection: 'orders' }], meta: { filter_count: 1 } } }
 			: { data: '<html><head></head><body>preview</body></html>' };
 	} };
 	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' });
 	assert.equal(result.templateId, '11');
+	assert.equal(result.choices[0].name, 'Invoices');
 	assert.equal(calls.length, 2);
 	assert.deepEqual(calls[0].config.params.filter, { collection: { _eq: 'orders' } });
+	assert.deepEqual(calls[0].config.params.fields, ['id', 'name', 'collection']);
 	assert.equal(calls[1].url, '/pdf-studio/preview/orders/42?template=11');
 	assert.equal(calls[1].config.responseType, 'text');
+	assert.equal(calls[1].config.headers['Directus-Locale'], 'en-US');
 });
 
 test('S2: controller submits the selected readable template to the document endpoint as a blob', async () => {
@@ -87,6 +96,20 @@ test('S2: controller submits the selected readable template to the document endp
 	assert.equal(calls[1].url, '/pdf-studio/document/orders/42?template=12');
 	assert.equal(calls[1].config.responseType, 'blob');
 	assert.equal(suggestedFilename(result.response?.headers?.['content-disposition'] ?? null), 'résumé.pdf');
+});
+
+test('S22: interface endpoint requests send Directus-Locale from the resolved UI locale', async () => {
+	const calls = [];
+	const api = { async get(url, config) {
+		calls.push({ url, config });
+		return url === '/items/pdf_templates'
+			? { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } }
+			: { data: '<html><head></head><body>preview</body></html>' };
+	} };
+
+	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '', locale: 'es-MX' });
+
+	assert.equal(calls[1].config.headers['Directus-Locale'], 'es-MX');
 });
 
 test('S2: controller requires a fresh readable selection for multiple templates and never requests an unsaved item', async () => {
@@ -126,7 +149,7 @@ test('S15: a 404 document/preview failure offers a hard refresh instead of blami
 
 	await assert.rejects(
 		() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' }),
-		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === 404,
+		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === 404 && error.serverMessage === 'Route not found',
 	);
 
 	const advisory = versionMismatchAdvisory(404);
@@ -139,31 +162,57 @@ test('S15: a 404 document/preview failure offers a hard refresh instead of blami
 	assert.equal(versionMismatchAdvisory(undefined), null);
 });
 
-test('S15: linked PDF metadata is read from the item payload alone and degrades silently', () => {
-	const expanded = { pdf_file: { id: 'f1', title: 'Invoice 2024', modified_on: '2024-05-06T07:08:09Z' } };
+test('S22: item failures keep the endpoint localized message from object, string and Blob bodies and null for network errors', async () => {
+	const cases = [
+		{
+			label: 'object',
+			thrown: { response: { status: 413, data: { errors: [{ message: 'Demasiados registros.', extensions: { code: 'PDF_STUDIO_BATCH_TOO_LARGE' } }] } } },
+			message: 'Demasiados registros.',
+			status: 413,
+		},
+		{
+			label: 'string',
+			thrown: { response: { status: 403, data: JSON.stringify({ errors: [{ message: 'Plantilla no legible.', extensions: { code: 'PDF_STUDIO_RECORD_UNREADABLE' } }] }) } },
+			message: 'Plantilla no legible.',
+			status: 403,
+		},
+		{
+			label: 'Blob',
+			thrown: { response: { status: 404, data: new Blob([JSON.stringify({ errors: [{ message: 'Ruta no encontrada.', extensions: { code: 'NOT_FOUND' } }] })]) } },
+			message: 'Ruta no encontrada.',
+			status: 404,
+		},
+	];
 
-	assert.deepEqual(linkedFileMetadata(expanded, 'pdf_file'), { id: 'f1', title: 'Invoice 2024', modifiedOn: '2024-05-06T07:08:09Z' });
-	assert.equal(linkedFileLabel(linkedFileMetadata(expanded, 'pdf_file'), 'en-US'), 'Invoice 2024 · May 6, 2024');
-	assert.match(linkedFileLabel(linkedFileMetadata(expanded, 'pdf_file'), 'es-MX'), /^Invoice 2024 · .*2024$/);
-	assert.deepEqual(
-		linkedFileMetadata({ pdf_file: { id: 'f2', filename_download: 'receipt.pdf', uploaded_on: '2023-01-02T00:00:00Z' } }, 'pdf_file'),
-		{ id: 'f2', title: 'receipt.pdf', modifiedOn: '2023-01-02T00:00:00Z' },
+	for (const { label, thrown, message, status } of cases) {
+		const api = {
+			async get(url) {
+				if (url === '/items/pdf_templates') return { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } };
+				throw thrown;
+			},
+		};
+
+		await assert.rejects(
+			() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: '', locale: 'es-MX' }),
+			(error) => error instanceof ItemActionError
+				&& error.reason === 'action-failed'
+				&& error.status === status
+				&& error.serverMessage === message,
+			label,
+		);
+	}
+
+	const network = {
+		async get(url) {
+			if (url === '/items/pdf_templates') return { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } };
+			throw new Error('Network Error');
+		},
+	};
+
+	await assert.rejects(
+		() => requestItemDocument(network, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' }),
+		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === null && error.serverMessage === null,
 	);
-
-	assert.equal(linkedFileMetadata({ pdf_file: 'f1' }, 'pdf_file'), null);
-	assert.equal(linkedFileMetadata({ pdf_file: null }, 'pdf_file'), null);
-	assert.equal(linkedFileMetadata({ pdf_file: {} }, 'pdf_file'), null);
-	assert.equal(linkedFileMetadata({}, 'pdf_file'), null);
-	assert.equal(linkedFileMetadata(null, 'pdf_file'), null);
-	assert.equal(linkedFileMetadata({ other: { id: 'f9', title: 'Hidden' } }, 'pdf_file'), null);
-
-	assert.equal(linkedFileField(undefined), 'pdf_file');
-	assert.equal(linkedFileField({ linked_file_field: 'contract_file' }), 'contract_file');
-	assert.equal(linkedFileField({ linked_file_field: '  ' }), 'pdf_file');
-
-	assert.equal(linkedFileLabel({ id: 'f1', title: null, modifiedOn: null }, 'en-US'), null);
-	assert.equal(linkedFileLabel({ id: 'f1', title: 'Invoice', modifiedOn: 'not-a-date' }, 'en-US'), 'Invoice');
-	assert.equal(linkedFileLabel({ id: 'f1', title: 'Invoice', modifiedOn: null }, 'unknown-locale'), 'Invoice');
 });
 
 test('S15: a saved default template is the initial selection only while it stays readable', async () => {
@@ -239,12 +288,12 @@ test('S15: the default template is persisted for a named field even when the hos
 	assert.equal(await persistDefaultTemplate(api, {
 		collection: 'orders',
 		fieldName: 'pdf_actions',
-		options: { linked_file_field: 'pdf_file' },
+		options: { existing_option: 'kept' },
 		templateId: '12',
 	}), true);
 	assert.deepEqual(writes, [{
 		url: '/fields/orders/pdf_actions',
-		body: { meta: { options: { linked_file_field: 'pdf_file', default_template: '12' } } },
+		body: { meta: { options: { existing_option: 'kept', default_template: '12' } } },
 	}]);
 });
 
@@ -253,8 +302,8 @@ test('S15: the chosen template is saved into the field options for any named fie
 	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: 'pdf_actions' }), true);
 	assert.equal(canPersistDefaultTemplate({ disabled: undefined, fieldName: 'pdf_actions' }), true);
 	assert.equal(canPersistDefaultTemplate({ disabled: false, fieldName: '' }), false);
-	assert.deepEqual(fieldOptionsPatch({ linked_file_field: 'contract_file' }, 12), {
-		meta: { options: { linked_file_field: 'contract_file', default_template: '12' } },
+	assert.deepEqual(fieldOptionsPatch({ existing_option: 'kept' }, 12), {
+		meta: { options: { existing_option: 'kept', default_template: '12' } },
 	});
 	assert.deepEqual(fieldOptionsPatch(null, '11'), { meta: { options: { default_template: '11' } } });
 
@@ -266,10 +315,10 @@ test('S15: the chosen template is saved into the field options for any named fie
 			throw Object.assign(new Error('forbidden'), { response: { status: 403 } });
 		},
 	};
-	assert.equal(await persistDefaultTemplate(readOnly, { collection: 'orders', fieldName: 'pdf_actions', options: { linked_file_field: 'contract_file' }, templateId: '12' }), false);
+	assert.equal(await persistDefaultTemplate(readOnly, { collection: 'orders', fieldName: 'pdf_actions', options: { existing_option: 'kept' }, templateId: '12' }), false);
 	assert.deepEqual(calls, [{
 		url: '/fields/orders/pdf_actions',
-		body: { meta: { options: { linked_file_field: 'contract_file', default_template: '12' } } },
+		body: { meta: { options: { existing_option: 'kept', default_template: '12' } } },
 	}]);
 
 	const writes = [];
@@ -283,42 +332,18 @@ test('S15: the chosen template is saved into the field options for any named fie
 	assert.equal(await persistDefaultTemplate({ async get() { throw new Error('unused'); } }, { collection: 'orders', fieldName: 'pdf_actions', options: {}, templateId: 12 }), false);
 });
 
-test('S15: the interface declares the two field options its persistence and metadata read', async () => {
-	const source = await readFile(new URL('../../src/interface/index.ts', import.meta.url), 'utf8');
-	assert.match(source, /default_template/);
-	assert.match(source, /linked_file_field/);
-});
+test('S21: the interface declares only the default-template option and removes linked-file/regenerate copy', async () => {
+	const indexSource = await readFile(new URL('../../src/interface/index.ts', import.meta.url), 'utf8');
+	const componentSource = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const actionsSource = await readFile(new URL('../../src/interface/actions.ts', import.meta.url), 'utf8');
 
-test('S15: regenerate appears only for a saved record that already carries its linked file field', () => {
-	assert.equal(canRegenerate({ pdf_file: { id: 'f1', title: 'Invoice' } }, 'pdf_file'), true);
-	assert.equal(canRegenerate({ pdf_file: 'f1' }, 'pdf_file'), true);
-	assert.equal(canRegenerate({ pdf_file: null }, 'pdf_file'), false);
-	assert.equal(canRegenerate({ pdf_file: '' }, 'pdf_file'), false);
-	assert.equal(canRegenerate({ pdf_file: { id: null } }, 'pdf_file'), false);
-	assert.equal(canRegenerate({}, 'pdf_file'), false);
-	assert.equal(canRegenerate(null, 'pdf_file'), false);
-	assert.equal(canRegenerate({ contract_file: 'f1' }, 'pdf_file'), false);
-	assert.equal(canRegenerate({ pdf_file: 'f1' }, ''), false);
-	assert.equal(canRegenerate({ contract_file: 'f1' }, 'contract_file'), true);
-});
-
-test('S15: regenerate renders a fresh document through the download endpoint and writes nothing', async () => {
-	const calls = [];
-	const api = {
-		async get(url, config) {
-			calls.push({ url, config });
-			return url === '/items/pdf_templates'
-				? { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } }
-				: { data: new Blob(['%PDF']), headers: { 'content-disposition': 'attachment; filename="fresh.pdf"' } };
-		},
-	};
-
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'regenerate', selectedTemplate: '' });
-	assert.equal(result.response?.data instanceof Blob, true);
-	assert.deepEqual(calls.map((call) => call.url), ['/items/pdf_templates', '/pdf-studio/document/orders/42?template=11']);
-	assert.equal(calls[1].config.responseType, 'blob');
-	assert.equal(calls.every((call) => call.config === undefined || call.config?.method === undefined), true);
-	assert.equal(calls.every((call) => call.url.startsWith('/pdf-studio/document') || call.url === '/items/pdf_templates'), true);
+	assert.match(indexSource, /default_template/);
+	assert.doesNotMatch(indexSource, /linked_file_field|regenerate/i);
+	assert.match(componentSource, /interface\.default_template_hint/);
+	assert.match(componentSource, /templateOptionLabel/);
+	assert.match(componentSource, /Directus-Locale|requestItemDocument/);
+	assert.doesNotMatch(componentSource, /regenerate|linkedFile|linkedLabel|pdfUrl/i);
+	assert.doesNotMatch(actionsSource, /regenerate|linkedFile|linked_file_field|canRegenerate/i);
 });
 
 test('S17: preview dialog exposes a translated open-in-new-tab link and the interface uses catalog copy', async () => {
@@ -338,6 +363,6 @@ test('S2: bundle registers one alias presentation interface without replacing ex
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
-		['operation', 'generate-document'], ['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
+		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
 	]);
 });

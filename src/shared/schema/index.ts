@@ -3,8 +3,8 @@
  *
  * `planSchema` is pure and decides; `applyPlan` executes a plan through a
  * `SchemaPort`; `createDirectusPort` is the only implementation that talks to the
- * host. The operation and the endpoint never import this module: they read the
- * readiness gate from `../readiness.ts`.
+ * host. The endpoint never imports this module: it reads the readiness gate from
+ * `../readiness.ts`.
  */
 export { applyPlan } from './apply.ts';
 export type { SchemaPort } from './apply.ts';

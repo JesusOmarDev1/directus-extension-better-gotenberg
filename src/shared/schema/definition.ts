@@ -202,6 +202,11 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Configuración global de PDF Studio.',
 		'Global PDF Studio settings.',
 	],
+	'pdf_studio.field.templates.name.note': [
+		'Nombre opcional que se muestra en los selectores y en la interfaz del elemento.',
+		'Optional name shown in selectors and the item interface.',
+	],
+	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],
 	'pdf_studio.field.templates.collection.note': [
 		'Colección cuyos registros usa esta plantilla.',
 		'Collection whose records this template uses.',
@@ -367,6 +372,16 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				nullable: false,
 				searchable: false,
 				translations: fieldTranslation('ID'),
+			},
+			{
+				field: 'name',
+				type: 'string',
+				interface: 'input',
+				options: { iconRight: 'label', placeholder: tr('pdf_studio.field.templates.name.placeholder') },
+				nullable: true,
+				searchable: true,
+				note: tr('pdf_studio.field.templates.name.note'),
+				translations: fieldTranslation('Nombre'),
 			},
 			{
 				field: 'collection',

@@ -55,7 +55,7 @@ test('S4: more than one candidate reports how many and how to disambiguate', asy
 		assert.match(error.message, /more than one PDF Studio template/i);
 		assert.match(error.message, /3 candidates/);
 		assert.match(error.message, /collection "invoices"/);
-		assert.match(error.message, /template option/);
+		assert.match(error.message, /template parameter/);
 		return true;
 	});
 });

@@ -46,7 +46,7 @@ export function fontsDirectory(options: { env?: Record<string, string | undefine
 	return configured === '' ? join(cwd, FONTS_DIRECTORY) : resolve(isAbsolute(configured) ? configured : join(cwd, configured));
 }
 
-/** The font dependency the operation and the endpoint hand to the pipeline. */
+/** The font dependency the endpoint hands to the pipeline. */
 export function createFontsSource(options: { env?: Record<string, string | undefined>; cwd?: string } = {}): FontsDependencies {
 	return { fs: nodeFsPort(), root: fontsDirectory(options) };
 }

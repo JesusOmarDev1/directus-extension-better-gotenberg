@@ -1,10 +1,10 @@
 /**
  * PDF Studio generation pipeline.
  *
- * Shared by the operation entry and the endpoint entry (L8): resolve the template,
- * read the records and the theme with the caller's accountability, render, convert
- * through Gotenberg and hand back one deliverable — a PDF, a merged PDF, or a ZIP of
- * separate PDFs. Nothing here uploads, deletes or persists anything.
+ * Used by the endpoint entry (L8): resolve the template, read the records and the
+ * theme with the caller's accountability, render, convert through Gotenberg and hand
+ * back one deliverable — a PDF, a merged PDF, or a ZIP of separate PDFs. Nothing here
+ * uploads, deletes or persists anything.
  */
 export { composeDocument } from './document.ts';
 export type { ComposedDocument, ComposeInput, DocumentAsset } from './document.ts';

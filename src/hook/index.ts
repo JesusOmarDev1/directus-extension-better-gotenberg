@@ -7,8 +7,8 @@ import { registerThemeDeleteGuard } from './theme-guard.ts';
 /**
  * Schema initialization runs from the hook rather than from a Studio module, so it
  * happens on startup and on extension reload. The readiness gate it produces is what
- * keeps the operation and the endpoint failing closed until the schema matches, and
- * a failure is recorded there instead of interrupting the Directus start.
+ * keeps the endpoint failing closed until the schema matches, and a failure is
+ * recorded there instead of interrupting the Directus start.
  *
  * The theme delete guard is registered here too, but it never enforces the invariant:
  * the database FK uses `RESTRICT` and stays authoritative for concurrent deletes and

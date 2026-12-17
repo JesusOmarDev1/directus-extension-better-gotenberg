@@ -53,7 +53,7 @@ export type DataPort = {
 	readRecords(collection: string, ids: readonly string[]): Promise<readonly (RecordRow | null)[]>;
 };
 
-/** The deliverable of one operation run or one endpoint response. */
+/** The deliverable of one endpoint response. */
 export type GenerateResult = {
 	bytes: Uint8Array;
 	/** The operator facing name, never the internal entry name. */

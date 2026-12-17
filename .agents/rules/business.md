@@ -15,8 +15,13 @@ template from the collection of the records it was asked for.
   as missing** — also `PDF_STUDIO_INVALID_CONFIGURATION`. An unreadable template must not become
   "use the default".
 - **An empty template body is a refusal**, not a blank page.
-- **An explicit selection wins.** `?template=<id>` on the endpoint and the operation's `Template`
-  option resolve before the collection lookup; they do not fall back after a failure.
+- **An explicit selection wins.** `?template=<id>` on the endpoint resolves before the collection
+  lookup; it does not fall back after a failure.
+- **`pdf_templates.name` is presentation only.** It is optional and nullable; the item interface
+  and the collection sidebar display it when non-empty and fall back to `Template {id}`. Resolution
+  is always by template id, never by name. The selectors list the collection's readable templates
+  with `id`, `name` and collection, pass the chosen one as `?template=<id>`, auto-select the only
+  one, and never silently guess when several are readable.
 
 ## Themes: mandatory to render, optional to save
 
@@ -51,16 +56,18 @@ template from the collection of the records it was asked for.
   restart and a deleted preset stays deleted — so the docs must never promise that an upgrade adds
   a preset.
 
-## Generation: the endpoint writes nothing, nothing is ever deleted
+## Generation: download-only, nothing is persisted
 
-- **The endpoint persists nothing.** It builds the deliverable in memory and answers it. There is
-  no Files port in that path at all, and an editor needs no `directus_files` permission.
-- **The Flow path writes, and only writes.** One folder per run under the bundle's `PDF Studio`
-  folder in Directus Files, one file inside it.
-- **Nothing deletes anything, anywhere.** No retention sweep, no cleanup of a failed run's empty
-  folder, no removing a generated file. Accumulation is documented and belongs to the operator.
-  A "cleanup" feature would be a new decision, not a fix.
-- **No generation history is stored** beyond the Flow log.
+- **There is no Flow operation and no Files port.** No runtime code path creates anything in
+  `directus_files` or `directus_folders`; the deliverable is built in memory and returned in the
+  response. An editor needs no `directus_files`, `directus_folders` or `directus_flows`
+  permission.
+- **No generation history is stored.** Nothing is written anywhere; the response is the only
+  output.
+- **The UI surfaces the endpoint's message.** Both Studio entries send `Directus-Locale` and show
+  the endpoint's localized `errors[0].message`, including a JSON body received as a Blob on a
+  failed download. Network or non-JSON failures keep a localized generic message; a 404 carries the
+  cached-extension refresh advisory.
 - **A failure must not answer a partial document.** Bytes are written once, with an explicit
   `Content-Length`, and a response that already started is destroyed rather than completed short.
 
@@ -82,13 +89,18 @@ template from the collection of the records it was asked for.
 
 - **A4 portrait, 12 mm margins on every side**, from `global.css`. A template overrides page
   geometry with `@page` in its own stylesheet and inherits the default when it says nothing.
-- **Two names exist per run, and they are different on purpose.** The operator-facing filename
-  (`{prefix}{readable}.{pdf|zip}`) and the internal entry name (`0001.pdf`, `0002.pdf`, … zero
-  padded), which is also the merge order, so selection order survives. Never make them the same
-  name.
+- **Two names exist per request, and they are different on purpose.** The operator-facing
+  filename — single-record PDF `{prefix}{readable}.pdf` (title, then description, then record id);
+  multi-record merged PDF `{prefix}{count}-documents.pdf`; ZIP `{prefix}{count}-documents.zip` —
+  and the internal entry name (`0001.pdf`, `0002.pdf`, … zero padded), which is also the merge
+  order, so selection order survives. Never make them the same name.
+- **`MAX_BATCH_RECORDS = 100` is a hard ceiling for every generation request.**
+  `pdf_settings.batch_size` must be a whole number from 1 to 100 and can only lower it; an empty
+  value means the ceiling of 100 applies. A request over the effective limit fails before any
+  template or record is read with `PDF_STUDIO_BATCH_TOO_LARGE` (413). The sidebar states the
+  selection count and output format and disables downloads above 100 with an explanation.
 - **`pdf_settings` is read per run**, so a change applies to the next generation with no restart.
-  `batch_size` is a cap when set, and empty means no cap of that kind. `timeout_seconds` defaults
-  to 30.
+  `timeout_seconds` defaults to 30.
 
 ## Locale and diagnostics
 
@@ -106,8 +118,8 @@ template from the collection of the records it was asked for.
 
 - **No content role is granted `directus_flows`.** Permission filters are license-gated on an
   unlicensed instance, so that read exposes every flow on the instance and lets the role trigger
-  all of them. Editors use the endpoint; Flows are the administrator and automation path. Do not
-  "fix" the missing Studio button by granting the permission.
-- **`pdf_settings` is never granted to a role.** Generation reads it as system in both paths.
+  all of them. There is no Flow operation: editors use the endpoint through the item interface and
+  the collection sidebar. Do not add a Flow path by granting the permission.
+- **`pdf_settings` is never granted to a role.** Generation reads it as system.
 - **Every user data read carries the requester's accountability.** A hidden field fails the
   generation instead of rendering as empty.

@@ -5,21 +5,15 @@ import * as v from 'valibot';
 import { describeFailure } from '../../src/endpoint/handler.ts';
 import { convertHtml } from '../../src/generate/gotenberg.ts';
 import { generate } from '../../src/generate/pipeline.ts';
-import { runFlowOperation } from '../../src/operation/handler.ts';
 import { PdfStudioError } from '../../src/shared/errors.ts';
-import { markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import {
-	gotenbergConvertRequestSchema,
-	parseOperationOptions,
-	parsePdfSettings,
-} from '../../src/shared/validation.ts';
+import { gotenbergConvertRequestSchema, parsePdfSettings } from '../../src/shared/validation.ts';
 import { fakeDataPort, fakeHttp, settings } from '../generate/support.js';
 
 /**
- * S12: Valibot guards the three boundaries where untyped values enter the bundle —
- * the `pdf_settings` row, the operation options, and the payload handed to Gotenberg.
- * Each failure is a bundle diagnostic that names the offending field; a raw library
- * error never reaches a response or a Flow log.
+ * S12/S23: Valibot guards the two boundaries where untyped values enter the bundle —
+ * the `pdf_settings` row and the payload handed to Gotenberg. Each failure is a bundle
+ * diagnostic that names the offending field; a raw library error never reaches a
+ * response or a Flow log. S23 caps `batch_size` at the hard ceiling of 100.
  */
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: null };
@@ -68,6 +62,21 @@ test('S12: an invalid settings value is rejected with the field path named, neve
 	assert.equal(describeFailure(new PdfStudioError('PDF_STUDIO_SETTINGS_INVALID', 'a neutral message')).status, 500);
 });
 
+test('S23: batch_size accepts 100 and rejects 101 with the field named, never a raw library error', () => {
+	assert.equal(parsePdfSettings(settings({ batch_size: 100 })).batch_size, 100);
+
+	assert.throws(
+		() => parsePdfSettings(settings({ batch_size: 101 })),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_SETTINGS_INVALID');
+			assert.match(error.message, /pdf_settings\.batch_size/);
+			assert.match(error.message, /no greater than 100/);
+			assert.doesNotMatch(error.message, /Invalid type|Invalid length|Invalid value|Expected|valibot/i, 'no raw library text');
+			return true;
+		},
+	);
+});
+
 test('S12: a generation with an invalid settings row reads nothing, calls nothing and answers 500', async () => {
 	const data = fakeDataPort({
 		settings: settings({ gotenberg_url: 'not-a-url' }),
@@ -86,62 +95,6 @@ test('S12: a generation with an invalid settings row reads nothing, calls nothin
 	assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read for an unusable configuration');
 	assert.deepEqual(data.calls.records, []);
 	assert.deepEqual(transport.calls, [], 'the engine is never called with a malformed URL');
-});
-
-test('S12: valid operation options are normalized and preserve the documented shapes', () => {
-	assert.deepEqual(parseOperationOptions({}), {
-		collection: null,
-		ids: undefined,
-		template: null,
-		output: null,
-		filename_suffix: null,
-		locale: null,
-		persist: null,
-	});
-
-	const parsed = parseOperationOptions({
-		collection: 'invoices',
-		ids: ['r1', 'r2'],
-		template: '7',
-		output: 'merged',
-		filename_suffix: 'contrato',
-		locale: 'es-MX',
-	});
-
-	assert.equal(parsed.output, 'merged');
-	assert.equal(parsed.locale, 'es-MX');
-	assert.equal(parsed.persist, null);
-	assert.deepEqual(parsed.ids, ['r1', 'r2']);
-
-	assert.deepEqual(parseOperationOptions({ ids: '{"collection":"invoices","ids":["r1"]}' }).ids, '{"collection":"invoices","ids":["r1"]}');
-	assert.deepEqual(parseOperationOptions({ ids: { collection: 'invoices', keys: ['r1'] } }).ids, { collection: 'invoices', keys: ['r1'] });
-	assert.equal(parseOperationOptions({ output: 'zip' }).output, 'zip');
-});
-
-test('S12: an invalid operation option is a 400-style diagnostic naming the option', async () => {
-	resetReadiness();
-	markReady();
-
-	const data = fakeDataPort({ templatesForCollection: [TEMPLATE], records: [{ id: 'r1' }] });
-
-	for (const [options, option] of [
-		[{ collection: 'invoices', ids: 5 }, 'ids'],
-		[{ collection: 'invoices', ids: ['r1'], output: 'pdf' }, 'output'],
-		[{ collection: 'invoices', ids: ['r1'], filename_suffix: 'x'.repeat(81) }, 'filename_suffix'],
-	]) {
-		await assert.rejects(
-			() => runFlowOperation(options, {}, { data, http: fakeHttp().http, files: {} }),
-			(error) => {
-				assert.equal(error.code, 'PDF_STUDIO_OPTIONS_INVALID', option);
-				assert.match(error.message, new RegExp(option));
-				assert.doesNotMatch(error.message, /Invalid type|Invalid value|Expected|valibot/i);
-				assert.equal(describeFailure(error).status, 400);
-				return true;
-			},
-		);
-	}
-
-	assert.equal(data.calls.settings, 0, 'an invalid option is refused before any read');
 });
 
 test('S12: the Gotenberg conversion payload is parsed: index.html and safe part names only', () => {

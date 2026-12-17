@@ -26,7 +26,7 @@ export type LoadedTemplate = {
 
 export type LoadTemplateInput = {
 	collection: string;
-	/** The operation's `template` option; empty means "resolve from the collection". */
+	/** Explicit template selection; empty means "resolve from the collection". */
 	templateId?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;

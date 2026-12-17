@@ -23,8 +23,8 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * The endpoint entry (S6, L8).
  *
  * A content editor reaches the bundle here, over HTTP, with the identity Directus
- * already resolved for the request. Flows stay the admin and automation path, which
- * is why no content role needs a permission over `directus_flows` (L7, L8).
+ * already resolved for the request. No content role needs a permission over
+ * `directus_flows` (L7, L8).
  *
  * Three routes, one response shape each:
  *
@@ -35,7 +35,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
  *
  * `?template=<id>` selects a template on any of them; without it the template is
- * resolved from the record's collection, exactly as for the operation.
+ * resolved from the record's collection.
  *
  * Every read carries the request's accountability, with one deliberate exception:
  * `pdf_settings` is read as system, because it is administrator-owned operational

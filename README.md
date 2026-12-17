@@ -9,18 +9,18 @@
 The badges are static, not a CI result.
 
 A Directus extension bundle that turns collection records into PDF documents through
-[Gotenberg](https://gotenberg.dev). Rather than adding a Studio module, it ships a Flow
-operation for administrators and automation, plus an HTTP endpoint that content editors
-call with their own identity.
+[Gotenberg](https://gotenberg.dev) and delivers them as downloads from Directus Studio or the
+HTTP endpoint. It is download-only: there is no Flow operation, and no code path creates or
+uploads anything in Directus Files or Directus Folders.
 
-Both paths run the same generation pipeline: same template resolution, same permission
+Every path runs the same generation pipeline: same template resolution, same permission
 checks, same diagnostics.
 
 ## Requirements
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested floor: 12.2.0) |
+| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 | Web SQL engines | not supported |
@@ -29,11 +29,10 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `generate-document` | operation | Renders records, converts them with Gotenberg, uploads the result to Directus Files. |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP; add `output=merged` for one merged PDF. Nothing is persisted. |
-| `initialize` | hook | Creates the three collections on startup and gates readiness. |
-| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview and PDF download actions. |
-| `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merge-download and ZIP-download for selected records. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` selects a template. Nothing is persisted. |
+| `initialize` | hook | Creates the three collections on startup, gates readiness and guards referenced themes from deletion. |
+| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview and PDF download actions, and the collection's readable templates listed by name. |
+| `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records, with the collection's template selector. |
 
 ## Collections
 
@@ -41,7 +40,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `name` (optional, nullable, searchable), `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, plus hidden audit fields |
 
@@ -85,9 +84,31 @@ On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` u
 
 ## Getting a PDF out
 
+### In the Studio
+
+Two app entries add authenticated actions to Directus Studio; every read they trigger uses the
+signed-in user's permissions:
+
+- **Item actions** — add the optional **PDF Studio actions** alias presentation field to a
+  record page for **Preview** and **Download PDF**. The interface lists the readable templates
+  of the record's collection by name (`pdf_templates.name`, falling back to `Template {id}`),
+  and a selection made while editing is stored as the field default when the user is permitted
+  to write field configuration. Setup and removal are documented in [Item actions](docs/item-actions.md).
+- **Collection sidebar** — the **PDF** section of the native collection sidebar downloads the
+  selected records as one merged PDF or as a ZIP. It fetches the collection's readable templates,
+  uses the only one automatically, asks you to choose when several are readable, and passes the
+  choice as `?template=<id>`. It shows the selection count and what each action produces, and
+  disables downloads above the hard ceiling of 100 records.
+
+Both entries send `Directus-Locale` from the resolved Studio language and show the endpoint's
+own localized message (`errors[0].message`) when a request fails, including a failed download.
+A 404 explains that Studio may still be running a cached app extension and asks for a hard
+refresh (`Ctrl+Shift+R`, or `Cmd+Shift+R` on macOS) before retrying.
+
 ### Editor path: the endpoint
 
-A signed-in editor can call the endpoint directly or add the optional **PDF Studio actions** alias presentation field to a collection. Every read uses that editor's permissions; setup and removal are documented in [Item actions](docs/item-actions.md).
+A signed-in editor can call the endpoint directly. Nothing is written to Directus Files or
+Directus Folders.
 
 ```sh
 # HTML preview of one record, no Gotenberg call
@@ -101,32 +122,32 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
 # A batch, as one ZIP
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices?id=42&id=43"
+
+# A batch, as one merged PDF
+curl -H "Authorization: Bearer $TOKEN" -OJ \
+  "https://directus.example.com/pdf-studio/document/invoices?id=42&id=43&output=merged"
+
+# Select a template for one request
+curl -H "Authorization: Bearer $TOKEN" -OJ \
+  "https://directus.example.com/pdf-studio/document/invoices/42?template=7"
 ```
 
 `?template=<id>` selects a template; without it the template is resolved from the record's
-collection. A selection larger than `pdf_settings.batch_size` is refused with
-`PDF_STUDIO_BATCH_TOO_LARGE` (413). Nothing is written to Directus Files.
+collection. `output=merged` combines a multi-record selection into one PDF; the default is a ZIP
+of one PDF per record. The effective batch limit is `pdf_settings.batch_size` when set, otherwise
+the hard ceiling of 100 (`MAX_BATCH_RECORDS`); `batch_size` can only lower that ceiling. A
+larger selection is refused before any template or record is read with
+`PDF_STUDIO_BATCH_TOO_LARGE` (413).
+
+Filenames: a single-record PDF keeps the readable record suffix (`{prefix}{title}.pdf`); a
+multi-record merged PDF is `{prefix}{count}-documents.pdf`; a ZIP is
+`{prefix}{count}-documents.zip`.
 
 Failures answer JSON in the Directus error shape:
 
 ```json
 { "errors": [ { "message": "…", "extensions": { "code": "PDF_STUDIO_BATCH_TOO_LARGE" } } ] }
 ```
-
-### Admin path: a Flow
-
-1. Create a Manual Flow whose trigger is bound to the collection; Directus shows a button
-   on the collection page with multi-record selection.
-2. Add the **PDF Studio: generate** operation and map the trigger payload:
-   `Collection` = `{{ $trigger.body.collection }}`, `Record IDs` = `{{ $trigger.body.keys }}`.
-   The bare `{{ $trigger }}` is the whole trigger object and yields no ids.
-3. The operation renders each record, converts it with Gotenberg and uploads the result to
-   Files in a folder owned by the bundle, one folder per run.
-4. It returns `{ file_id, filename, count }` (no `file_id` when the `Store output` option is `None`).
-   Separate PDFs in one ZIP by default; the `Batch output` option selects one merged PDF instead.
-
-The flow needs no license feature. Its reads and the upload use the triggering user's
-accountability.
 
 ## Template syntax
 
@@ -167,8 +188,9 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
   require a readable theme; referenced themes cannot be deleted.
 - PDF printing defaults to A4 portrait and 12 mm margins. Override page settings with
   `@page` in template CSS, not in theme CSS.
-- `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch cap and the
-  timeout. All four are read per run, so a change applies to the next generation.
+- `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch limit and the
+  timeout. All four are read per run, so a change applies to the next generation. `batch_size`
+  must be between 1 and 100 and can only lower the hard ceiling of 100 records per request.
 
 Details: [docs/configuration.md](docs/configuration.md).
 
@@ -176,22 +198,21 @@ Details: [docs/configuration.md](docs/configuration.md).
 
 | Who | Path | Needs |
 | --- | --- | --- |
-| Content editor | endpoint | read on the record collection, `pdf_templates` and `pdf_themes` |
-| Admin / automation | Flow | the same reads as the triggering user, plus create on `directus_files` and `directus_folders` |
+| Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates` and `pdf_themes` |
 | Nobody | `pdf_settings` | never granted: generation reads it as system |
 
-No content role is granted `directus_flows`. Permission filters are license-gated, so granting
-read on `directus_flows` exposes every flow on the instance, and a user who can read flows can
-trigger them.
+No content role is granted `directus_flows`, `directus_files` or `directus_folders`: there is no
+Flow operation and nothing is uploaded, so none of those grants are needed. Permission filters
+are license-gated, so granting read on `directus_flows` exposes every flow on the instance, and a
+user who can read flows can trigger them.
 
 Details: [docs/permissions.md](docs/permissions.md).
 
-## Retention
+## Nothing is stored
 
-Generated files are **never deleted automatically**. Each run writes to its own folder under
-the bundle's `PDF Studio` folder in Directus Files, and cleanup belongs to the operator: the
-folder accumulates for as long as the Flow keeps running. An upload that fails after the run
-folder was created can leave that folder, empty, behind; the bundle does not remove it.
+The bundle is download-only: every document is built in memory and returned in the response. No
+code path creates anything in `directus_files` or `directus_folders`, and no retention sweep
+exists because there is nothing to clean up. Save the downloaded file yourself.
 
 ## Status and limitations
 
@@ -199,26 +220,33 @@ Not in this cycle:
 
 - **No image markers.** There is no syntax for images of a record; a template can only embed a
   literal `data:` image.
-- **No generation history.** Nothing is stored beyond the Flow log.
+- **No generation history.** Nothing is stored: a download is built on request and returned.
 
 ## Documentation
 
 - [Installation](docs/installation.md) — compose host, build, mounts, Marketplace trust, recovery
-- [Configuration](docs/configuration.md) — settings, themes, filenames
-- [Permissions](docs/permissions.md) — roles, collections, the `directus_flows` exposure
-- [Usage](docs/usage.md) — the Flow path and the endpoint path
+- [Configuration](docs/configuration.md) — settings, batch limit, themes, filenames
+- [Permissions](docs/permissions.md) — roles, collections, schema initialization, theme references
+- [Usage](docs/usage.md) — the endpoint, Studio actions and sidebar, template names, error codes
 - [Template syntax](docs/template-syntax.md) — every supported form
 - [Troubleshooting](docs/troubleshooting.md) — error codes, trace ids, recovery
-- [Item actions](docs/item-actions.md) — optional alias field setup, authenticated preview and download
+- [Item actions](docs/item-actions.md) — optional alias field and collection sidebar, preview and download
 
 ## Development
 
 ```sh
 npm install
 npm test                        # node --test test/
+npm run typecheck               # npx tsc --noEmit
 npm run build                   # dist/
 npx directus-extension validate
+npm run test:e2e                # Playwright E2E against a disposable host
 ```
 
 `src/` and `test/` are the source of truth. `npm run dev` rebuilds on change; `npm run add`
-scaffolds a new bundle entry.
+scaffolds a new bundle entry. The Playwright suite covers multi-record merged and ZIP downloads,
+template selection, localized copy, endpoint error surfacing, and zero `directus_files` or
+`directus_folders` mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
+`PDF_STUDIO_E2E_PASSWORD` before running it. `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
+`http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
+[CONTRIBUTING.md](CONTRIBUTING.md).

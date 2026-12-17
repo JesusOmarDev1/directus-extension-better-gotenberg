@@ -128,7 +128,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 
 /**
  * One sentence naming every conflict by its exact location. It is what the readiness
- * gate reports, so it becomes the message the operation and the endpoint raise.
+ * gate reports, so it becomes the message the endpoint raises.
  */
 export function describeConflicts(conflicts: readonly SchemaConflict[]): string {
 	const list = conflicts.map((conflict) => `${conflict.location}: ${conflict.reason}`).join('; ');

@@ -1,10 +1,9 @@
 /**
  * The readiness gate.
  *
- * Initialization runs from the hook, but the operation and the endpoint read the
- * result, so the state must be one value per API process — and one value per process
- * even if the bundler splits the three entries into separate chunks or loads the
- * module twice. It therefore lives on `globalThis` under a registered symbol rather
+ * Initialization runs from the hook, but the endpoint reads the result, so the
+ * state must be one value per API process — and one value per process even if the
+ * bundler splits the API entries into separate chunks or loads the module twice. It therefore lives on `globalThis` under a registered symbol rather
  * than in a module-local variable:
  *
  * ```ts

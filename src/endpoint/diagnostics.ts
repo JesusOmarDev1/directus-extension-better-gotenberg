@@ -7,7 +7,7 @@ import { t } from '../shared/i18n/index.ts';
  * The endpoint is reached by a content editor through a URL, so two failure modes
  * exist only here: a malformed request and a request that carries no identity. Both
  * messages are neutral and say what the caller has to change. Everything else reuses
- * the generation diagnostics, so an editor and a Flow see the same wording.
+ * the generation diagnostics, so every requester sees the same wording.
  */
 
 /** The request itself is unusable: a blank collection, a blank or missing id. */

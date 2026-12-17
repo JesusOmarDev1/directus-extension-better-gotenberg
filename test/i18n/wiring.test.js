@@ -3,16 +3,15 @@ import assert from 'node:assert/strict';
 
 import { mountEndpoint } from '../../src/endpoint/index.ts';
 import { generate } from '../../src/generate/pipeline.ts';
-import { runFlowOperation } from '../../src/operation/handler.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { fakeDataPort, fakeHttp, settings } from '../generate/support.js';
 
 /**
  * S11: the requester's locale reaches the generation diagnostics.
  *
- * The locale is decided per entry — the operation option for a Flow, the
- * `Directus-Locale` header for the endpoint — and only then threaded into the shared
- * pipeline. Codes never change; only the message language does.
+ * The locale is decided per entry — the `Directus-Locale` header for the endpoint — and
+ * only then threaded into the shared pipeline. Codes never change; only the message
+ * language does.
  */
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: null, theme: null };
@@ -103,46 +102,22 @@ test('S11: es-MX messages interpolate their named parameters', async () => {
 	);
 
 	assert.match(error.message, /3 registros/, 'the selected count');
-	assert.match(error.message, /permite 2/, 'the configured maximum');
+	assert.match(error.message, /límite es 2/, 'the configured maximum');
 });
 
-test('S11: the operation locale option reaches the diagnostics the operation raises itself', async () => {
-	resetReadiness();
-	markReady();
-
+test('S23: the hard batch ceiling rejects 101 records before any read in the requester locale', async () => {
+	const ids = Array.from({ length: 101 }, (unused, index) => `r${index + 1}`);
 	const data = dataFor();
-	const files = { async openRunFolder() { return 'folder'; }, async upload() { return 'file'; } };
-
-	const empty = await rejection(() =>
-		runFlowOperation({ collection: 'invoices', ids: [], locale: 'es-MX' }, {}, { data, http: fakeHttp().http, files }),
-	);
-
-	assert.equal(empty.code, 'PDF_STUDIO_NO_RECORDS');
-	assert.match(empty.message, /no tiene ids de registros/);
-	assert.equal(data.calls.settings, 0, 'the option is invalid before any read');
-
-	const capped = await rejection(() =>
-		runFlowOperation(
-			{ collection: 'invoices', ids: ['r1', 'r2'], locale: 'es-MX' },
-			{},
-			{ data: dataFor({ settings: settings({ batch_size: 1 }), records: [{ id: 'r1' }, { id: 'r2' }] }), http: fakeHttp().http, files },
-		),
-	);
-
-	assert.equal(capped.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
-	assert.match(capped.message, /tamaño del lote/, 'the option reaches the shared pipeline too');
-});
-
-test('S11: the operation default locale stays en-US when the option is absent', async () => {
-	resetReadiness();
-	markReady();
 
 	const error = await rejection(() =>
-		runFlowOperation({ collection: 'invoices', ids: [] }, {}, { data: dataFor(), http: fakeHttp().http, files: {} }),
+		generate({ collection: 'invoices', ids, locale: 'es-MX' }, { data, http: fakeHttp().http }),
 	);
 
-	assert.equal(error.code, 'PDF_STUDIO_NO_RECORDS');
-	assert.match(error.message, /This run has no record ids/);
+	assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+	assert.match(error.message, /101 registros/);
+	assert.match(error.message, /límite es 100/);
+	assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read above the hard ceiling');
+	assert.deepEqual(data.calls.records, [], 'no record is read above the hard ceiling');
 });
 
 /** A router that keeps the registered handlers instead of matching requests. */

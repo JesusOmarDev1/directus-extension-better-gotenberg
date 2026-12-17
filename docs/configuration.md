@@ -11,8 +11,8 @@ every run: a changed value applies to the next generation, with no restart.
 | Field | Type | Behavior |
 | --- | --- | --- |
 | `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
-| `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf`. |
-| `batch_size` | integer | Maximum records per run. Enforced when set; empty means no cap of this kind. Above it: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is converted. Below 1: `PDF_STUDIO_SETTINGS_INVALID`. |
+| `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
+| `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
@@ -20,10 +20,12 @@ reading any record.
 
 The row is validated on every run, before any template or record is read, and nothing is coerced.
 `gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at
-most 64 characters; `batch_size` and `timeout_seconds` are positive whole numbers when set. A value
-that fails is refused with `PDF_STUDIO_SETTINGS_INVALID`, whose message names the exact field (for
-example `pdf_settings.batch_size is invalid: it must be a positive whole number`) and never the
-validator's own error. Correcting the row applies to the next run; nothing needs a restart.
+most 64 characters; `batch_size` is a whole number from 1 to 100 when set; `timeout_seconds` is a
+positive whole number when set. A value that fails is refused with
+`PDF_STUDIO_SETTINGS_INVALID`, whose message names the exact field (for example
+`pdf_settings.batch_size is invalid: it must be a positive whole number no greater than 100`) and
+never the validator's own error. Correcting the row applies to the next run; nothing needs a
+restart.
 
 What one run asks of the Gotenberg service, and how to size it, is in
 [engine capacity](#engine-capacity).
@@ -38,18 +40,20 @@ and `batch_size` is applied before any template or record is read. A URL the row
 is refused with `PDF_STUDIO_SETTINGS_INVALID` naming `pdf_settings.gotenberg_url`, and the
 same value is resolved again as an absolute `http`/`https` URL before it is used
 (`PDF_STUDIO_INVALID_CONFIGURATION` if that fails; a missing `pdf_settings` row is the same
-code). A selection over the cap is refused with `PDF_STUDIO_BATCH_TOO_LARGE` (`413` on the
-endpoint). A run refused there reads no record, converts nothing and uploads nothing.
+code). A selection over the effective limit is refused with `PDF_STUDIO_BATCH_TOO_LARGE` (`413` on
+the endpoint). A run refused there reads no template or record, converts nothing and returns
+nothing.
 
-**`batch_size` caps records, and a record is one conversion.** The value is enforced when set;
-empty means no cap of this kind. Because one record becomes one Chromium conversion, the cap
-is also the largest number of conversion requests a single run can make.
+**`batch_size` caps records, and a record is one conversion.** `MAX_BATCH_RECORDS = 100` is a hard
+ceiling for every generation request; `batch_size` can only lower it, and an empty value means the
+ceiling of 100 applies. Because one record becomes one Chromium conversion, the effective limit is
+also the largest number of conversion requests a single run can make.
 
 **One run is sequential; runs are not.** The records of one run are converted one after
 another — one `POST /forms/chromium/convert/html` per record, plus one `POST /forms/pdf/pipe`
 after the last conversion when several records are selected in `merged` mode. The bundle holds
-no queue and no semaphore, so a second Flow execution, or a second
-`GET /pdf-studio/document/…` request, sends its own requests alongside the first: what the
+no queue and no semaphore, so a second `GET /pdf-studio/document/…` request sends its own
+requests alongside the first: what the
 engine receives is the sum of the runs in flight. The
 preview route (`GET /pdf-studio/preview/…`) renders HTML locally and never calls the engine,
 so it consumes no engine capacity.
@@ -59,7 +63,7 @@ request of its own, gets the full `timeout_seconds` (30 seconds when empty). Rai
 `batch_size` therefore lengthens a run without shrinking any single conversion's allowance.
 When a request does not answer in time the run fails with `PDF_STUDIO_ENGINE_TIMEOUT` (`504`
 on the endpoint), whose message names the setting to raise; the PDFs already converted are
-discarded and nothing is uploaded. Raise `timeout_seconds` when a single conversion is
+discarded and nothing is returned. Raise `timeout_seconds` when a single conversion is
 legitimately slow — a large template, many fonts, a small engine container. It is not a fix
 for concurrent load, which appears as every request in flight timing out at once.
 
@@ -76,24 +80,24 @@ waiting at the engine when its timeout expires, and loses the whole run when one
 the cap at what the engine keeps up with, raise `timeout_seconds` for a slow conversion, and
 split work with several smaller executions instead of one large one.
 
-**Output is one file per execution.** A selection of several records never produces one file
+**Output is one file per response.** A selection of several records never produces one file
 per record: `zip` (the default) returns one ZIP holding one PDF per record (`0001.pdf`,
-`0002.pdf`, …), and `merged` returns one combined PDF. A one-record run returns that PDF
-directly rather than a ZIP of one. Nothing is linked automatically either: the run returns a
-single file, and pointing a record's file field at it is the Flow's own step (see the
-[Flow path](usage.md#generate-for-a-selection)).
+`0002.pdf`, …), and `merged` returns one combined PDF. A one-record request returns that PDF
+directly rather than a ZIP of one. The response is the deliverable: nothing is written to
+Directus Files or Folders and nothing is linked to a record.
 
 ## Names of generated files
 
-Two names exist per run, and they are different on purpose.
+Two names exist per request, and they are different on purpose.
 
 **Operator-facing filename** (`{prefix}{suffix}.{pdf|zip}`):
 
-- Single record or merged output: the readable part is the record's `title`, then
-  `description`, then the record id, first non-empty wins.
-- ZIP of separate PDFs: the readable part is `{count}-documents`.
-- The operation's `Filename suffix` option replaces the readable part only. The configured
-  prefix is always kept.
+- Single-record PDF: the readable part is the record's `title`, then `description`, then the
+  record id, first non-empty wins.
+- Multi-record merged PDF: the readable part is `{count}-documents`, so the name is
+  `{prefix}{count}-documents.pdf`.
+- ZIP of separate PDFs: the readable part is `{count}-documents`, so the name is
+  `{prefix}{count}-documents.zip`.
 - Unsafe characters become `-`, runs collapse, the segment is trimmed and cut at 80 characters.
   An empty result falls back to `document`.
 

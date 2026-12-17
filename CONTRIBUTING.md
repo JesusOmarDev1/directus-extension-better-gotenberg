@@ -7,22 +7,29 @@ npm install          # npm, not pnpm: no pnpm lockfile ships
 node --test test/    # the suite: node:test, no runner dependency
 ```
 
-Docker is only needed to run the compose host (`docker-compose.yml`) end to end. Nothing else
-in the workflow requires it.
+Docker is needed to run the compose host (`docker-compose.yml`) end to end and to run the
+Playwright suite (`npm run test:e2e`), which targets a disposable host. Nothing else in the
+workflow requires it.
 
 ## Verification gates
 
-All four must pass before a change is proposed. Run them in this order; the first two are fast.
+All gates must pass before a change is proposed. Run them in this order; the first two are fast.
 
 | Gate | Command | What it proves |
 | --- | --- | --- |
 | Tests | `node --test test/` | Behavior, through the public entry points of each entry. |
 | Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`; no emit. |
 | Build | `npm run build` | The bundle produces `dist/app.js` and `dist/api.js`. |
-| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: four entries (operation, endpoint, hook, interface) and `host: ^12.2.0`. |
+| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: four entries (endpoint, hook, interface, layout) and `host: ^12.2.0`. |
+| E2E | `npm run test:e2e` | The Playwright suite against a disposable host: multi-record merged and ZIP downloads, template selection, localized copy, endpoint error surfacing, and zero `directus_files`/`directus_folders` mutations. |
 
 `npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
-commands without `npx`.
+commands without `npx`. The E2E suite needs the disposable compose host and its credentials in
+`PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
+`PDF_STUDIO_E2E_PASSWORD`; run `npx playwright install chromium` once per machine. On a fresh host
+with no `pdf_settings` row the suite creates the minimal row using `PDF_STUDIO_E2E_GOTENBERG_URL`
+(default `http://gotenberg:3000`); it never overwrites an existing row. See
+[Installation](docs/installation.md).
 
 ## Branch and commits
 
@@ -33,8 +40,8 @@ commands without `npx`.
   `fix(endpoint): answer 403 when a selected id is unreadable`,
   `test(hook): pin the guarded field list`,
   `docs(design): correct the preset table`.
-  Scopes follow the directory or the concern: `render`, `generate`, `endpoint`, `operation`,
-  `hook`, `schema`, `i18n`, `docs`, `test`, `build`, `deps`.
+  Scopes follow the directory or the concern: `render`, `generate`, `endpoint`, `interface`,
+  `layout`, `hook`, `schema`, `i18n`, `docs`, `test`, `build`, `deps`.
 - One logical change per commit. `dist/` and `node_modules/` are ignored; never commit them.
 - Nothing is published from this repository in this cycle: no `npm publish`, no Marketplace
   listing.
@@ -52,8 +59,8 @@ Test-first, and the spec comes before both:
 3. **Green.** Implement the minimum change in `src/`.
 4. **Preserve.** Add one test per existing behavior that shares the code you touched.
 5. **Document.** Update `README.md` or the page under `docs/` that describes the behavior, the
-   error table in `docs/troubleshooting.md` when a code is added, and the help text of any
-   option whose surface changed.
+   error table in `docs/troubleshooting.md` when a code is added, and the interface field
+   options or Studio copy whose surface changed.
 6. **Log.** Append an `L<n>` entry to `odd/tasks/pdf-studio-bundle.md` with the decision, the
    RED and GREEN evidence (commands and counts), and anything you could not verify.
 
@@ -80,10 +87,11 @@ A theme a user creates needs none of this: it is a row with CSS.
 - Every template-syntax example in `docs/template-syntax.md` is rendered by a test, and the
   complete example there must stay byte-for-byte identical to the `TEMPLATE` constant in
   `test/render/fixture.test.js`. Adding an example means adding the test that renders it.
-- Every error code documented must exist in `src/shared/errors.ts`, with the status the docs
-  state.
-- Documented versions are the tested ones: Directus `^12.2.0`, PostgreSQL only, Gotenberg 9.x.
-  Do not write "works with any version" style claims.
+- Every error code documented must exist in the source (`src/shared/errors.ts` and the
+  diagnostics modules), with the status the docs state.
+- Documented versions are the tested ones: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
+  PostgreSQL only, Gotenberg 9.x. Do not write "works with any version" style
+  claims.
 - CSS snippets in `DESIGN.md` are illustrative; only the template syntax page is bound to
   tests.
 - All artifacts are English.

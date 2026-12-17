@@ -16,7 +16,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * The endpoint is the editor path: it renders one record as HTML for a preview, and
  * it generates and hands back the deliverable for one record or a selection. Both
  * shapes reuse `src/generate/` unchanged, so template resolution, the readiness gate
- * and every diagnostic are the same ones the operation uses.
+ * and every diagnostic stay in one place.
  *
  * Nothing here writes: there is no Files port, and the deliverable leaves as the
  * return value, so a failure anywhere produces no bytes to send.
@@ -152,9 +152,9 @@ export type DocumentDependencies = GenerateDependencies;
 /**
  * Generates the deliverable for one record or a selection and returns it as bytes.
  *
- * One record is one PDF and a selection is one ZIP, with `pdf_settings.batch_size` as
- * the cap; the whole result is in memory before the caller writes a byte, so a run
- * that fails has nothing to send and nothing was persisted.
+ * One record is one PDF and a selection is one ZIP (or one merged PDF when requested),
+ * capped by the effective batch limit; the whole result is in memory before the caller
+ * writes a byte, so a run that fails has nothing to send and nothing was persisted.
  */
 export async function streamDocument(
 	request: DocumentRequest,
@@ -275,11 +275,9 @@ const STATUS_BY_CODE: Record<string, number> = {
 	PDF_STUDIO_THEME_IN_USE: 409,
 	PDF_STUDIO_INVALID_CONFIGURATION: 500,
 	PDF_STUDIO_SETTINGS_INVALID: 500,
-	PDF_STUDIO_OPTIONS_INVALID: 400,
 	PDF_STUDIO_PAYLOAD_INVALID: 500,
 	PDF_STUDIO_ENGINE_FAILED: 502,
 	PDF_STUDIO_ENGINE_TIMEOUT: 504,
-	PDF_STUDIO_UPLOAD_FAILED: 500,
 };
 
 const INTERNAL_CODE = 'PDF_STUDIO_INTERNAL_ERROR';

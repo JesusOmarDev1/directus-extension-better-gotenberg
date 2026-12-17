@@ -52,7 +52,7 @@ test('S4: the operator override replaces the suffix but never the prefix', () =>
 	);
 });
 
-test('S4: a batch zip and a merged pdf are named from the override, the count or the first record', () => {
+test('S4/S24: a batch zip and a multi-record merged pdf use the count contract while a single pdf keeps its readable suffix', () => {
 	assert.equal(
 		documentFilename({ prefix: 'acme-', record: { id: 'r1', title: 'Factura' }, count: 3, contentType: 'application/zip' }),
 		'acme-3-documents.zip',
@@ -63,6 +63,10 @@ test('S4: a batch zip and a merged pdf are named from the override, the count or
 	);
 	assert.equal(
 		documentFilename({ prefix: 'acme-', record: { id: 'r1', title: 'Factura' }, count: 3, contentType: 'application/pdf' }),
+		'acme-3-documents.pdf',
+	);
+	assert.equal(
+		documentFilename({ prefix: 'acme-', record: { id: 'r1', title: 'Factura' }, count: 1, contentType: 'application/pdf' }),
 		'acme-Factura.pdf',
 	);
 });

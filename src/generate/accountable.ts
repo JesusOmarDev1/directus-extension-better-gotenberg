@@ -2,7 +2,7 @@ import { createDataPort } from './directus.ts';
 import type { DataPort, RecordRow, SettingsRow } from './types.ts';
 
 /**
- * The accountable `DataPort` both entries hand to the shared pipeline (S7).
+ * The accountable `DataPort` the endpoint hands to the shared pipeline (S7).
  *
  * Exactly one read is privileged, and it is named here so it cannot be confused with
  * the rest:

@@ -101,7 +101,7 @@ test('S4: a merged PDF goes through the merge stage ordered by internal filename
 	assert.equal(partText(calls[2].parts.at(-1)), '[{"op":"merge"}]');
 	assert.deepEqual([...calls[2].parts[0].bytes], [...pdfBytes('first')], 'the merge carries the first converted PDF');
 	assert.equal(result.contentType, 'application/pdf');
-	assert.equal(result.filename, 'acme-Uno.pdf');
+	assert.equal(result.filename, 'acme-2-documents.pdf');
 	assert.deepEqual([...result.bytes], [...pdfBytes('merged')]);
 });
 
@@ -200,7 +200,7 @@ test('S4: repeated ids are read and generated once', async () => {
 	assert.deepEqual(data.calls.records, [{ collection: 'invoices', ids: ['r1', 'r2'] }]);
 });
 
-test('S4: the batch setting caps the run before any record is read', async () => {
+test('S4/S23: the batch setting can only reduce the limit and refuses a larger selection before any template or record read', async () => {
 	const { data, http, calls } = deps({
 		config: { settings: settings({ batch_size: 2 }), records: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] },
 	});
@@ -208,12 +208,38 @@ test('S4: the batch setting caps the run before any record is read', async () =>
 	await assert.rejects(() => generate({ collection: 'invoices', ids: ['r1', 'r2', 'r3'] }, { data, http }), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 		assert.match(error.message, /3 records/);
-		assert.match(error.message, /batch_size/);
+		assert.match(error.message, /limit is 2/);
 		return true;
 	});
 
+	assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read above the configured cap');
 	assert.deepEqual(data.calls.records, []);
 	assert.equal(calls.length, 0);
+});
+
+test('S23: 100 records are accepted under the default hard ceiling and 101 are refused before any read', async () => {
+	const ids = Array.from({ length: 101 }, (unused, index) => `r${index + 1}`);
+	const records = ids.map((id) => ({ id, title: `Record ${id}` }));
+
+	const accepted = deps({ config: { records: records.slice(0, 100) } });
+	const result = await generate({ collection: 'invoices', ids: ids.slice(0, 100) }, { data: accepted.data, http: accepted.http });
+
+	assert.equal(result.count, 100);
+	assert.equal(result.contentType, 'application/zip');
+	assert.equal(result.filename, 'acme-100-documents.zip');
+	assert.equal(accepted.calls.length, 100);
+
+	const refused = deps({ config: { records } });
+	await assert.rejects(() => generate({ collection: 'invoices', ids }, { data: refused.data, http: refused.http }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+		assert.match(error.message, /selected 101 records/);
+		assert.match(error.message, /limit is 100/);
+		return true;
+	});
+
+	assert.deepEqual(refused.data.calls.templatesForCollection, [], 'no template is read above the hard ceiling');
+	assert.deepEqual(refused.data.calls.records, [], 'no record is read above the hard ceiling');
+	assert.equal(refused.calls.length, 0, 'nothing reaches the engine');
 });
 
 test('S4: missing settings and a missing engine URL are actionable configuration errors', async () => {

@@ -1,6 +1,6 @@
 {
 	"name": "directus-extension-better-gotenberg",
-	"description": "Generate PDF documents from Directus records through Gotenberg, driven by Flows.",
+	"description": "Generate PDF documents from Directus records through Gotenberg, downloaded from Directus Studio.",
 	"icon": "picture_as_pdf",
 	"version": "0.1.0",
 	"license": "MIT",
@@ -20,14 +20,6 @@
 			"api": "dist/api.js"
 		},
 		"entries": [
-			{
-				"type": "operation",
-				"name": "generate-document",
-				"source": {
-					"app": "src/operation/app.ts",
-					"api": "src/operation/api.ts"
-				}
-			},
 			{
 				"type": "endpoint",
 				"name": "preview",
@@ -58,14 +50,23 @@
 		"validate": "directus-extension validate",
 		"add": "directus-extension add",
 		"typecheck": "tsc --noEmit",
-		"test": "node --test test/"
+		"test": "node --test test/",
+		"test:e2e": "node --test e2e/"
 	},
 	"devDependencies": {
 		"@directus/extensions-sdk": "18.1.2",
 		"@types/node": "^22.10.2",
+		"playwright": "^1.66.0",
 		"typescript": "^5.7.2"
 	},
 	"dependencies": {
 		"valibot": "^1.6.0"
+	},
+	"overrides": {
+		"vite": "8.4.4",
+		"semver": "7.8.6",
+		"css-what": "8.1.0",
+		"cssnano": "10.1.1",
+		"postcss-svgo": "9.1.0"
 	}
 }

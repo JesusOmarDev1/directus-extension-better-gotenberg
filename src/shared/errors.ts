@@ -3,8 +3,8 @@
  *
  * A plain subclass is used on purpose: `@directus/errors` is available inside the
  * API process, but importing it would add a runtime dependency the bundler has to
- * treat as external. The message and the `code` are what a Flow log shows, so both
- * stay stable and actionable.
+ * treat as external. The message and the `code` are what the API log and response
+ * show, so both stay stable and actionable.
  */
 export class PdfStudioError extends Error {
 	readonly code: string;
@@ -41,21 +41,6 @@ export function settingsInvalid(field: string, requirement: string): PdfStudioEr
 	return new PdfStudioError(
 		'PDF_STUDIO_SETTINGS_INVALID',
 		`${subject} is invalid: ${requirement}. Correct that field and run the generation again; a malformed value is never used.`,
-	);
-}
-
-/**
- * An operation option the boundary schema refused (S12).
- *
- * Options are supplied by the Flow editor, so this is a caller problem rather than an
- * instance problem: the message names the option and what it accepts.
- */
-export function optionsInvalid(option: string, requirement: string): PdfStudioError {
-	const subject = option === '' ? 'The PDF Studio operation options' : `The PDF Studio operation option "${option}"`;
-
-	return new PdfStudioError(
-		'PDF_STUDIO_OPTIONS_INVALID',
-		`${subject} is invalid: ${requirement}. Correct the option in the Flow and run it again. Nothing was read and no document was generated.`,
 	);
 }
 

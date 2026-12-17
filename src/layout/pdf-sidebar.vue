@@ -5,16 +5,38 @@
 			<span class="pdf-section-title">{{ ui('layout.pdf.title') }}</span>
 			<svg class="pdf-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
 		</summary>
-		<div class="pdf-section-body" :aria-busy="busy !== null">
+		<div class="pdf-section-body" :aria-busy="busy !== null || templatesLoading">
 			<p v-if="selectedIds.length === 0" class="pdf-hint">{{ ui('layout.pdf.hint') }}</p>
-			<p v-else class="pdf-hint">{{ ui('layout.pdf.selected', { count: selectedIds.length }) }}</p>
-			<button type="button" :disabled="busy !== null || selectedIds.length === 0" @click="run('merged')">
+			<template v-else>
+				<p class="pdf-hint">{{ ui('layout.pdf.selected', { count: selectedIds.length }) }}</p>
+				<p v-if="selectedIds.length === 1" class="pdf-hint">{{ ui('layout.pdf.output_single') }}</p>
+				<template v-else>
+					<p class="pdf-hint">{{ ui('layout.pdf.output_merged') }}</p>
+					<p class="pdf-hint">{{ ui('layout.pdf.output_zip', { count: selectedIds.length }) }}</p>
+				</template>
+			</template>
+			<p v-if="templatesLoading" role="status">{{ ui('layout.pdf.loading_templates') }}</p>
+			<p v-else-if="templateError" role="alert">{{ templateError }}</p>
+			<p v-else-if="templates.length === 0" class="pdf-hint">{{ ui('layout.pdf.no_templates') }}</p>
+			<template v-else-if="templates.length > 1">
+				<label :for="`${instanceId}-template-choice`">{{ ui('layout.pdf.template_label') }}</label>
+				<select
+					:id="`${instanceId}-template-choice`"
+					v-model="selectedTemplate"
+					:disabled="busy !== null"
+				>
+					<option value="">{{ ui('layout.pdf.choose_template') }}</option>
+					<option v-for="template in templates" :key="template.id" :value="String(template.id)">{{ templateOptionLabel(template, locale) }}</option>
+				</select>
+			</template>
+			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: MAX_BATCH_RECORDS }) }}</p>
+			<button type="button" :disabled="!canRun('merged')" @click="run('merged')">
 				{{ ui('layout.pdf.merge') }}
 			</button>
-			<button type="button" class="secondary" :disabled="busy !== null || selectedIds.length < 2" @click="run('zip')">
+			<button type="button" class="secondary" :disabled="!canRun('zip')" @click="run('zip')">
 				{{ ui('layout.pdf.zip') }}
 			</button>
-			<p v-if="selectedIds.length > 0 && selectedIds.length < 2" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
+			<p v-if="selectedIds.length > 0 && selectedIds.length < 2 && templates.length > 0 && !overCeiling" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
 			<p v-if="busy !== null" role="status">{{ ui('interface.generating_pdf') }}</p>
 			<p v-if="error" role="alert">{{ error }}</p>
 		</div>
@@ -23,10 +45,21 @@
 
 <script lang="ts">
 import { useApi, useExtensions } from '@directus/extensions-sdk';
-import { computed, defineComponent, ref, watch } from 'vue';
+import { computed, defineComponent, ref, useId, watch } from 'vue';
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
-import { requestCollectionDocument, triggerDownload } from './actions.ts';
+import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
+import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
+import { templateOptionLabel } from '../interface/actions.ts';
+import type { TemplateRow } from '../interface/actions.ts';
+import {
+	collectionTemplateSelection,
+	CollectionDocumentError,
+	exceedsBatchCeiling,
+	fetchCollectionTemplates,
+	requestCollectionDocument,
+	triggerDownload,
+} from './actions.ts';
 import type { CollectionApiClient, CollectionDocumentOutput } from './actions.ts';
 
 export default defineComponent({
@@ -36,11 +69,17 @@ export default defineComponent({
 	},
 	setup(props) {
 		const api = useApi();
+		const instanceId = `pdf-studio-sidebar-${useId().replace(/:/g, '-')}`;
 		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
 		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
 		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
+		const templates = ref<TemplateRow[]>([]);
+		const templatesLoading = ref(false);
+		const templateError = ref('');
+		const selectedTemplate = ref('');
+		let templateToken = 0;
 
 		// The sidebar extension reuses the tabular layout id to join the native sidebar.
 		// Keep the native layout selector showing one entry per id for this session.
@@ -67,13 +106,64 @@ export default defineComponent({
 				.map((key) => String(key).trim())
 				.filter((key) => key !== ''),
 		);
+		const overCeiling = computed(() => exceedsBatchCeiling(selectedIds.value.length));
+
+		async function loadTemplates(collection: string): Promise<void> {
+			const token = ++templateToken;
+			templatesLoading.value = true;
+			templateError.value = '';
+			templates.value = [];
+			selectedTemplate.value = '';
+
+			try {
+				const rows = await fetchCollectionTemplates(api as unknown as CollectionApiClient, collection);
+				if (token !== templateToken) return;
+				templates.value = rows;
+				selectedTemplate.value = collectionTemplateSelection(rows, '');
+			} catch (cause) {
+				if (token !== templateToken) return;
+				const serverMessage = await extractApiErrorMessage(cause);
+				if (token !== templateToken) return;
+				templateError.value = serverMessage ?? ui('layout.pdf.template_list_failed');
+			} finally {
+				if (token === templateToken) templatesLoading.value = false;
+			}
+		}
+
+		watch(
+			() => [visible.value, props.collection] as const,
+			([isVisible, collection]) => {
+				error.value = '';
+
+				if (!isVisible || typeof collection !== 'string') {
+					templateToken += 1;
+					templates.value = [];
+					selectedTemplate.value = '';
+					templateError.value = '';
+					templatesLoading.value = false;
+					return;
+				}
+
+				void loadTemplates(collection);
+			},
+			{ immediate: true },
+		);
 
 		watch(selectedIds, () => {
 			error.value = '';
 		});
 
+		function canRun(output: CollectionDocumentOutput): boolean {
+			if (busy.value !== null || templatesLoading.value || templateError.value !== '' || templates.value.length === 0) return false;
+			if (selectedIds.value.length === 0 || overCeiling.value) return false;
+			if (selectedTemplate.value === '') return false;
+			if (output === 'zip' && selectedIds.value.length < 2) return false;
+
+			return true;
+		}
+
 		async function run(output: CollectionDocumentOutput): Promise<void> {
-			if (busy.value !== null || !props.collection || selectedIds.value.length === 0) return;
+			if (!canRun(output) || !props.collection) return;
 
 			busy.value = output;
 			error.value = '';
@@ -83,16 +173,38 @@ export default defineComponent({
 					collection: props.collection,
 					ids: selectedIds.value,
 					output,
+					templateId: selectedTemplate.value,
+					locale,
 				});
 				triggerDownload(result.blob, result.filename);
-			} catch {
-				error.value = ui('layout.pdf.failed');
+			} catch (cause) {
+				const status = cause instanceof CollectionDocumentError ? cause.status : apiFailureStatus(cause);
+				const serverMessage = cause instanceof CollectionDocumentError ? cause.serverMessage : await extractApiErrorMessage(cause);
+				const base = serverMessage ?? ui('layout.pdf.failed');
+				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
 			} finally {
 				busy.value = null;
 			}
 		}
 
-		return { visible, selectedIds, busy, error, ui, run };
+		return {
+			instanceId,
+			locale,
+			MAX_BATCH_RECORDS,
+			visible,
+			selectedIds,
+			overCeiling,
+			templates,
+			templatesLoading,
+			templateError,
+			selectedTemplate,
+			busy,
+			error,
+			ui,
+			canRun,
+			run,
+			templateOptionLabel,
+		};
 	},
 });
 </script>
@@ -151,6 +263,21 @@ details[open] .pdf-section-chevron {
 	font-size: 0.875rem;
 }
 
+label {
+	color: var(--theme--foreground-subdued, #596579);
+	font-size: 0.875rem;
+}
+
+select {
+	min-height: 2.5rem;
+	padding: 0.5rem 2rem 0.5rem 0.75rem;
+	border: 1px solid var(--theme--border-color, #aeb6c2);
+	border-radius: var(--theme--border-radius, 6px);
+	background: var(--theme--background, #fff);
+	color: inherit;
+	font: inherit;
+}
+
 button {
 	min-height: 2.5rem;
 	padding: 0.5rem 0.875rem;
@@ -178,7 +305,8 @@ button:disabled {
 }
 
 button:focus-visible,
-summary:focus-visible {
+summary:focus-visible,
+select:focus-visible {
 	outline: 3px solid var(--theme--primary, #6644ff);
 	outline-offset: 2px;
 }

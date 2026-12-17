@@ -8,13 +8,15 @@ repository root.
 | Tests | `node --test test/` | Behaviour, through the public entry points. `npm test` is the same command. |
 | Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`, no emit. `npm run typecheck` is the same command. |
 | Build | `npm run build` | `dist/app.js` and `dist/api.js` are produced. |
-| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: three entries, `host: ^12.2.0`. |
+| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: four entries (endpoint, hook, interface, layout), `host: ^12.2.0`. |
+| E2E | `npm run test:e2e` | The Playwright suite against a disposable host: multi-record merged and ZIP downloads, template selection, localized copy, endpoint error surfacing, and zero `directus_files`/`directus_folders` mutations. |
 
 A single file is `node --test test/render/fixture.test.js`. Run the focused file while working and
 the full suite before reporting; broad suites, builds and formatters run only when the task
-authorizes them.
+authorizes them. The E2E suite needs the disposable compose host up; the `node:test` suite never
+boots Directus.
 
-No formatter or linter is configured. There is nothing to run beyond the four gates, and adding
+No formatter or linter is configured. There is nothing to run beyond these gates, and adding
 one is a decided change, not a convenience.
 
 ## What "done" means
@@ -35,7 +37,7 @@ All of the following, or an honest report of which one is missing and why:
    when a code is added.
 6. **`git status --short` shows only the files the change is supposed to touch**, with no scratch
    directory, no tool cache and no generated output.
-7. **An `L<n>` entry appended** to [`odd/tasks/pdf-studio-bundle.md`](../odd/tasks/pdf-studio-bundle.md),
+7. **An `L<n>` entry appended** to [`odd/tasks/pdf-studio-bundle.md`](../../odd/tasks/pdf-studio-bundle.md),
    never rewriting an earlier one.
 
 A failing gate is an obstacle to correct, not a result to report around. If the same cause fails
@@ -69,9 +71,15 @@ Rules for that evidence:
 - **State what was not verified.** A log entry that ends with "not verified: the printed placement
   on multi-page output" is a completed unit; a log entry that implies it was checked is a lie.
 
+## Supported hosts
+
+The declared host range is `^12.2.0`. The compose fixture (`docker-compose.yml`) runs the 12.2.0
+floor; 12.6.1 is verified on its own disposable fixture with the Playwright E2E suite. Record
+which host each observation came from in the log entry.
+
 ## Reference
 
-- [`CONTRIBUTING.md`](../CONTRIBUTING.md) — the same gates from a human contributor's side.
-- [`docs/troubleshooting.md`](../docs/troubleshooting.md) — codes, statuses, the trace id.
-- [`odd/tasks/pdf-studio-bundle.md`](../odd/tasks/pdf-studio-bundle.md) — the spec, and the log
+- [`CONTRIBUTING.md`](../../CONTRIBUTING.md) — the same gates from a human contributor's side.
+- [`docs/troubleshooting.md`](../../docs/troubleshooting.md) — codes, statuses, the trace id.
+- [`odd/tasks/pdf-studio-bundle.md`](../../odd/tasks/pdf-studio-bundle.md) — the spec, and the log
   entries that record what was verified on which host.
