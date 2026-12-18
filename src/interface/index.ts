@@ -1,12 +1,33 @@
 import { defineInterface } from '@directus/extensions-sdk';
+import '../styles/globals.css';
 import InterfaceComponent from './interface.vue';
+import { resolveLocale, t } from '../shared/i18n/index.ts';
+
+/**
+ * The language the Studio page is currently showing.
+ *
+ * The host translates extension definitions once with vue-i18n at startup, before
+ * its database translations arrive; custom `$t:` keys therefore show as bare keys.
+ * The metadata getters below resolve our bundle catalog instead, so they follow the
+ * document language every time Directus re-reads the definition.
+ */
+function activeLocale(): string {
+	const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
+	const browserLanguage = typeof navigator === 'undefined' ? null : navigator.language;
+
+	return resolveLocale(documentLanguage || browserLanguage);
+}
 
 export default defineInterface({
 	id: 'pdf-studio-actions',
-	name: 'PDF Studio actions',
 	icon: 'picture_as_pdf',
-	description: 'Preview and download a PDF Studio document for this record.',
 	component: InterfaceComponent,
+	get name(): string {
+		return t(activeLocale(), 'interface.metadata.name');
+	},
+	get description(): string {
+		return t(activeLocale(), 'interface.metadata.description');
+	},
 	/**
 	 * The field option this interface reads and writes (S15, S21).
 	 *
@@ -18,13 +39,21 @@ export default defineInterface({
 	options: [
 		{
 			field: 'default_template',
-			name: 'Default template',
 			type: 'string',
+			get name(): string {
+				return t(activeLocale(), 'interface.metadata.option_default_template_name');
+			},
 			meta: {
 				interface: 'input',
 				width: 'half',
-				options: { placeholder: 'Template ID' },
-				note: 'Template ID used as the initial selection. Saved here when an operator picks a template while editing.',
+				options: {
+					get placeholder(): string {
+						return t(activeLocale(), 'interface.metadata.option_default_template_placeholder');
+					},
+				},
+				get note(): string {
+					return t(activeLocale(), 'interface.metadata.option_default_template_note');
+				},
 			},
 		},
 	],

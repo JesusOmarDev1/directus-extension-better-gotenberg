@@ -40,9 +40,9 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `name` (optional, nullable, searchable), `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `name` (required, non-null, searchable), `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, plus hidden audit fields |
-| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, plus hidden audit fields |
+| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
 
 All three collections carry hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created` and `user_updated` are relations to `directus_users` with `SET NULL` on delete, and `sort` is configured as each collection's sort field. Collections and fields include es-MX and en-US labels, Spanish placeholders and input icons. Field notes and placeholders use Directus Translation Strings (`$t:pdf_studio.…`) seeded in `directus_translations` for both languages; existing operator translations are preserved.
 
@@ -188,9 +188,13 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
   require a readable theme; referenced themes cannot be deleted.
 - PDF printing defaults to A4 portrait and 12 mm margins. Override page settings with
   `@page` in template CSS, not in theme CSS.
-- `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch limit and the
-  timeout. All four are read per run, so a change applies to the next generation. `batch_size`
-  must be between 1 and 100 and can only lower the hard ceiling of 100 records per request.
+- `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch limit, the
+  timeout, the color mode and the lossless optimizer. All are read per run, so a change applies to
+  the next generation. `batch_size` must be between 1 and 100 and can only lower the hard ceiling
+  of 100 records per request. `color_mode: gray` converts the whole document to grayscale through
+  the engine's convert-colors stage; `optimize` runs Gotenberg's lossless optimizer (never lowers
+  image quality). Both are editable from the collection sidebar's Advanced section; see
+  [configuration](docs/configuration.md).
 
 Details: [docs/configuration.md](docs/configuration.md).
 

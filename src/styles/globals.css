@@ -1,0 +1,91 @@
+/*
+ * PDF Studio UI utility classes.
+ *
+ * A small Tailwind-like utility layer for the app extension components, written in
+ * plain CSS (no Tailwind, no PostCSS). Every selector is prefixed `pdf-` so the
+ * stylesheet can be injected into Directus Studio without touching host styles.
+ * Component-specific styles stay in the Vue `<style scoped>` blocks.
+ *
+ * Scale used here: 1 = 0.25rem, 2 = 0.5rem, 3 = 0.75rem, 4 = 1rem, 5 = 1.25rem, 6 = 1.5rem.
+ * Add new classes with the same `pdf-<utility>-<scale>` convention when a component
+ * needs one; do not add element selectors or resets to this file.
+ */
+
+/* Layout */
+.pdf-block { display: block; }
+.pdf-inline-block { display: inline-block; }
+.pdf-flex { display: flex; }
+.pdf-inline-flex { display: inline-flex; }
+.pdf-grid { display: grid; }
+.pdf-hidden { display: none; }
+.pdf-flex-col { flex-direction: column; }
+.pdf-flex-row { flex-direction: row; }
+.pdf-flex-wrap { flex-wrap: wrap; }
+.pdf-flex-1 { flex: 1 1 0%; }
+.pdf-items-center { align-items: center; }
+.pdf-items-start { align-items: flex-start; }
+.pdf-items-end { align-items: flex-end; }
+.pdf-justify-center { justify-content: center; }
+.pdf-justify-between { justify-content: space-between; }
+.pdf-justify-end { justify-content: flex-end; }
+.pdf-w-full { width: 100%; }
+.pdf-min-w-0 { min-width: 0; }
+.pdf-relative { position: relative; }
+
+/* Spacing */
+.pdf-gap-1 { gap: 0.25rem; }
+.pdf-gap-2 { gap: 0.5rem; }
+.pdf-gap-3 { gap: 0.75rem; }
+.pdf-gap-4 { gap: 1rem; }
+.pdf-p-1 { padding: 0.25rem; }
+.pdf-p-2 { padding: 0.5rem; }
+.pdf-p-3 { padding: 0.75rem; }
+.pdf-p-4 { padding: 1rem; }
+.pdf-px-2 { padding-inline: 0.5rem; }
+.pdf-px-3 { padding-inline: 0.75rem; }
+.pdf-px-4 { padding-inline: 1rem; }
+.pdf-px-5 { padding-inline: 1.25rem; }
+.pdf-py-1 { padding-block: 0.25rem; }
+.pdf-py-2 { padding-block: 0.5rem; }
+.pdf-py-3 { padding-block: 0.75rem; }
+.pdf-m-0 { margin: 0; }
+.pdf-mt-1 { margin-block-start: 0.25rem; }
+.pdf-mt-2 { margin-block-start: 0.5rem; }
+.pdf-mt-3 { margin-block-start: 0.75rem; }
+.pdf-mb-1 { margin-block-end: 0.25rem; }
+.pdf-mb-2 { margin-block-end: 0.5rem; }
+.pdf-mb-3 { margin-block-end: 0.75rem; }
+.pdf-ml-auto { margin-inline-start: auto; }
+
+/* Typography */
+.pdf-text-xs { font-size: 0.75rem; line-height: 1rem; }
+.pdf-text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+.pdf-text-base { font-size: 1rem; line-height: 1.5rem; }
+.pdf-font-normal { font-weight: 400; }
+.pdf-font-medium { font-weight: 500; }
+.pdf-font-semibold { font-weight: 600; }
+.pdf-font-bold { font-weight: 700; }
+.pdf-text-left { text-align: left; }
+.pdf-text-center { text-align: center; }
+.pdf-text-right { text-align: right; }
+.pdf-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Directus theme colors (fallbacks match the existing component palette) */
+.pdf-text-foreground { color: var(--theme--foreground, #18202a); }
+.pdf-text-muted { color: var(--theme--foreground-subdued, #596579); }
+.pdf-text-primary { color: var(--theme--primary, #6644ff); }
+.pdf-text-danger { color: var(--theme--danger, #d32f2f); }
+.pdf-bg-surface { background-color: var(--theme--background, #fff); }
+.pdf-bg-primary { background-color: var(--theme--primary, #6644ff); }
+.pdf-text-on-primary { color: var(--theme--primary-foreground, #fff); }
+
+/* Borders, radius and elevation */
+.pdf-border { border: 1px solid var(--theme--border-color, #aeb6c2); }
+.pdf-border-b { border-block-end: 1px solid var(--theme--border-color, #aeb6c2); }
+.pdf-rounded { border-radius: var(--theme--border-radius, 6px); }
+.pdf-rounded-full { border-radius: 9999px; }
+.pdf-shadow-sm { box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+
+/* Interaction */
+.pdf-cursor-pointer { cursor: pointer; }
+.pdf-select-none { user-select: none; }

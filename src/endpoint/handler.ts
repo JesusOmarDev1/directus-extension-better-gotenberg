@@ -1,9 +1,10 @@
-import { composeDocument } from '../generate/document.ts';
+import { composeDocument, pageSheetCss, pageSheetFromCss } from '../generate/document.ts';
 import { fieldUnavailable, recordUnreadable } from '../generate/diagnostics.ts';
-import { generate } from '../generate/pipeline.ts';
+import { generate, uniqueIds } from '../generate/pipeline.ts';
 import { loadTemplate, loadTheme } from '../generate/template.ts';
 import { renderTemplate } from '../render/index.ts';
 import { PdfStudioError, notReady } from '../shared/errors.ts';
+import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid } from './diagnostics.ts';
 import type { ComposedDocument } from '../generate/document.ts';
@@ -78,7 +79,6 @@ export type PreviewRequest = {
 
 export type PreviewResult = {
 	html: string;
-	contentType: string;
 };
 
 /**
@@ -108,17 +108,28 @@ export async function previewRecord(
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id], requester.locale);
 
+	// The preview renders the body inside a page-sized sheet (S40): the header/footer
+	// shells are print-only fixed geometry the flowed sheet cannot reproduce, so the
+	// preview composes body markup only. Their field markers still render (and a broken
+	// header still fails the run), or a record that satisfies the body would ship a PDF
+	// with a header the preview hid.
 	let rendered: string;
 	let header: string | null;
 	let footer: string | null;
 
+	// The header/footer markers must still render: a record that satisfies the body but
+	// breaks a header must fail the preview the same way the PDF run would (S40).
 	try {
-		rendered = renderTemplate(template.html, record);
 		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record);
 		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record);
+		rendered = renderTemplate(template.html, record);
 	} catch (error) {
 		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), requester.locale);
 	}
+
+	// The shells are print-only fixed geometry; the flowed sheet composes the body only.
+	void header;
+	void footer;
 
 	const composed = composeDocument({
 		renderedHtml: rendered,
@@ -129,7 +140,7 @@ export async function previewRecord(
 		locale: requester.locale,
 	});
 
-	return { html: inlineStylesheets(composed), contentType: PREVIEW_CONTENT_TYPE };
+	return { html: previewPageSheet(composed, template.css) };
 }
 
 export type DocumentRequest = {
@@ -202,19 +213,7 @@ function parseOutput(value: unknown): 'zip' | 'merged' | null {
  * and blanks are dropped; selection order is kept.
  */
 export function parseSelection(value: unknown): string[] {
-	const seen = new Set<string>();
-	const ids: string[] = [];
-
-	const push = (raw: unknown): void => {
-		if (raw === null || raw === undefined) return;
-
-		const id = String(raw).trim();
-
-		if (id === '' || seen.has(id)) return;
-
-		seen.add(id);
-		ids.push(id);
-	};
+	const raw: unknown[] = [];
 
 	const visit = (node: unknown, depth: number): void => {
 		if (depth > 3 || node === null || node === undefined) return;
@@ -226,17 +225,17 @@ export function parseSelection(value: unknown): string[] {
 		}
 
 		if (typeof node === 'string') {
-			for (const part of node.split(',')) push(part);
+			raw.push(...node.split(','));
 
 			return;
 		}
 
-		if (typeof node === 'number' && Number.isFinite(node)) push(node);
+		if (typeof node === 'number' && Number.isFinite(node)) raw.push(node);
 	};
 
 	visit(value, 0);
 
-	return ids;
+	return uniqueIds(raw);
 }
 
 /** One error payload entry, in the shape the Directus API itself answers with. */
@@ -258,7 +257,7 @@ export type Failure = {
  * error's text may quote a connection string or a field value, so it never leaves
  * the process.
  */
-const STATUS_BY_CODE: Record<string, number> = {
+export const STATUS_BY_CODE: Record<PdfStudioErrorCode, number> = {
 	PDF_STUDIO_NOT_READY: 503,
 	PDF_STUDIO_REQUEST_INVALID: 400,
 	PDF_STUDIO_UNIDENTIFIED_REQUEST: 401,
@@ -278,6 +277,9 @@ const STATUS_BY_CODE: Record<string, number> = {
 	PDF_STUDIO_PAYLOAD_INVALID: 500,
 	PDF_STUDIO_ENGINE_FAILED: 502,
 	PDF_STUDIO_ENGINE_TIMEOUT: 504,
+	PDF_STUDIO_TEMPLATE_SYNTAX: 500,
+	PDF_STUDIO_TEMPLATE_VALUE: 500,
+	PDF_STUDIO_INTERNAL_ERROR: 500,
 };
 
 const INTERNAL_CODE = 'PDF_STUDIO_INTERNAL_ERROR';
@@ -286,7 +288,7 @@ const INTERNAL_MESSAGE = 'PDF Studio could not complete the request. Check the D
 export function describeFailure(error: unknown): Failure {
 	if (error instanceof PdfStudioError) {
 		return {
-			status: STATUS_BY_CODE[error.code] ?? 500,
+			status: STATUS_BY_CODE[error.code],
 			body: { errors: [{ message: error.message, extensions: { code: error.code } }] },
 		};
 	}
@@ -327,6 +329,29 @@ function required(value: unknown, detail: string): string {
 }
 
 /**
+ * Sizes the preview to the real print page (S40).
+ *
+ * A browser document is responsive by default, but the PDF is not: it is whatever the
+ * `@page` rule names (A4 portrait and 12mm by default). The preview therefore wraps the
+ * flowed content in one `.pdf-studio-page` sheet with the page's own width, minimum
+ * height and padding, centered on a neutral viewer canvas like a paper viewer would.
+ * The fixed header/footer shells stay outside the sheet: their print geometry lives in
+ * `global.css`, which the browser cannot reproduce in a flowed preview anyway.
+ */
+function previewPageSheet(document: ComposedDocument, templateCss: string | null): string {
+	const sheet = pageSheetFromCss(templateCss);
+	const content = inlineStylesheets(document);
+	const style = `<style data-asset="preview-sheet.css">\n${pageSheetCss(sheet).replace(/<\/style/gi, '<\\/style')}\n</style>`;
+
+	// The composed document opens `<body>` and flows header/footer/content; the sheet wraps
+	// the flow, and the viewer rules style the html/body around it.
+	const opened = content.replace('<body>', () => `<body>\n${style}\n<div class="pdf-studio-page">`);
+	const closed = opened.replace('</body>', () => `</div>\n</body>`);
+
+	return closed;
+}
+
+/**
  * Turns the composed document's stylesheet links into inline `style` elements.
  *
  * Composition addresses its stylesheets by the names the converter serves them under,
@@ -341,7 +366,7 @@ function inlineStylesheets(document: ComposedDocument): string {
 		const link = `<link rel="stylesheet" href="${asset.name}">`;
 		const style = `<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`;
 
-		html = html.replace(link, style);
+		html = html.replace(link, () => style);
 	}
 
 	return html;

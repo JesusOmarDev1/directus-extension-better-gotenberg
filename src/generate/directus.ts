@@ -68,6 +68,9 @@ export function createDataPort(context: DataContext): DataPort {
 				filename_prefix: text(record.filename_prefix),
 				batch_size: integer(record.batch_size),
 				timeout_seconds: integer(record.timeout_seconds),
+				color_mode: text(record.color_mode) as SettingsRow['color_mode'],
+				optimize: booleanOrNull(record.optimize),
+				optimize_passes: optimizePassesOrNull(record.optimize_passes),
 			};
 		},
 
@@ -162,4 +165,24 @@ function integer(value: unknown): number | null {
 	const parsed = Number(value);
 
 	return Number.isFinite(parsed) ? parsed : null;
+}
+
+function booleanOrNull(value: unknown): boolean | null {
+	return typeof value === 'boolean' ? value : null;
+}
+
+/** The five optimizer passes as the row stores them, or null when the value is not an object. */
+function optimizePassesOrNull(value: unknown): SettingsRow['optimize_passes'] {
+	if (value === null || value === undefined || typeof value !== 'object' || Array.isArray(value)) return null;
+
+	const record = value as Record<string, unknown>;
+	const pick = (key: string): boolean | null => (typeof record[key] === 'boolean' ? (record[key] as boolean) : null);
+
+	return {
+		object_streams: pick('object_streams'),
+		dedup: pick('dedup'),
+		recompress_images: pick('recompress_images'),
+		compress_streams: pick('compress_streams'),
+		subset_fonts: pick('subset_fonts'),
+	};
 }

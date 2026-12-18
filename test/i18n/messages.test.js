@@ -218,7 +218,7 @@ test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 		if (key !== 'layout.pdf.title') assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
 	}
 
-	assert.equal(t('es-MX', 'layout.pdf.title'), 'PDF');
+	assert.equal(t('es-MX', 'layout.pdf.title'), 'Configuración PDF');
 	assert.equal(t('es-MX', 'layout.pdf.merge'), 'Combinar y descargar PDF');
 	assert.equal(t('es-MX', 'layout.pdf.zip'), 'Descargar ZIP');
 	assert.match(t('en-US', 'layout.pdf.output_zip', { count: 4 }), /4 documents/);

@@ -1,6 +1,6 @@
-import { renderTemplate } from '../render/index.ts';
+import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
-import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
+import { MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
 import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
@@ -10,7 +10,9 @@ import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gote
 import { documentFilename, internalName } from './naming.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
+import type { EngineStage, PdfSettings } from '../shared/validation.ts';
 import type { FsPort } from './fonts.ts';
+import type { CompiledTemplate } from '../render/index.ts';
 import type { DataPort, GenerateResult, RecordRow } from './types.ts';
 import type { HttpPort } from './gotenberg.ts';
 
@@ -73,10 +75,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// The row is untyped at the boundary, so it is parsed before a single value is used
 	// (S12); a malformed setting is reported by field instead of reaching the engine.
 	const settings = parsePdfSettings(row);
-	const configuredBatchSize = settings.batch_size;
-	const batchLimit = typeof configuredBatchSize === 'number' && configuredBatchSize > 0 && configuredBatchSize < MAX_BATCH_RECORDS
-		? configuredBatchSize
-		: MAX_BATCH_RECORDS;
+	const batchLimit = settings.batch_size ?? MAX_BATCH_RECORDS;
 
 	if (ids.length > batchLimit) {
 		throw batchTooLarge(ids.length, batchLimit, locale);
@@ -84,6 +83,10 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url, locale);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
+	// The engine stages the validated settings ask for (S34). Default settings ask for
+	// none, so every request stays exactly what it was before the settings existed.
+	const settingsStages = qualityStages(settings);
+	const conversionStages = settingsStages.length === 0 ? undefined : JSON.stringify(settingsStages);
 
 	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId, locale });
 	const theme = await loadTheme(dependencies.data, template.theme, locale);
@@ -103,12 +106,18 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
+	const compiled: { body: CompiledTemplate; header: CompiledTemplate | null; footer: CompiledTemplate | null } = {
+		body: compileTemplate(template.html),
+		header: template.headerHtml === null ? null : compileTemplate(template.headerHtml),
+		footer: template.footerHtml === null ? null : compileTemplate(template.footerHtml),
+	};
+
 	const documents = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
 		const label = `record ${recordIdentifier}`;
-		const render = (source: string): string => {
+		const render = (nodes: CompiledTemplate): string => {
 			try {
-				return renderTemplate(source, record);
+				return renderCompiledTemplate(nodes, record);
 			} catch (error) {
 				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
 			}
@@ -118,10 +127,10 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			label,
 			name: internalName(index + 1, records.length),
 			...composeDocument({
-				renderedHtml: render(template.html),
+				renderedHtml: render(compiled.body),
 				// A header or footer is optional and never blocks a run when it is empty (S10).
-				headerHtml: template.headerHtml === null ? null : render(template.headerHtml),
-				footerHtml: template.footerHtml === null ? null : render(template.footerHtml),
+				headerHtml: compiled.header === null ? null : render(compiled.header),
+				footerHtml: compiled.footer === null ? null : render(compiled.footer),
 				templateCss: template.css,
 				themeCss: theme?.css ?? null,
 				fonts,
@@ -130,23 +139,23 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		};
 	});
 
-	const files: { name: string; bytes: Uint8Array }[] = [];
-
-	for (const document of documents) {
-		files.push({
-			name: document.name,
-			bytes: await convertHtml({
-				http: dependencies.http,
-				baseUrl,
-				timeoutMs,
-				html: document.html,
-				assets: document.assets,
-				fonts: document.fonts,
-				label: document.label,
-				locale,
-			}),
-		});
-	}
+	const converted = await convertDocuments(documents, (document) =>
+		convertHtml({
+			http: dependencies.http,
+			baseUrl,
+			timeoutMs,
+			html: document.html,
+			assets: document.assets,
+			fonts: document.fonts,
+			stages: conversionStages,
+			label: document.label,
+			locale,
+		}),
+	);
+	const files: { name: string; bytes: Uint8Array }[] = documents.map((document, index) => ({
+		name: document.name,
+		bytes: converted[index] as Uint8Array,
+	}));
 
 	const prefix = settings.filename_prefix;
 	const override = request.filenameSuffix;
@@ -163,7 +172,15 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	}
 
 	if (request.output === 'merged') {
-		const merged = await mergePdfs({ http: dependencies.http, baseUrl, timeoutMs, files, locale });
+		const merged = await mergePdfs({
+			http: dependencies.http,
+			baseUrl,
+			timeoutMs,
+			files,
+			// The merge stage first, then the same settings stages (S34).
+			stages: JSON.stringify([{ op: 'merge' }, ...settingsStages]),
+			locale,
+		});
 
 		return {
 			bytes: merged,
@@ -181,12 +198,43 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	};
 }
 
+/**
+ * The engine stages the validated settings ask for (S34).
+ *
+ * Only what the settings name is sent: `convert-colors` for `color_mode: "gray"`, and
+ * `optimize` for `optimize: true`, with each of its five passes read from
+ * `optimize_passes` and defaulting to true when the pass is absent or null. A default row
+ * yields an empty list, so the engine request carries no stage field at all.
+ */
+function qualityStages(settings: PdfSettings): EngineStage[] {
+	const stages: EngineStage[] = [];
+
+	if (settings.color_mode === 'gray') stages.push({ op: 'convert-colors', target: 'gray' });
+
+	if (settings.optimize === true) {
+		const passes = settings.optimize_passes ?? {};
+
+		stages.push({
+			op: 'optimize',
+			objectStreams: passes.object_streams ?? true,
+			dedup: passes.dedup ?? true,
+			recompressImages: passes.recompress_images ?? true,
+			compressStreams: passes.compress_streams ?? true,
+			subsetFonts: passes.subset_fonts ?? true,
+		});
+	}
+
+	return stages;
+}
+
 /** Keeps the selection order, drops blanks and repeats. */
-function uniqueIds(ids: readonly string[]): string[] {
+export function uniqueIds(ids: readonly unknown[]): string[] {
 	const seen = new Set<string>();
 	const unique: string[] = [];
 
 	for (const raw of ids) {
+		if (raw === null || raw === undefined) continue;
+
 		const id = String(raw).trim();
 
 		if (id === '' || seen.has(id)) continue;
@@ -196,6 +244,41 @@ function uniqueIds(ids: readonly string[]): string[] {
 	}
 
 	return unique;
+}
+
+/** Runs conversions with a bounded number in flight, keeping result order (S28). */
+async function convertDocuments<T>(
+	documents: readonly T[],
+	convert: (document: T) => Promise<Uint8Array>,
+): Promise<Uint8Array[]> {
+	const results = new Array<Uint8Array>(documents.length);
+	const state: { failed: boolean; error: unknown } = { failed: false, error: undefined };
+	let next = 0;
+
+	const worker = async (): Promise<void> => {
+		while (!state.failed) {
+			const index = next;
+			next += 1;
+
+			if (index >= documents.length) return;
+
+			try {
+				results[index] = await convert(documents[index] as T);
+			} catch (error) {
+				if (!state.failed) {
+					state.failed = true;
+					state.error = error;
+				}
+			}
+		}
+	};
+
+	const workers = Array.from({ length: Math.min(MAX_CONCURRENT_CONVERSIONS, documents.length) }, () => worker());
+	await Promise.all(workers);
+
+	if (state.failed) throw state.error;
+
+	return results;
 }
 
 function recordId(record: RecordRow, id: string | undefined, index: number): string {

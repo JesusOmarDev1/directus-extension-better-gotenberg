@@ -1,8 +1,36 @@
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 
-export type TemplateChoice = { id: string };
+/** The Directus app notifications store surface this bundle's toasts use (S42). */
+export type NotificationsStore = {
+	add(notification: { title: string; text?: string; type?: string; dialog?: boolean; alwaysShowText?: boolean }): unknown;
+};
 
+/**
+ * The stores object `useStores()` injects: factories, not instances (verified against
+ * the live 12.2.0 host), so the toast calls the factory and keeps the add call best
+ * effort (S42).
+ */
+export type StoresLike = { useNotificationsStore?: () => NotificationsStore };
+
+/** A best-effort toast: the host without the store or an incompatible shape stays silent. */
+export function notifyToast(stores: StoresLike | null | undefined, title: string, text: string, type: 'success' | 'error' | 'warning'): void {
+	try {
+		const factory = stores?.useNotificationsStore;
+
+		if (typeof factory !== 'function') return;
+
+		const store = factory();
+
+		if (typeof store?.add !== 'function') return;
+
+		store.add({ title, text, type, alwaysShowText: true });
+	} catch {
+		// A host without the toast store keeps the inline status text as the only feedback.
+	}
+}
+
+export type TemplateChoice = { id: string };
 export function isReadyForRecordActions(collection: string, primaryKey: string | number | null | undefined): boolean {
 	return collection !== '' && primaryKey !== null && primaryKey !== undefined && String(primaryKey) !== '' && String(primaryKey) !== '+';
 }
@@ -91,6 +119,34 @@ export function templateOptionLabel(row: Pick<TemplateRow, 'id' | 'name'>, local
 	const name = typeof row.name === 'string' ? row.name.trim() : '';
 
 	return name !== '' ? name : t(locale, 'interface.template_option', { id: row.id });
+}
+
+export type TemplateListClient = Pick<ApiClient, 'get'>;
+
+function isTemplateRow(value: unknown): value is TemplateRow {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+
+	const row = value as Record<string, unknown>;
+
+	return (typeof row.id === 'string' || typeof row.id === 'number') && typeof row.collection === 'string';
+}
+
+/** Fetches the readable templates for one collection, paginated and filtered client-side (S21/S30). */
+export async function fetchTemplatesForCollection(api: TemplateListClient, collection: string): Promise<TemplateRow[]> {
+	return fetchAllTemplatePages(async (offset, limit) => {
+		const response = await api.get('/items/pdf_templates', { params: {
+			filter: { collection: { _eq: collection } },
+			fields: ['id', 'name', 'collection'], limit, offset, meta: 'filter_count',
+		} });
+		const result = response.data as { data?: unknown; meta?: { filter_count?: number | null } };
+		if (!Array.isArray(result?.data)) throw new Error('The readable PDF templates could not be listed.');
+
+		const rows = result.data
+			.filter((row): row is TemplateRow => isTemplateRow(row) && row.collection === collection)
+			.map((row) => ({ id: row.id, name: typeof row.name === 'string' ? row.name : null, collection: row.collection }));
+
+		return { data: rows, totalCount: result?.meta?.filter_count };
+	}, 100, 100);
 }
 
 export class ItemActionError extends Error {
@@ -225,19 +281,7 @@ export async function requestItemDocument(
 	let choices: TemplateRow[];
 
 	try {
-		choices = await fetchAllTemplatePages(async (offset, limit) => {
-			const response = await api.get('/items/pdf_templates', { params: {
-				filter: { collection: { _eq: request.collection } },
-				fields: ['id', 'name', 'collection'], limit, offset, meta: 'filter_count',
-			} });
-			const result = response.data as { data?: unknown; meta?: { filter_count?: number | null } };
-			if (!Array.isArray(result?.data)) throw new Error('The readable PDF templates could not be listed.');
-
-			return {
-				data: result.data.filter((row: TemplateRow) => row.collection === request.collection),
-				totalCount: result?.meta?.filter_count,
-			};
-		}, 100, 100);
+		choices = await fetchTemplatesForCollection(api, request.collection);
 	} catch (error) {
 		const serverMessage = await extractApiErrorMessage(error);
 		throw new ItemActionError(

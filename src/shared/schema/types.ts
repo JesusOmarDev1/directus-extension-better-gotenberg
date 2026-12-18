@@ -27,6 +27,7 @@ export type FieldSnapshot = {
 	searchable?: boolean;
 	hidden?: boolean;
 	readonly?: boolean;
+	required?: boolean;
 	nullable?: boolean;
 	unique?: boolean;
 	indexed?: boolean;

@@ -26,6 +26,7 @@ function installedSnapshot() {
 				searchable: field.searchable ?? true,
 				hidden: field.hidden ?? false,
 				readonly: field.readonly ?? false,
+				required: field.required ?? false,
 				nullable: field.nullable ?? true,
 				unique: field.unique ?? false,
 				indexed: field.indexed ?? false,
@@ -133,6 +134,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	]);
 	assert.deepEqual(fields.pdf_settings, [
 		'id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds',
+		'color_mode', 'optimize', 'optimize_passes',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 
@@ -154,7 +156,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 32, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 35, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.user_created',
@@ -490,29 +492,29 @@ test('S10: an installation without the two blocks plans exactly those two additi
 	);
 });
 
-test('S21: pdf_templates.name is an optional, nullable, searchable input with bilingual metadata and seeded notes', () => {
+test('S21: pdf_templates.name is a required, non-null, searchable input with bilingual metadata and seeded notes', () => {
 	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
 	const name = templates.fields.find((field) => field.field === 'name');
 
 	assert.ok(name, 'pdf_templates has a name field');
 	assert.equal(name.type, 'string');
 	assert.equal(name.interface, 'input');
-	assert.notEqual(name.required, true);
-	assert.equal(name.nullable, true);
+	assert.equal(name.required, true);
+	assert.equal(name.nullable, false);
 	assert.equal(name.searchable, true);
-	assert.equal(name.note, '$t:pdf_studio.field.templates.name.note');
+	assert.equal(name.note, '$t:pdf_studio.field.templates.name.required_note');
 	assert.equal(name.options?.placeholder, '$t:pdf_studio.field.templates.name.placeholder');
 	assert.ok(name.options?.iconRight, 'the name field carries an iconRight');
 	assert.equal(
 		name.translations.find((entry) => entry.language === 'es-MX')?.translation,
-		'Nombre',
+		'Nombre de la plantilla',
 	);
 	assert.equal(
 		name.translations.find((entry) => entry.language === 'en-US')?.translation,
-		'Name',
+		'Template name',
 	);
 
-	for (const key of ['pdf_studio.field.templates.name.note', 'pdf_studio.field.templates.name.placeholder']) {
+	for (const key of ['pdf_studio.field.templates.name.required_note', 'pdf_studio.field.templates.name.placeholder']) {
 		for (const language of ['es-MX', 'en-US']) {
 			const row = TRANSLATION_STRINGS.find((entry) => entry.key === key && entry.language === language);
 
@@ -520,6 +522,22 @@ test('S21: pdf_templates.name is an optional, nullable, searchable input with bi
 			assert.ok(row.value.trim().length > 0, `${key} has non-empty ${language} text`);
 		}
 	}
+});
+
+test('S45: an existing optional template name plans a required non-null update', () => {
+	const installed = installedSnapshot();
+	const name = installed.collections.pdf_templates.fields.name;
+	name.required = false;
+	name.nullable = true;
+
+	const plan = planSchema(installed, PDF_STUDIO_SCHEMA);
+	const update = plan.updateFields.find((entry) => entry.collection === 'pdf_templates' && entry.definition.field === 'name');
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.ok(update, 'the existing name field is updated');
+	assert.equal(update.schema, true);
+	assert.equal(update.definition.required, true);
+	assert.equal(update.definition.nullable, false);
 });
 
 test('S21: an existing pdf_templates without name plans one additive field and is idempotent', () => {
@@ -537,8 +555,8 @@ test('S21: an existing pdf_templates without name plans one additive field and i
 		['pdf_templates.name'],
 	);
 	assert.equal(plan.addFields[0].definition.interface, 'input');
-	assert.equal(plan.addFields[0].definition.nullable, true);
-	assert.notEqual(plan.addFields[0].definition.required, true);
+	assert.equal(plan.addFields[0].definition.nullable, false);
+	assert.equal(plan.addFields[0].definition.required, true);
 
 	const second = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
 
@@ -607,6 +625,94 @@ test('S14: Executive sets its heading weight on the headings themselves', () => 
 	const executive = THEME_SEEDS.find((theme) => theme.name === 'Executive');
 
 	assert.match(executive.css, /h1, h2, h3, h4, h5, h6 \{ font-weight: 900; \}/);
+});
+
+test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bilingual labels and seeded notes', () => {
+	const settingsCollection = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_settings');
+	const byName = Object.fromEntries(settingsCollection.fields.map((field) => [field.field, field]));
+	const colorMode = byName.color_mode;
+	const optimize = byName.optimize;
+	const passes = byName.optimize_passes;
+
+	assert.equal(colorMode.type, 'string');
+	assert.equal(colorMode.interface, 'select-radio');
+	assert.equal(colorMode.nullable, true);
+	assert.notEqual(colorMode.required, true);
+	assert.equal(colorMode.searchable, false);
+	assert.equal(colorMode.defaultValue, null);
+	assert.deepEqual(colorMode.options?.choices, [
+		{ text: 'Color', value: 'color' },
+		{ text: 'Gray', value: 'gray' },
+	]);
+	assert.equal(colorMode.note, '$t:pdf_studio.field.settings.color_mode.note');
+
+	assert.equal(optimize.type, 'boolean');
+	assert.equal(optimize.interface, 'boolean');
+	assert.equal(optimize.nullable, true);
+	assert.equal(optimize.searchable, false);
+	assert.equal(optimize.defaultValue, true);
+	assert.equal(optimize.note, '$t:pdf_studio.field.settings.optimize.note');
+
+	assert.equal(passes.type, 'json');
+	assert.equal(passes.interface, 'input-code');
+	assert.equal(passes.options?.language, 'json');
+	assert.equal(passes.nullable, true);
+	assert.equal(passes.searchable, false);
+	assert.equal(passes.defaultValue, null);
+	assert.equal(passes.note, '$t:pdf_studio.field.settings.optimize_passes.note');
+	assert.equal(passes.options?.placeholder, '$t:pdf_studio.field.settings.optimize_passes.placeholder');
+
+	const labels = {
+		color_mode: ['Modo de color', 'Color mode'],
+		optimize: ['Optimizar PDF', 'Optimize PDF'],
+		optimize_passes: ['Pases de optimización', 'Optimization passes'],
+	};
+
+	for (const [name, [es, en]] of Object.entries(labels)) {
+		const field = byName[name];
+
+		assert.equal(field.translations.find((entry) => entry.language === 'es-MX')?.translation, es, `${name} es-MX label`);
+		assert.equal(field.translations.find((entry) => entry.language === 'en-US')?.translation, en, `${name} en-US label`);
+	}
+
+	const keys = [
+		'pdf_studio.field.settings.color_mode.note',
+		'pdf_studio.field.settings.optimize.note',
+		'pdf_studio.field.settings.optimize_passes.note',
+		'pdf_studio.field.settings.optimize_passes.placeholder',
+	];
+
+	for (const key of keys) {
+		for (const language of ['es-MX', 'en-US']) {
+			const row = TRANSLATION_STRINGS.find((entry) => entry.key === key && entry.language === language);
+
+			assert.ok(row, `${key} has a ${language} translation seed`);
+			assert.ok(row.value.trim().length > 0, `${key} has non-empty ${language} text`);
+		}
+	}
+});
+
+test('S33: an existing pdf_settings without the quality fields plans exactly those additive fields and is idempotent', () => {
+	const installed = installedSnapshot();
+
+	for (const name of ['color_mode', 'optimize', 'optimize_passes']) {
+		delete installed.collections.pdf_settings.fields[name];
+	}
+
+	const plan = planSchema(installed, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, [], 'the collection is not recreated');
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(
+		plan.addFields.map((addition) => `${addition.collection}.${addition.definition.field}`),
+		['pdf_settings.color_mode', 'pdf_settings.optimize', 'pdf_settings.optimize_passes'],
+	);
+	assert.equal(plan.addFields[1].definition.defaultValue, true);
+
+	const second = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(second.addFields, [], 'a matching schema plans no further field additions');
 });
 
 test('S14: Technical labels and Software code blocks carry the element rules the contract now allows', () => {

@@ -6,6 +6,9 @@ import type { EachNode, TemplateNode, ValuePath } from './syntax.ts';
 /** The record a template is rendered with, as read through the request accountability. */
 export type TemplateRecord = Record<string, unknown>;
 
+/** Parsed template nodes that can render any number of records (S29). */
+export type CompiledTemplate = readonly TemplateNode[];
+
 type Scope = {
 	record: TemplateRecord;
 	item: unknown;
@@ -24,11 +27,19 @@ export function validateTemplate(source: string): void {
 	parseTemplate(source);
 }
 
+/** Renders one compiled template against one record. */
+export function renderCompiledTemplate(nodes: CompiledTemplate, record: TemplateRecord): string {
+	return renderNodes(nodes, { record, item: null, hasItem: false, block: null });
+}
+
+/** Parses a template once so a batch can render every record from the same nodes. */
+export function compileTemplate(source: string): CompiledTemplate {
+	return parseTemplate(source);
+}
+
 /** Renders the approved template syntax against one record. */
 export function renderTemplate(source: string, record: TemplateRecord): string {
-	const nodes = parseTemplate(source);
-
-	return renderNodes(nodes, { record, item: null, hasItem: false, block: null });
+	return renderCompiledTemplate(compileTemplate(source), record);
 }
 
 function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {

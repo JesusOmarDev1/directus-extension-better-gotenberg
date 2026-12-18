@@ -27,7 +27,7 @@ import { MAX_BATCH_RECORDS } from './limits.ts';
  */
 const PART_NAME = /^[A-Za-z0-9._-]+$/;
 
-function isPartName(value: string): boolean {
+export function isPartName(value: string): boolean {
 	return PART_NAME.test(value) && value !== '.' && value !== '..';
 }
 
@@ -45,7 +45,17 @@ function isHttpUrl(value: string): boolean {
 /** A whole number of at least one; zero and negatives are configuration mistakes. */
 const positiveInteger = v.pipe(v.number(), v.integer(), v.minValue(1));
 
-// #region pdf_settings
+/** One stage the engine executes after conversion or merge (S34). */
+export type EngineStage = { op: string; [key: string]: unknown };
+
+/** The optimizer's five lossless passes; the engine runs an absent pass. */
+const optimizePassesSchema = v.object({
+	object_streams: v.optional(v.nullable(v.boolean())),
+	dedup: v.optional(v.nullable(v.boolean())),
+	recompress_images: v.optional(v.nullable(v.boolean())),
+	compress_streams: v.optional(v.nullable(v.boolean())),
+	subset_fonts: v.optional(v.nullable(v.boolean())),
+});
 
 /**
  * The `pdf_settings` row.
@@ -59,16 +69,24 @@ export const pdfSettingsSchema = v.object({
 	filename_prefix: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
 	batch_size: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_BATCH_RECORDS)))),
 	timeout_seconds: v.optional(v.nullable(positiveInteger)),
+	color_mode: v.optional(v.nullable(v.picklist(['color', 'gray']))),
+	optimize: v.optional(v.nullable(v.boolean())),
+	optimize_passes: v.optional(v.nullable(optimizePassesSchema)),
 });
 
 export type PdfSettings = v.InferOutput<typeof pdfSettingsSchema>;
 
-/** What each field must be, in the words of the diagnostic rather than the schema. */
+/**
+ * What each field must be, in the words of the diagnostic rather than the schema.
+ */
 const SETTINGS_REQUIREMENTS: Record<string, string> = {
 	gotenberg_url: 'it must be an absolute http or https URL with a host',
 	filename_prefix: 'it must be text of at most 64 characters',
 	batch_size: `it must be a positive whole number no greater than ${MAX_BATCH_RECORDS}`,
 	timeout_seconds: 'it must be a positive whole number',
+	color_mode: 'it must be "color" or "gray"',
+	optimize: 'it must be true or false',
+	optimize_passes: 'each pass must be true or false',
 };
 
 /** Parses the settings row, or refuses it with the first invalid field path named. */

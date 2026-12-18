@@ -1,4 +1,5 @@
 import { defineLayout } from '@directus/extensions-sdk';
+import '../styles/globals.css';
 import PdfSidebar from './pdf-sidebar.vue';
 
 /**

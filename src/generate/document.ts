@@ -28,6 +28,7 @@ const THEME_STYLESHEET = 'theme.css';
  * margins stay in charge of the content area. Both sit below the content z-index so a
  * template body is never covered.
  */
+/** The default print page rules, plus the fixed header/footer placement (S10). */
 const PRINT_DEFAULTS = `@page { size: A4 portrait; margin: 12mm; }
 .pdf-studio-header,
 .pdf-studio-footer {
@@ -38,6 +39,104 @@ const PRINT_DEFAULTS = `@page { size: A4 portrait; margin: 12mm; }
 }
 .pdf-studio-header { top: 0; }
 .pdf-studio-footer { bottom: 0; }`;
+
+/** The page size the print defaults name: A4 portrait (S40). */
+export const DEFAULT_PAGE_SHEET = { width: 210, height: 297, margin: 12 } as const;
+
+/** One print page's real dimensions in millimeters, as the preview sizes its sheet (S40). */
+export type PageSheet = { width: number; height: number; margin: number };
+
+/**
+ * Reads the page size a template's `@page` rule names (S40).
+ *
+ * The preview must respect the PDF's size, not assume a responsive document: the PDF is
+ * whatever this rule names. `size: A4 portrait`, `size: A4 landscape`, an explicit
+ * `<width> <height>` pair and a bare keyword are all understood; anything the rule does
+ * not decide falls back to the print defaults, and the print margin is the last `margin`
+ * the rule sets. Theme CSS may not define `@page` (composition refuses it), so the
+ * template stylesheet is the only source.
+ */
+export function pageSheetFromCss(templateCss: string | null | undefined): PageSheet {
+	const fallback: PageSheet = { ...DEFAULT_PAGE_SHEET };
+
+	if (typeof templateCss !== 'string' || templateCss.trim() === '') return fallback;
+
+	const css = maskCssCommentsAndStrings(templateCss);
+	const atPage = /@(?:[\\0-9a-f]|\\[^\r\n]|[-_a-z0-9])*page[^{]*\{([^}]*)\}/i.exec(css);
+
+	if (!atPage) return fallback;
+
+	const declarations = atPage[1] ?? '';
+	const sheet: PageSheet = { ...fallback };
+	const margin = /margin\s*:\s*([^;]+);?/i.exec(declarations)?.[1]?.trim();
+
+	if (margin) {
+		const first = margin.split(/\s+/)[0] ?? '';
+		const millimeters = /^([0-9]*\.?[0-9]+)\s*mm$/i.exec(first);
+
+		if (millimeters) sheet.margin = Number(millimeters[1]);
+	}
+
+	const size = /size\s*:\s*([^;]+);?/i.exec(declarations)?.[1]?.trim();
+
+	if (!size) return sheet;
+
+	const named = /\b(a[45])\b/i.exec(size);
+
+	if (named) {
+		const longEdge = named[1]?.toLowerCase() === 'a4' ? { width: 210, height: 297 } : { width: 148, height: 210 };
+
+		if (/\bportrait\b/i.test(size) || !/\blandscape\b/i.test(size)) {
+			sheet.width = longEdge.width;
+			sheet.height = longEdge.height;
+		} else {
+			sheet.width = longEdge.height;
+			sheet.height = longEdge.width;
+		}
+
+		return sheet;
+	}
+
+	const pair = /^([0-9]*\.?[0-9]+)\s*mm\s+([0-9]*\.?[0-9]+)\s*mm$/i.exec(size);
+
+	if (pair) {
+		sheet.width = Number(pair[1]);
+		sheet.height = Number(pair[2]);
+	}
+
+	return sheet;
+}
+
+/** The viewer CSS that lays one page sheet out on a neutral canvas (S40, S44). */
+export function pageSheetCss(sheet: PageSheet): string {
+	return [
+		'html, body { margin: 0; padding: 0; background: #525659; }',
+		`body { display: flex; justify-content: center; align-items: flex-start; padding: 16px; box-sizing: border-box; }`,
+		`.pdf-studio-page {`,
+		`  width: ${sheet.width}mm;`,
+		`  min-height: ${sheet.height}mm;`,
+		`  padding: ${sheet.margin}mm;`,
+		'  box-sizing: border-box;',
+		'  background: #fff;',
+		'  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);',
+		'  display: flex;',
+		'  flex-direction: column;',
+		'}',
+		// The print stylesheet pins these shells with position: fixed and a negative
+		// z-index so Chromium repeats them on every printed page; inside the preview's
+		// page sheet they flow as the top and bottom blocks instead (S44).
+		'.pdf-studio-page .pdf-studio-header,',
+		'.pdf-studio-page .pdf-studio-footer {',
+		'  position: static;',
+		'  left: auto;',
+		'  right: auto;',
+		'  top: auto;',
+		'  bottom: auto;',
+		'  z-index: auto;',
+		'}',
+		'.pdf-studio-page .pdf-studio-footer { margin-top: auto; }',
+	].join('\n');
+}
 
 /**
  * Document metas emitted in every composed head, before the stylesheet links.

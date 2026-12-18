@@ -80,6 +80,12 @@ export type ConvertInput = {
 	assets: readonly DocumentAsset[];
 	/** The delivered font files (S13); each one is a binary part of its own. */
 	fonts?: readonly FontFile[] | null;
+	/**
+	 * The JSON stage list the engine runs after conversion (S34): the optimizer and the
+	 * color conversion, when the settings ask for them. Absent means no stage at all, so a
+	 * run with default settings sends exactly the request it always sent.
+	 */
+	stages?: string | null;
 	/** Named in diagnostics, for example `record 42`. */
 	label?: string;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
@@ -103,6 +109,11 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 
 	form.append('files', new Blob([parts[0].text], { type: parts[0].contentType }), parts[0].name);
 	form.append('preferCssPageSize', 'true');
+
+	// The engine only receives a stage list when the settings asked for one (S34).
+	if (input.stages !== undefined && input.stages !== null && input.stages !== '') {
+		form.append('stages', input.stages);
+	}
 
 	for (const part of parts.slice(1)) {
 		form.append('files', new Blob([part.text], { type: part.contentType }), part.name);
@@ -129,13 +140,18 @@ export type MergeInput = {
 	timeoutMs: number;
 	/** In selection order; the internal names carry that order to the engine. */
 	files: readonly { name: string; bytes: Uint8Array }[];
+	/**
+	 * The full JSON stage list (S34): the merge stage the engine needs plus the settings
+	 * stages. Absent keeps the merge-only list, which is what the bundle always sent.
+	 */
+	stages?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
 };
 
 /** Merges the converted PDFs in one document through the engine's merge stage. */
 export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
-	const stages = JSON.stringify([{ op: 'merge' }]);
+	const stages = input.stages ?? JSON.stringify([{ op: 'merge' }]);
 
 	// Same boundary as the conversion: the merge payload is parsed before the fetch (S12).
 	assertGotenbergMergeRequest(input.files, stages);

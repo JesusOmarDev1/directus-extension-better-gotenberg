@@ -12,6 +12,7 @@ import {
 	initialTemplateSelection,
 	isReadyForRecordActions,
 	ItemActionError,
+	notifyToast,
 	persistDefaultTemplate,
 	requestItemDocument,
 	safePreviewDocument,
@@ -26,6 +27,24 @@ test('S2: record actions are ready for saved records regardless of edit permissi
 	assert.equal(isReadyForRecordActions('invoices', '+'), false);
 	assert.equal(isReadyForRecordActions('invoices', null), false);
 	assert.equal(isReadyForRecordActions('', 42), false);
+});
+
+test('S42: a toast shows its message text immediately and tolerates a missing host store', () => {
+	const added = [];
+	const stores = { useNotificationsStore: () => ({ add: (notification) => added.push(notification) }) };
+
+	notifyToast(stores, 'PDF Studio', 'Generando PDF…', 'warning');
+	notifyToast(stores, 'PDF Studio', 'qa-2-documents.pdf', 'success');
+	notifyToast(stores, 'PDF Studio', 'No se pudo descargar.', 'error');
+
+	assert.deepEqual(added, [
+		{ title: 'PDF Studio', text: 'Generando PDF…', type: 'warning', alwaysShowText: true },
+		{ title: 'PDF Studio', text: 'qa-2-documents.pdf', type: 'success', alwaysShowText: true },
+		{ title: 'PDF Studio', text: 'No se pudo descargar.', type: 'error', alwaysShowText: true },
+	]);
+
+	assert.doesNotThrow(() => notifyToast(undefined, 'PDF Studio', 'x', 'success'));
+	assert.doesNotThrow(() => notifyToast({ useNotificationsStore: () => { throw new Error('no injection'); } }, 'PDF Studio', 'x', 'success'));
 });
 
 test('S2: one applicable template is explicit, multiple require a choice, and none never picks a row', () => {
@@ -62,6 +81,31 @@ test('S2: attachment names are decoded safely with a stable fallback', () => {
 	assert.equal(suggestedFilename("attachment; filename=plain.pdf; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"), 'résumé.pdf');
 	assert.equal(suggestedFilename('attachment; filename="../secret.pdf"'), 'document.pdf');
 	assert.equal(suggestedFilename(null), 'document.pdf');
+});
+
+test('S30: the shared template listing keeps only valid rows of the requested collection and normalizes names', async () => {
+	const api = {
+		async get() {
+			return {
+				data: {
+					data: [
+						{ id: 11, name: 42, collection: 'orders' },
+						{ id: 12, name: 'Other', collection: 'quotes' },
+						{ id: 'bad', name: 'No collection' },
+						{ id: 13, name: 'Second', collection: 'orders' },
+					],
+					meta: { filter_count: 2 },
+				},
+			};
+		},
+	};
+
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' });
+
+	assert.deepEqual(result.choices, [
+		{ id: 11, name: null, collection: 'orders' },
+		{ id: 13, name: 'Second', collection: 'orders' },
+	]);
 });
 
 test('S2: controller uses the authenticated API for template listing and an explicit single-template endpoint request', async () => {
@@ -344,6 +388,23 @@ test('S21: the interface declares only the default-template option and removes l
 	assert.match(componentSource, /Directus-Locale|requestItemDocument/);
 	assert.doesNotMatch(componentSource, /regenerate|linkedFile|linkedLabel|pdfUrl/i);
 	assert.doesNotMatch(actionsSource, /regenerate|linkedFile|linked_file_field|canRegenerate/i);
+});
+
+test('S47: interface metadata uses the bundle translation catalog for both locales', async () => {
+	const indexSource = await readFile(new URL('../../src/interface/index.ts', import.meta.url), 'utf8');
+	const { t } = await import('../../src/shared/i18n/index.ts');
+	const keys = [...new Set([...indexSource.matchAll(/interface\.metadata\.[a-z_]+/g)].map((match) => match[0]))];
+
+	assert.equal(keys.length, 5, 'interface name, description and option copy use five catalog keys');
+
+	for (const key of keys) {
+		const english = t('en-US', key);
+		const spanish = t('es-MX', key);
+
+		assert.ok(english.trim() !== '', `${key} has English copy`);
+		assert.ok(spanish.trim() !== '', `${key} has Spanish copy`);
+		assert.notEqual(english, spanish, `${key} is localized`);
+	}
 });
 
 test('S17: preview dialog exposes a translated open-in-new-tab link and the interface uses catalog copy', async () => {

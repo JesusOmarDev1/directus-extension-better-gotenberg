@@ -7,3 +7,6 @@
  * share it so both state and enforce the same number.
  */
 export const MAX_BATCH_RECORDS = 100;
+
+/** The largest number of conversions one run keeps in flight (S28). */
+export const MAX_CONCURRENT_CONVERSIONS = 4;

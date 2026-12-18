@@ -12,9 +12,11 @@ with `?template=`.
 
 ## Template names and selection
 
-`pdf_templates.name` is an optional, nullable, searchable field. It is presentation only:
-selectors in the item interface and the collection sidebar display the name when it is
-non-empty and fall back to `Template {id}`; resolution is always by template id, never by name.
+`pdf_templates.name` is a required, non-null, searchable field. It is presentation only:
+selectors in the item interface and the collection sidebar display the name and fall back to
+`Template {id}` for legacy or malformed rows; resolution is always by template id, never by name.
+On upgrade, existing rows with a null or blank name are filled as `Template {id}` before the
+column becomes `NOT NULL`, so initialization never blocks on legacy data.
 
 The endpoint accepts `?template=<id>` on every route. Without it the template is resolved from
 the record's collection. An explicit selection wins: a template bound to another collection, or

@@ -1,5 +1,5 @@
 <template>
-	<details v-if="visible" class="pdf-collection-sidebar">
+	<details v-if="visible" ref="sectionRoot" class="pdf-collection-sidebar">
 		<summary>
 			<svg class="pdf-section-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z"/></svg>
 			<span class="pdf-section-title">{{ ui('layout.pdf.title') }}</span>
@@ -31,7 +31,7 @@
 			</template>
 			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: MAX_BATCH_RECORDS }) }}</p>
 			<button type="button" :disabled="!canRun('merged')" @click="run('merged')">
-				{{ ui('layout.pdf.merge') }}
+				{{ selectedIds.length > 1 ? ui('layout.pdf.merge') : ui('layout.pdf.download') }}
 			</button>
 			<button type="button" class="secondary" :disabled="!canRun('zip')" @click="run('zip')">
 				{{ ui('layout.pdf.zip') }}
@@ -39,28 +39,106 @@
 			<p v-if="selectedIds.length > 0 && selectedIds.length < 2 && templates.length > 0 && !overCeiling" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
 			<p v-if="busy !== null" role="status">{{ ui('interface.generating_pdf') }}</p>
 			<p v-if="error" role="alert">{{ error }}</p>
+			<!--
+				The advanced settings live inside the PDF section (S41): one section for the
+				whole bundle instead of two, matching the native sections' one-section-one-job
+				pattern. The plain form controls are the same the download actions use, because
+				the `v-*` library could not be confirmed as registered on the supported hosts.
+			-->
+			<hr class="pdf-advanced-divider" />
+			<details class="pdf-advanced" @toggle="onAdvancedToggle">
+		<summary>
+			<svg class="pdf-section-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.57.24-1.11.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.7 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94L2.82 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.5.39 1.05.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.8a.5.5 0 0 0 .49-.42l.36-2.54a7.03 7.03 0 0 0 1.62-.94l2.39.96c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+			<span class="pdf-advanced-title">{{ advanced('layout.pdf.advanced.title') }}</span>
+			<svg class="pdf-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+		</summary>
+		<div class="pdf-section-body" :aria-busy="advancedLoading || advancedPending">
+			<p v-if="advancedLoading" role="status">{{ advanced('layout.pdf.advanced.loading') }}</p>
+			<p v-else-if="!advancedAvailable" class="pdf-hint" role="alert">{{ advanced('layout.pdf.advanced.unavailable') }}</p>
+			<template v-else>
+				<fieldset class="pdf-advanced-group">
+					<legend>{{ advanced('layout.pdf.advanced.color_mode') }}</legend>
+					<label class="pdf-advanced-option">
+						<input v-model="advancedSettings.colorMode" type="radio" :name="`${instanceId}-color-mode`" value="color" :disabled="advancedPending" />
+						<span>{{ advanced('layout.pdf.advanced.color') }}</span>
+					</label>
+					<label class="pdf-advanced-option">
+						<input v-model="advancedSettings.colorMode" type="radio" :name="`${instanceId}-color-mode`" value="gray" :disabled="advancedPending" />
+						<span>{{ advanced('layout.pdf.advanced.gray') }}</span>
+					</label>
+					<p class="pdf-hint">{{ advanced('layout.pdf.advanced.color_hint') }}</p>
+				</fieldset>
+				<label class="pdf-advanced-option">
+					<input v-model="advancedSettings.optimize" type="checkbox" :disabled="advancedPending" />
+					<span>{{ advanced('layout.pdf.advanced.optimize') }}</span>
+				</label>
+				<p class="pdf-hint">{{ advanced('layout.pdf.advanced.optimize_hint') }}</p>
+				<fieldset v-if="advancedSettings.optimize" class="pdf-advanced-group">
+					<legend>{{ advanced('layout.pdf.advanced.passes') }}</legend>
+					<label v-for="pass in ADVANCED_PASSES" :key="pass.field" class="pdf-advanced-option">
+						<input v-model="advancedSettings.passes[pass.field]" type="checkbox" :disabled="advancedPending" />
+						<span>{{ advanced(pass.key) }}</span>
+					</label>
+				</fieldset>
+				<p v-if="advancedError" role="alert">{{ advancedError }}</p>
+				<p v-else-if="advancedSaved" role="status">{{ advanced('layout.pdf.advanced.saved') }}</p>
+				<button type="button" :disabled="!advancedSaveAllowed" @click="saveAdvanced">
+					{{ advanced('layout.pdf.advanced.save') }}
+				</button>
+			</template>
 		</div>
+				</details>
+			</div>
 	</details>
 </template>
 
 <script lang="ts">
-import { useApi, useExtensions } from '@directus/extensions-sdk';
-import { computed, defineComponent, ref, useId, watch } from 'vue';
+import { useApi, useExtensions, useStores } from '@directus/extensions-sdk';
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { templateOptionLabel } from '../interface/actions.ts';
+import { notifyToast, templateOptionLabel } from '../interface/actions.ts';
+import type { StoresLike } from '../interface/actions.ts';
 import type { TemplateRow } from '../interface/actions.ts';
 import {
+	AdvancedSettingsError,
+	advancedCopy,
+	advancedSettingsDirty,
+	advancedSettingsForm,
+	canSaveAdvancedSettings,
 	collectionTemplateSelection,
 	CollectionDocumentError,
+	dedupeLayoutsById,
 	exceedsBatchCeiling,
 	fetchCollectionTemplates,
+	loadAdvancedSettings,
 	requestCollectionDocument,
+	saveAdvancedSettings,
 	triggerDownload,
 } from './actions.ts';
-import type { CollectionApiClient, CollectionDocumentOutput } from './actions.ts';
+import type {
+	AdvancedCopyKey,
+	AdvancedPasses,
+	AdvancedSettings,
+	CollectionApiClient,
+	CollectionDocumentOutput,
+} from './actions.ts';
+
+/**
+ * The five optimizer passes as the panel lists them, in the order the engine reads them (S33).
+ */
+const ADVANCED_PASSES: readonly { field: keyof AdvancedPasses; key: AdvancedCopyKey }[] = [
+	{ field: 'objectStreams', key: 'layout.pdf.advanced.pass_object_streams' },
+	{ field: 'dedup', key: 'layout.pdf.advanced.pass_dedup' },
+	{ field: 'recompressImages', key: 'layout.pdf.advanced.pass_recompress_images' },
+	{ field: 'compressStreams', key: 'layout.pdf.advanced.pass_compress_streams' },
+	{ field: 'subsetFonts', key: 'layout.pdf.advanced.pass_subset_fonts' },
+];
+
+/** How long the saved confirmation stays on screen, in milliseconds. */
+const SAVED_CONFIRMATION_MS = 3000;
 
 export default defineComponent({
 	props: {
@@ -69,10 +147,12 @@ export default defineComponent({
 	},
 	setup(props) {
 		const api = useApi();
+		const stores = useStores() as unknown as StoresLike;
 		const instanceId = `pdf-studio-sidebar-${useId().replace(/:/g, '-')}`;
 		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
 		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
 		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
+		const advanced = (key: AdvancedCopyKey): string => advancedCopy(locale, key);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
 		const templates = ref<TemplateRow[]>([]);
@@ -80,22 +160,25 @@ export default defineComponent({
 		const templateError = ref('');
 		const selectedTemplate = ref('');
 		let templateToken = 0;
+		const advancedSettings = ref<AdvancedSettings>(advancedSettingsForm(null));
+		const advancedBaseline = ref<AdvancedSettings>(advancedSettingsForm(null));
+		const advancedLoading = ref(true);
+		const advancedAvailable = ref(false);
+		const advancedPending = ref(false);
+		const advancedError = ref('');
+		const advancedSaved = ref(false);
+		let advancedToken = 0;
+		const advancedLoadedOnce = ref(false);
+		let savedTimer: number | null = null;
+		const sectionRoot = ref<HTMLDetailsElement | null>(null);
+		let sidebarObserver: MutationObserver | null = null;
 
 		// The sidebar extension reuses the tabular layout id to join the native sidebar.
-		// Keep the native layout selector showing one entry per id for this session.
+		// Keep the native layout config and hide the duplicate extension entry (S43).
 		try {
 			const { layouts } = useExtensions();
-			const dedupe = (list: unknown): void => {
-				if (!Array.isArray(list)) return;
-				const seen = new Set<string>();
-				for (let index = list.length - 1; index >= 0; index--) {
-					const id = String((list[index] as { id?: unknown })?.id ?? '');
-					if (seen.has(id)) list.splice(index, 1);
-					else seen.add(id);
-				}
-			};
 
-			watch(layouts, (value) => dedupe(value), { immediate: true });
+			watch(layouts, (value) => dedupeLayoutsById(value), { immediate: true });
 		} catch {
 			// Layout listing is a host UI detail; the sidebar actions still work without it.
 		}
@@ -153,6 +236,121 @@ export default defineComponent({
 			error.value = '';
 		});
 
+		const advancedDirty = computed(() => advancedSettingsDirty(advancedBaseline.value, advancedSettings.value));
+		const advancedSaveAllowed = computed(() => canSaveAdvancedSettings({
+			loading: advancedLoading.value,
+			available: advancedAvailable.value,
+			dirty: advancedDirty.value,
+			pending: advancedPending.value,
+		}));
+
+		// The advanced panel loads its settings when first opened (S41): the download
+		// actions render without waiting for the singleton read.
+		function onAdvancedToggle(event: Event): void {
+			if ((event.target as HTMLDetailsElement).open && !advancedLoadedOnce.value) {
+				advancedLoadedOnce.value = true;
+				void loadAdvanced();
+			}
+		}
+
+		/**
+		 * Reads the settings singleton for the advanced panel (S35).
+		 *
+		 * A failed read or a missing row leaves the panel disabled with an explanation; the
+		 * download actions beside it keep working because the row is not their precondition.
+		 */
+		async function loadAdvanced(): Promise<void> {
+			const token = ++advancedToken;
+			advancedLoading.value = true;
+			advancedError.value = '';
+			advancedSaved.value = false;
+
+			const loaded = await loadAdvancedSettings(api as unknown as CollectionApiClient);
+			if (token !== advancedToken) return;
+
+			advancedAvailable.value = loaded !== null;
+			advancedSettings.value = advancedSettingsForm(loaded);
+			advancedBaseline.value = advancedSettingsForm(loaded);
+			advancedLoading.value = false;
+		}
+
+		function showSavedConfirmation(): void {
+			advancedSaved.value = true;
+			if (savedTimer !== null) window.clearTimeout(savedTimer);
+			savedTimer = window.setTimeout(() => {
+				advancedSaved.value = false;
+				savedTimer = null;
+			}, SAVED_CONFIRMATION_MS);
+		}
+
+		/**
+		 * Writes the advanced settings to the singleton row (S35).
+		 *
+		 * The controls stay usable after a refusal, so a caller who is granted the write
+		 * permission can retry without reloading, and the failure keeps both the API status'
+		 * meaning (a 404 gets the refresh advisory) and the localized cause.
+		 */
+		async function saveAdvanced(): Promise<void> {
+			if (!advancedSaveAllowed.value || advancedPending.value) return;
+
+			advancedPending.value = true;
+			advancedError.value = '';
+			advancedSaved.value = false;
+			const sent = advancedSettings.value;
+
+			try {
+				await saveAdvancedSettings(api as unknown as CollectionApiClient, sent);
+				advancedBaseline.value = { colorMode: sent.colorMode, optimize: sent.optimize, passes: { ...sent.passes } };
+				showSavedConfirmation();
+			} catch (cause) {
+				const status = cause instanceof AdvancedSettingsError ? cause.status : apiFailureStatus(cause);
+				const serverMessage = cause instanceof AdvancedSettingsError
+					? cause.serverMessage
+					: await extractApiErrorMessage(cause);
+				const base = serverMessage ?? advanced('layout.pdf.advanced.save_failed');
+				advancedError.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+			} finally {
+				advancedPending.value = false;
+			}
+		}
+
+		/** Closes our sections the way the native sidebar closes its accordion on collapse (S44). */
+		function closeSidebarSections(): void {
+			const root = sectionRoot.value;
+
+			if (!root) return;
+
+			root.open = false;
+			const advanced = root.querySelector<HTMLDetailsElement>('details.pdf-advanced');
+
+			if (advanced) advanced.open = false;
+		}
+
+		function observeSidebarCollapse(): void {
+			sidebarObserver?.disconnect();
+			sidebarObserver = null;
+
+			const panel = sectionRoot.value?.closest('.main-split');
+
+			if (!panel) return;
+
+			if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
+
+			sidebarObserver = new MutationObserver(() => {
+				if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
+			});
+			sidebarObserver.observe(panel, { attributes: true, attributeFilter: ['class'] });
+		}
+
+		watch(sectionRoot, observeSidebarCollapse, { flush: 'post' });
+		onMounted(observeSidebarCollapse);
+
+		onBeforeUnmount(() => {
+			if (savedTimer !== null) window.clearTimeout(savedTimer);
+			sidebarObserver?.disconnect();
+			sidebarObserver = null;
+		});
+
 		function canRun(output: CollectionDocumentOutput): boolean {
 			if (busy.value !== null || templatesLoading.value || templateError.value !== '' || templates.value.length === 0) return false;
 			if (selectedIds.value.length === 0 || overCeiling.value) return false;
@@ -167,6 +365,7 @@ export default defineComponent({
 
 			busy.value = output;
 			error.value = '';
+			notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 
 			try {
 				const result = await requestCollectionDocument(api as unknown as CollectionApiClient, {
@@ -176,12 +375,14 @@ export default defineComponent({
 					templateId: selectedTemplate.value,
 					locale,
 				});
+				notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename: result.filename }), 'success');
 				triggerDownload(result.blob, result.filename);
 			} catch (cause) {
 				const status = cause instanceof CollectionDocumentError ? cause.status : apiFailureStatus(cause);
 				const serverMessage = cause instanceof CollectionDocumentError ? cause.serverMessage : await extractApiErrorMessage(cause);
 				const base = serverMessage ?? ui('layout.pdf.failed');
 				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
 				busy.value = null;
 			}
@@ -204,6 +405,18 @@ export default defineComponent({
 			canRun,
 			run,
 			templateOptionLabel,
+			ADVANCED_PASSES,
+			advanced,
+			advancedSettings,
+			advancedLoading,
+			advancedAvailable,
+			advancedPending,
+			advancedError,
+			advancedSaved,
+			advancedSaveAllowed,
+			saveAdvanced,
+			onAdvancedToggle,
+			sectionRoot,
 		};
 	},
 });
@@ -212,6 +425,42 @@ export default defineComponent({
 <style scoped>
 .pdf-collection-sidebar {
 	border-block: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
+}
+
+.pdf-advanced {
+	border-block-end: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
+}
+
+.pdf-advanced-group {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+.pdf-advanced-group legend {
+	padding: 0;
+	margin-block-end: 0.25rem;
+	color: var(--theme--foreground-subdued, #596579);
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.pdf-advanced-option {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	cursor: pointer;
+}
+
+.pdf-advanced-option input[type='checkbox'],
+.pdf-advanced-option input[type='radio'] {
+	accent-color: var(--theme--primary, #6644ff);
+	inline-size: 1rem;
+	block-size: 1rem;
+	margin: 0;
 }
 
 summary {
@@ -238,6 +487,59 @@ summary::-webkit-details-marker {
 
 .pdf-section-title {
 	flex: 1;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/*
+ * Directus collapses the right sidebar to a 54px icon strip by adding `.sp-collapsed`
+ * to the layout's `.main-split`. Native sections close and hide their whole body there;
+ * ours are app-rendered `<details>`, so the script closes them and these fallback rules
+ * hide the body, title and chevron and center the icon on the strip (S41, S44).
+ */
+.main-split.sp-collapsed .pdf-section-title,
+.main-split.sp-collapsed .pdf-collection-sidebar > summary .pdf-section-chevron {
+	display: none;
+}
+
+.main-split.sp-collapsed .pdf-collection-sidebar .pdf-section-body {
+	display: none;
+}
+
+.main-split.sp-collapsed .pdf-collection-sidebar > summary {
+	justify-content: center;
+	gap: 0;
+	padding-inline: 0;
+}
+
+.pdf-advanced-divider {
+	inline-size: 100%;
+	border: 0;
+	border-block-start: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
+	margin: 0.25rem 0 0;
+}
+
+.pdf-advanced summary {
+	min-height: 2.5rem;
+	padding-inline: 0;
+	gap: 0.5rem;
+	font-size: 0.875rem;
+}
+
+.pdf-advanced-icon {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+
+.pdf-advanced-title {
+	flex: 1;
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.pdf-advanced .pdf-section-body {
+	padding: 0 0 0.25rem;
+	gap: 0.5rem;
 }
 
 .pdf-section-chevron {
@@ -306,7 +608,8 @@ button:disabled {
 
 button:focus-visible,
 summary:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.pdf-advanced-option input:focus-visible {
 	outline: 3px solid var(--theme--primary, #6644ff);
 	outline-offset: 2px;
 }

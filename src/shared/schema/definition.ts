@@ -167,11 +167,15 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'HTML del pie': 'Footer HTML',
 	Tema: 'Theme',
 	Nombre: 'Name',
+	'Nombre de la plantilla': 'Template name',
 	Descripción: 'Description',
 	'URL de Gotenberg': 'Gotenberg URL',
 	'Prefijo de archivo': 'Filename prefix',
 	'Tamaño de lote': 'Batch size',
 	'Tiempo de espera (segundos)': 'Timeout (seconds)',
+	'Modo de color': 'Color mode',
+	'Optimizar PDF': 'Optimize PDF',
+	'Pases de optimización': 'Optimization passes',
 };
 
 function fieldTranslation(translation: string): readonly { language: string; translation: string }[] {
@@ -202,12 +206,11 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Configuración global de PDF Studio.',
 		'Global PDF Studio settings.',
 	],
-	'pdf_studio.field.templates.name.note': [
-		'Nombre opcional que se muestra en los selectores y en la interfaz del elemento.',
-		'Optional name shown in selectors and the item interface.',
+	'pdf_studio.field.templates.name.required_note': [
+		'Nombre visible de la plantilla en los selectores y en la interfaz del elemento. Es obligatorio y no cambia el contenido del PDF.',
+		'Visible template name in selectors and the item interface. Required; it does not change the PDF content.',
 	],
-	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],
-	'pdf_studio.field.templates.collection.note': [
+	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],	'pdf_studio.field.templates.collection.note': [
 		'Colección cuyos registros usa esta plantilla.',
 		'Collection whose records this template uses.',
 	],
@@ -258,6 +261,23 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Seconds a single Gotenberg conversion may take.',
 	],
 	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
+	'pdf_studio.field.settings.color_mode.note': [
+		'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.',
+		'Color mode of generated PDFs. "gray" converts every color to grayscale; "color" keeps the original colors.',
+	],
+	'pdf_studio.field.settings.optimize.note': [
+		'Ejecuta la optimización sin pérdida de Gotenberg sobre cada PDF generado.',
+		'Runs Gotenberg lossless optimization on every generated PDF.',
+	],
+	'pdf_studio.field.settings.optimize_passes.note': [
+		'Pases de optimización: object_streams, dedup, recompress_images, compress_streams y subset_fonts. Un pase ausente se ejecuta; usa false para desactivarlo.',
+		'Optimization passes: object_streams, dedup, recompress_images, compress_streams and subset_fonts. An absent pass runs; use false to disable it.',
+	],
+	// Studio renders Translation Strings through vue-i18n, whose message compiler treats
+	// `{` as the start of an interpolation: a raw JSON placeholder raised a SyntaxError
+	// that left the whole settings form blank (L38). vue-i18n's literal interpolation
+	// ({'{'} / {'}'}) renders the braces as text.
+	'pdf_studio.field.settings.optimize_passes.placeholder': ["{'{'}\"dedup\": true{'}'}", "{'{'}\"dedup\": true{'}'}"],
 };
 
 export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TRANSLATION_TEXT).flatMap(([key, [es, en]]) => [
@@ -378,10 +398,11 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				type: 'string',
 				interface: 'input',
 				options: { iconRight: 'label', placeholder: tr('pdf_studio.field.templates.name.placeholder') },
-				nullable: true,
+				required: true,
+				nullable: false,
 				searchable: true,
-				note: tr('pdf_studio.field.templates.name.note'),
-				translations: fieldTranslation('Nombre'),
+				note: tr('pdf_studio.field.templates.name.required_note'),
+				translations: fieldTranslation('Nombre de la plantilla'),
 			},
 			{
 				field: 'collection',
@@ -570,6 +591,43 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				searchable: false,
 				note: tr('pdf_studio.field.settings.timeout_seconds.note'),
 				translations: fieldTranslation('Tiempo de espera (segundos)'),
+			},
+			{
+				field: 'color_mode',
+				type: 'string',
+				interface: 'select-radio',
+				options: {
+					choices: [
+						{ text: 'Color', value: 'color' },
+						{ text: 'Gray', value: 'gray' },
+					],
+				},
+				defaultValue: null,
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.color_mode.note'),
+				translations: fieldTranslation('Modo de color'),
+			},
+			{
+				field: 'optimize',
+				type: 'boolean',
+				interface: 'boolean',
+				defaultValue: true,
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.optimize.note'),
+				translations: fieldTranslation('Optimizar PDF'),
+			},
+			{
+				field: 'optimize_passes',
+				type: 'json',
+				interface: 'input-code',
+				options: { language: 'json', placeholder: tr('pdf_studio.field.settings.optimize_passes.placeholder') },
+				defaultValue: null,
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.optimize_passes.note'),
+				translations: fieldTranslation('Pases de optimización'),
 			},
 			...auditFields(),
 		],

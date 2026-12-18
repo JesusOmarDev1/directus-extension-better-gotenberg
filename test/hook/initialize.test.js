@@ -137,6 +137,7 @@ function fieldState(field) {
 		searchable: field.searchable ?? true,
 		hidden: field.hidden ?? false,
 		readonly: field.readonly ?? false,
+		required: field.required ?? false,
 		nullable: field.nullable ?? true,
 		unique: field.unique ?? false,
 		indexed: field.indexed ?? false,
@@ -412,7 +413,7 @@ test('S10: a clean install creates both optional template blocks', async () => {
 	assert.equal(isReady(), true);
 });
 
-test('S21: a clean install creates the optional template name field', async () => {
+test('S21: a clean install creates the required template name field', async () => {
 	resetReadiness();
 
 	const directus = fakeDirectus();
@@ -423,9 +424,10 @@ test('S21: a clean install creates the optional template name field', async () =
 
 	assert.equal(name.type, 'string');
 	assert.equal(name.interface, 'input');
-	assert.equal(name.nullable, true);
+	assert.equal(name.nullable, false);
+	assert.equal(name.required, true);
 	assert.equal(name.searchable, true);
-	assert.equal(name.note, '$t:pdf_studio.field.templates.name.note');
+	assert.equal(name.note, '$t:pdf_studio.field.templates.name.required_note');
 	assert.equal(name.options?.placeholder, '$t:pdf_studio.field.templates.name.placeholder');
 	assert.equal(isReady(), true);
 });
@@ -452,7 +454,8 @@ test('S21: an existing pdf_templates gains name additively without touching rows
 		['createField:pdf_templates.name'],
 	);
 	assert.equal(directus.state.collections.pdf_templates.fields.name.interface, 'input');
-	assert.equal(directus.state.collections.pdf_templates.fields.name.nullable, true);
+	assert.equal(directus.state.collections.pdf_templates.fields.name.nullable, false);
+	assert.equal(directus.state.collections.pdf_templates.fields.name.required, true);
 	assert.deepEqual(directus.state.items.pdf_templates, before, 'existing template rows are untouched');
 	assert.equal(isReady(), true);
 
@@ -462,6 +465,45 @@ test('S21: an existing pdf_templates gains name additively without touching rows
 
 	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
 	assert.deepEqual(directus.state.items.pdf_templates, before);
+});
+
+test('S33: an existing pdf_settings gains the quality fields additively and the upgrade is idempotent', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	for (const name of ['color_mode', 'optimize', 'optimize_passes']) {
+		delete state.collections.pdf_settings.fields[name];
+	}
+
+	state.items.pdf_settings = [{ id: 1, gotenberg_url: 'http://gotenberg:3000' }];
+
+	const before = structuredClone(state.items.pdf_settings);
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}.${write.field}`),
+		['createField:pdf_settings.color_mode', 'createField:pdf_settings.optimize', 'createField:pdf_settings.optimize_passes'],
+	);
+
+	const fields = directus.state.collections.pdf_settings.fields;
+
+	assert.equal(fields.color_mode.interface, 'select-radio');
+	assert.equal(fields.color_mode.nullable, true);
+	assert.equal(fields.optimize.type, 'boolean');
+	assert.equal(fields.optimize_passes.interface, 'input-code');
+	assert.deepEqual(directus.state.items.pdf_settings, before, 'the existing settings row is untouched');
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
+	assert.deepEqual(directus.state.items.pdf_settings, before);
 });
 
 test('S10: an existing pdf_templates gains both blocks without being recreated', async () => {

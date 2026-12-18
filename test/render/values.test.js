@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderTemplate, validateTemplate, TemplateError } from '../../src/render/index.ts';
+import { compileTemplate, renderCompiledTemplate, renderTemplate, validateTemplate, TemplateError } from '../../src/render/index.ts';
 
 test('S1: $field reads the selected record', () => {
 	assert.equal(renderTemplate('<p>{{ $number }}</p>', { number: 'OS-104' }), '<p>OS-104</p>');
+});
+
+test('S29: a compiled template renders several records from the same parsed nodes', () => {
+	const nodes = compileTemplate('<p>{{ $name }}</p>');
+
+	assert.equal(renderCompiledTemplate(nodes, { name: 'Uno' }), '<p>Uno</p>');
+	assert.equal(renderCompiledTemplate(nodes, { name: 'Dos' }), '<p>Dos</p>');
+	assert.equal(renderTemplate('<p>{{ $name }}</p>', { name: 'Tres' }), '<p>Tres</p>', 'the existing single-call API is preserved');
 });
 
 test('S1: dotted paths read nested values', () => {

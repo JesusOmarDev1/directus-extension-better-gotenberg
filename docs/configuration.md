@@ -14,6 +14,11 @@ every run: a changed value applies to the next generation, with no restart.
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
+| `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` converts every color of the generated PDF to grayscale through the engine's convert-colors stage (S33/S34). Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
+| `optimize` | boolean | When true (the default when empty), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. |
+| `optimize_passes` | json | The optimizer's five pass switches: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An absent or null pass means true. Only applies when `optimize` is true. |
+
+**Where to edit these.** The collection sidebar's **Advanced** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel shows the endpoint's message; the download actions keep working. The remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) are edited in the Data Model as before.
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
 reading any record.
@@ -21,7 +26,8 @@ reading any record.
 The row is validated on every run, before any template or record is read, and nothing is coerced.
 `gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at
 most 64 characters; `batch_size` is a whole number from 1 to 100 when set; `timeout_seconds` is a
-positive whole number when set. A value that fails is refused with
+positive whole number when set; `color_mode` is `color` or `gray` when set; `optimize` is a boolean;
+every `optimize_passes` key is a boolean. A value that fails is refused with
 `PDF_STUDIO_SETTINGS_INVALID`, whose message names the exact field (for example
 `pdf_settings.batch_size is invalid: it must be a positive whole number no greater than 100`) and
 never the validator's own error. Correcting the row applies to the next run; nothing needs a
@@ -49,12 +55,18 @@ ceiling for every generation request; `batch_size` can only lower it, and an emp
 ceiling of 100 applies. Because one record becomes one Chromium conversion, the effective limit is
 also the largest number of conversion requests a single run can make.
 
-**One run is sequential; runs are not.** The records of one run are converted one after
-another — one `POST /forms/chromium/convert/html` per record, plus one `POST /forms/pdf/pipe`
-after the last conversion when several records are selected in `merged` mode. The bundle holds
+**One run is bounded; runs are not.** The records of one run are converted with at most
+four `POST /forms/chromium/convert/html` requests in flight at once, plus one
+`POST /forms/pdf/pipe` after the last conversion when several records are selected in
+`merged` mode. When `color_mode` is `gray` or `optimize` is true the conversion requests
+also carry a `stages` field (`convert-colors`, `optimize`, or both in that order), and the
+merge request runs `merge` followed by the same tail stages. `optimize` never lowers image
+quality; converting to gray is not guaranteed to shrink the file. Results keep selection
+order and the internal filenames stay zero-padded.
+The bundle holds
 no queue and no semaphore, so a second `GET /pdf-studio/document/…` request sends its own
 requests alongside the first: what the
-engine receives is the sum of the runs in flight. The
+engine receives is the sum of the bounded runs in flight. The
 preview route (`GET /pdf-studio/preview/…`) renders HTML locally and never calls the engine,
 so it consumes no engine capacity.
 
@@ -74,11 +86,12 @@ time, and its own request ceiling, belong to Gotenberg's configuration, not to
 conversion reports a timeout instead of a transport reset, and give the engine container
 enough CPU and memory for the runs you allow to be in flight.
 
-Size `batch_size` against that headroom. Raising it does not make a batch faster — the run is
-still sequential — it only makes each run longer, which raises the chance that a request is
-waiting at the engine when its timeout expires, and loses the whole run when one does. Keep
-the cap at what the engine keeps up with, raise `timeout_seconds` for a slow conversion, and
-split work with several smaller executions instead of one large one.
+Size `batch_size` against that headroom. Raising it does not raise the four-conversion bound:
+a larger batch only adds serial waves, so the run gets longer and every conversion still has
+its own `timeout_seconds` budget, which raises the chance that a request is waiting at the
+engine and loses the whole run when one times out. Keep the cap at what the engine keeps up
+with, raise `timeout_seconds` for a slow conversion, and split work with several smaller
+executions instead of one large one.
 
 **Output is one file per response.** A selection of several records never produces one file
 per record: `zip` (the default) returns one ZIP holding one PDF per record (`0001.pdf`,

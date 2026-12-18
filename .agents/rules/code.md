@@ -16,6 +16,10 @@
 - **English** in code, comments, tests and every artifact. Two exceptions are stored data and are
   never retranslated: the seeded theme `description` values in `src/shared/schema/definition.ts`,
   and the verbatim quoted request in the feature document's `## Log`.
+- **UI utilities** live in `src/styles/globals.css` as plain CSS classes prefixed `pdf-`
+  (Tailwind-like naming without Tailwind or PostCSS). Component-specific styles stay in the Vue
+  `<style scoped>` blocks; do not add element selectors or resets to `globals.css`, and keep the
+  `pdf-` prefix so the injected stylesheet cannot collide with Directus Studio.
 
 ## No I/O without a port
 

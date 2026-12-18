@@ -99,3 +99,81 @@ test('S2: an unexpected FK action fails closed without schema writes', async () 
 	await assert.rejects(() => port.ensureThemeDeleteRestricted(), /unsupported on_delete action "CASCADE"/);
 	assert.deepEqual(migrations, []);
 });
+
+function nameMigrationHarness(rows) {
+	const state = { rows: rows.map((row) => ({ ...row })), fieldCalls: [] };
+	const context = {
+		database: {},
+		async getSchema() {
+			return { collections: {}, relations: [] };
+		},
+		services: {
+			ItemsService: class {
+				async readByQuery() {
+					return state.rows.map((row) => ({ ...row }));
+				}
+				async updateOne(id, data) {
+					state.fieldCalls.push({ kind: 'backfill', id, data });
+					const row = state.rows.find((entry) => entry.id === id);
+					if (row) Object.assign(row, data);
+				}
+			},
+			FieldsService: class {
+				async createField(collection, payload) {
+					state.fieldCalls.push({ kind: 'createField', collection, payload });
+				}
+				async updateField(collection, payload) {
+					state.fieldCalls.push({ kind: 'updateField', collection, payload });
+				}
+			},
+		},
+		logger: { info() {}, error() {} },
+	};
+
+	return { port: createDirectusPort(context), state };
+}
+
+test('S45: making pdf_templates.name required backfills legacy blank names before the schema update', async () => {
+	const { port, state } = nameMigrationHarness([
+		{ id: 7, name: null },
+		{ id: 8, name: '' },
+		{ id: 9, name: 'Facturas' },
+	]);
+
+	await port.updateField({
+		collection: 'pdf_templates',
+		definition: { field: 'name', type: 'string', interface: 'input', required: true, nullable: false },
+		schema: true,
+	});
+
+	assert.deepEqual(state.fieldCalls.slice(0, 2), [
+		{ kind: 'backfill', id: 7, data: { name: 'Template 7' } },
+		{ kind: 'backfill', id: 8, data: { name: 'Template 8' } },
+	]);
+	assert.deepEqual(state.rows.map((row) => row.name), ['Template 7', 'Template 8', 'Facturas']);
+	const update = state.fieldCalls.find((call) => call.kind === 'updateField');
+	assert.equal(update.payload.meta.required, true);
+	assert.equal(update.payload.schema.is_nullable, false);
+});
+
+test('S45: adding the required name field creates it nullable, fills names, then tightens it', async () => {
+	const { port, state } = nameMigrationHarness([{ id: 1, name: null }]);
+
+	await port.createField('pdf_templates', {
+		field: 'name',
+		type: 'string',
+		interface: 'input',
+		required: true,
+		nullable: false,
+	});
+
+	const create = state.fieldCalls.find((call) => call.kind === 'createField');
+	const backfill = state.fieldCalls.find((call) => call.kind === 'backfill');
+	const update = state.fieldCalls.find((call) => call.kind === 'updateField');
+
+	assert.equal(create.payload.schema.is_nullable, true, 'the column is created nullable first');
+	assert.deepEqual(backfill.data, { name: 'Template 1' });
+	assert.equal(update.payload.meta.required, true);
+	assert.equal(update.payload.schema.is_nullable, false);
+	assert.ok(state.fieldCalls.indexOf(backfill) < state.fieldCalls.indexOf(update), 'backfill runs before NOT NULL');
+});

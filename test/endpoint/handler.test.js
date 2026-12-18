@@ -7,9 +7,10 @@ import {
 	parseSelection,
 	PREVIEW_CONTENT_TYPE,
 	previewRecord,
+	STATUS_BY_CODE,
 	streamDocument,
 } from '../../src/endpoint/handler.ts';
-import { PdfStudioError } from '../../src/shared/errors.ts';
+import { PDF_STUDIO_CODES, PdfStudioError } from '../../src/shared/errors.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { fakeDataPort, fakeHttp, pdfBytes, settings } from '../generate/support.js';
 
@@ -121,8 +122,8 @@ test('S6: preview renders the record as HTML without reading settings and withou
 
 	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, data);
 
-	assert.equal(result.contentType, PREVIEW_CONTENT_TYPE);
-	assert.match(result.contentType, /^text\/html; charset=utf-8$/);
+	// The content type lives on the route (S40 keeps PreviewResult shape-minimal).
+	assert.equal(PREVIEW_CONTENT_TYPE, 'text/html; charset=utf-8');
 	assert.match(result.html, /^<!DOCTYPE html>/);
 	assert.match(result.html, /<h1>Uno<\/h1>/, 'the field value is rendered');
 	assert.match(result.html, /<style data-asset="global\.css">/);
@@ -135,6 +136,75 @@ test('S6: preview renders the record as HTML without reading settings and withou
 	assert.equal(data.calls.settings, 0, 'preview never reads pdf_settings: it does not need Gotenberg');
 	assert.deepEqual(httpCalls, [], 'preview never calls Gotenberg');
 	assert.deepEqual(data.calls.records, [{ collection: 'invoices', ids: ['r1'] }]);
+});
+
+test('S27: preview inserts template CSS literally when it contains dollar replacement patterns', async () => {
+	const css = "a[href$='.pdf'] { content: '$$ $&'; }";
+	const { data } = harness({ templates: [{ ...TEMPLATE, css }] });
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, data);
+
+	assert.ok(result.html.includes(css), 'the stylesheet is preserved byte for byte');
+	assert.doesNotMatch(result.html, /<link rel="stylesheet"/, 'the preview still embeds its styles');
+});
+
+test('S40: preview sizes the page from the template @page rule instead of assuming responsive width', async () => {
+	const landscape = harness({
+		templates: [{ ...TEMPLATE, css: '@page { size: A4 landscape; margin: 8mm; } h1{color:red}' }],
+	});
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, landscape.data);
+
+	// 297mm at 96dpi ≈ 1122.5px: the preview body is a fixed-size page, not fluid.
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*width:\s*297mm/, 'the page width matches the @page landscape width');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*min-height:\s*210mm/, 'the page height matches the @page landscape height');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*padding:\s*8mm/, 'the page padding matches the @page margin');
+	assert.match(result.html, /margin:\s*0[^}]*}/, 'the canvas resets the document margins');
+	assert.match(result.html, /display:\s*flex/, 'the preview centers the page sheet on the canvas');
+	assert.match(result.html, /background:\s*#525659/, 'the canvas reads as a paper backdrop, not document content');
+	assert.match(result.html, /box-shadow:/, 'the sheet is visually separated from the canvas');
+	// content sits inside the sized sheet, not on the raw body
+	assert.match(result.html, /<div class="pdf-studio-page">/);
+});
+
+test('S40: preview uses the default A4 portrait page when the template defines no @page', async () => {
+	const plain = harness({ templates: [{ ...TEMPLATE, css: 'h1{color:red}' }] });
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, plain.data);
+
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*width:\s*210mm/, 'default page width is A4 portrait');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*min-height:\s*297mm/, 'default page height is A4 portrait');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*padding:\s*12mm/, 'default page padding is the 12mm print margin');
+});
+
+test('S40: preview page width follows a custom @page size', async () => {
+	const custom = harness({ templates: [{ ...TEMPLATE, css: '@page { size: 210mm 148mm; margin: 10mm; } h1{}' }] });
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, custom.data);
+
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*width:\s*210mm/, 'custom width is honored');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*min-height:\s*148mm/, 'custom height is honored');
+	assert.match(result.html, /\.pdf-studio-page\s*\{[^}]*padding:\s*10mm/, 'custom margin is honored');
+});
+
+test('S44: preview shows the header and footer inside the page sheet', async () => {
+	const withHeader = harness({
+		templates: [{ ...TEMPLATE, header_html: '<header>{{ $title }}</header>', footer_html: '<footer>Fin</footer>' }],
+	});
+
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, withHeader.data);
+
+	// Print fixes the shells to the page; the preview sheet flows them above and below
+	// the body so the preview matches the generated PDF (S44).
+	const sheetHtml = /<div class="pdf-studio-page">([\s\S]*)<\/div>\s*<\/body>/.exec(result.html)?.[1] ?? '';
+	assert.match(sheetHtml, /<div class="pdf-studio-header">\s*<header>Uno<\/header>/, 'the header renders in the preview');
+	assert.match(sheetHtml, /<div class="pdf-studio-footer">\s*<footer>Fin<\/footer>/, 'the footer renders in the preview');
+	assert.ok(
+		sheetHtml.indexOf('pdf-studio-header') < sheetHtml.indexOf('<h1>Uno</h1>') && sheetHtml.indexOf('<h1>Uno</h1>') < sheetHtml.indexOf('pdf-studio-footer'),
+		'header, then body, then footer',
+	);
+	assert.match(result.html, /\.pdf-studio-page \.pdf-studio-header,[^{]*\{[^}]*position:\s*static/, 'the preview flows the fixed header');
+	assert.match(result.html, /\.pdf-studio-page \.pdf-studio-footer\s*\{[^}]*margin-top:\s*auto/, 'the footer settles at the page bottom');
 });
 
 test('S6/S7: preview embeds the theme stylesheet and refuses a theme the requester cannot read', async () => {
@@ -325,6 +395,17 @@ test('S6: the query selection accepts a repeated value and a comma separated lis
 	assert.deepEqual(parseSelection([]), []);
 });
 
+test('S31: every diagnostic code accepted by PdfStudioError has an explicit status entry', () => {
+	for (const code of PDF_STUDIO_CODES) {
+		assert.equal(Object.hasOwn(STATUS_BY_CODE, code), true, `${code} needs a status entry`);
+
+		const failure = describeFailure(new PdfStudioError(code, 'a neutral message'));
+
+		assert.equal(failure.status, STATUS_BY_CODE[code], code);
+		assert.equal(failure.body.errors[0].extensions.code, code);
+	}
+});
+
 test('S6: every diagnostic maps to one neutral status, and an unexpected error leaks nothing', () => {
 	const cases = [
 		['PDF_STUDIO_NOT_READY', 503],
@@ -378,19 +459,27 @@ test('S6: the download filename is a safe header value for any prefix or record 
 	assert.doesNotMatch(injected, /[\r\n]/);
 });
 
-test('S10: the preview shows the header and footer around the body', async () => {
-	const { data } = harness({
+test('S40/S10: the preview renders the body and its header/footer inside a page-sized sheet', async () => {
+	const withHeader = harness({
+		templates: [{ ...TEMPLATE, header_html: '<header>{{ $missing }}</header>', footer_html: '<footer>Fin</footer>' }],
+	});
+
+	// A broken header still fails the preview exactly like the PDF run.
+	await assert.rejects(
+		() => previewRecord({ collection: 'invoices', id: 'r1' }, withHeader.data),
+		(error) => error.code === 'PDF_STUDIO_FIELD_UNAVAILABLE',
+	);
+
+	const good = harness({
 		templates: [{ ...TEMPLATE, header_html: '<header>{{ $title }}</header>', footer_html: '<footer>Fin</footer>' }],
 	});
 
-	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, data);
+	const result = await previewRecord({ collection: 'invoices', id: 'r1' }, good.data);
 
-	const header = result.html.indexOf('<div class="pdf-studio-header">');
-	const body = result.html.indexOf('<h1>Uno</h1>');
-	const footer = result.html.indexOf('<div class="pdf-studio-footer">');
-
-	assert.ok(header >= 0 && header < body && body < footer, 'header, then body, then footer');
-	assert.match(result.html, /<header>Uno<\/header>/);
-	assert.match(result.html, /<footer>Fin<\/footer>/);
-	assert.match(result.html, /\.pdf-studio-header/, 'the preview carries the fixed-positioning rules inline');
+	assert.match(result.html, /<h1>Uno<\/h1>/, 'the body still renders');
+	assert.match(result.html, /\.pdf-studio-page\s*\{/, 'the preview carries the page sheet rules');
+	const sheetHtml = /<div class="pdf-studio-page">([\s\S]*)<\/div>\s*<\/body>/.exec(result.html)?.[1] ?? '';
+	assert.match(sheetHtml, /<div class="pdf-studio-header">/, 'the header shell is inside the sheet');
+	assert.match(sheetHtml, /<div class="pdf-studio-footer">/, 'the footer shell is inside the sheet');
+	assert.match(sheetHtml, /<h1>Uno<\/h1>/, 'the body is what the sheet flows');
 });

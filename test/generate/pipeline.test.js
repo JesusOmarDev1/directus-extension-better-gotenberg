@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
 import { fontConflict } from '../../src/generate/diagnostics.ts';
+import { MAX_CONCURRENT_CONVERSIONS } from '../../src/shared/limits.ts';
 import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
@@ -21,6 +22,18 @@ function deps(overrides = {}) {
 
 function filePart(parts, name) {
 	return parts.find((part) => part.filename === name);
+}
+
+/** The `stages` form field of one recorded request, or undefined when none was sent. */
+function stagesPart(call) {
+	return call.parts.find((part) => part.name === 'stages');
+}
+
+/** The parsed stage list of one recorded request, or null when none was sent. */
+function stagesOf(call) {
+	const part = stagesPart(call);
+
+	return part === undefined ? null : JSON.parse(partText(part));
 }
 
 async function rejection(run) {
@@ -83,6 +96,49 @@ test('S4: several records return separate PDFs in one ZIP by default', async () 
 	assert.equal(calls.length, 2, 'one conversion per record');
 	assert.ok(calls.every((call) => call.url.endsWith('/forms/chromium/convert/html')));
 	assert.match(partText(filePart(calls[1].parts, 'index.html')), /<h1>Dos<\/h1>/);
+});
+
+test('S28: batch conversions run up to the shared bound and keep selection order', async () => {
+	const total = MAX_CONCURRENT_CONVERSIONS + 3;
+	const records = Array.from({ length: total }, (unused, index) => ({ id: `r${index + 1}`, title: `Record ${index + 1}` }));
+	let active = 0;
+	let peak = 0;
+	const http = async () => {
+		active += 1;
+		peak = Math.max(peak, active);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		active -= 1;
+		return { status: 200, ok: true, traceId: null, bytes: pdfBytes('out'), message: '' };
+	};
+	const { data } = deps({ config: { records } });
+
+	const result = await generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http });
+
+	assert.equal(result.count, total);
+	assert.equal(peak, MAX_CONCURRENT_CONVERSIONS, 'the run keeps the bounded number of conversions in flight');
+	assert.deepEqual(
+		zipEntryNames(result.bytes),
+		records.map((unused, index) => `${String(index + 1).padStart(4, '0')}.pdf`),
+		'selection order is preserved in the archive',
+	);
+});
+
+test('S28: a failed conversion stops scheduling new conversions', async () => {
+	const total = 10;
+	const records = Array.from({ length: total }, (unused, index) => ({ id: `r${index + 1}`, title: `Record ${index + 1}` }));
+	let started = 0;
+	const http = async () => {
+		started += 1;
+		throw new Error('connection reset');
+	};
+	const { data } = deps({ config: { records } });
+
+	await assert.rejects(() => generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		return true;
+	});
+
+	assert.ok(started <= MAX_CONCURRENT_CONVERSIONS, `only the in-flight conversions started (${started})`);
 });
 
 test('S4: a merged PDF goes through the merge stage ordered by internal filenames', async () => {
@@ -526,4 +582,139 @@ test('S14: an engine failure follows the requester locale and quotes the engine 
 	assert.match(spanish.message, /status 500/, 'the engine status is quoted as it arrived');
 	assert.match(spanish.message, /trace id: trace-9/, 'the trace id survives the translation');
 	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
+});
+
+test('S34: default settings leave the conversion and merge requests byte-for-byte unchanged', async () => {
+	const { data, http, calls } = deps({
+		config: { records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] },
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, { data, http });
+
+	assert.equal(stagesPart(calls[0]), undefined, 'no stages field on a conversion without settings stages');
+	assert.equal(stagesPart(calls[1]), undefined);
+	assert.equal(partText(stagesPart(calls[2])), '[{"op":"merge"}]', 'the merge request keeps its merge-only stage list');
+});
+
+test('S34: color_mode "color" and optimize false keep the requests unchanged', async () => {
+	const { data, http, calls } = deps({
+		config: {
+			settings: settings({ color_mode: 'color', optimize: false, optimize_passes: { dedup: false } }),
+			records: [{ id: 'r1', title: 'Uno' }],
+		},
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.equal(stagesPart(calls[0]), undefined);
+});
+
+test('S34: color_mode "gray" adds the convert-colors stage to every conversion', async () => {
+	const { data, http, calls } = deps({
+		config: {
+			settings: settings({ color_mode: 'gray' }),
+			records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }],
+		},
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http });
+
+	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }]);
+	assert.deepEqual(stagesOf(calls[1]), [{ op: 'convert-colors', target: 'gray' }]);
+});
+
+test('S34: optimize true sends all five passes as true when optimize_passes is absent, null or empty', async () => {
+	const expected = [
+		{
+			op: 'optimize',
+			objectStreams: true,
+			dedup: true,
+			recompressImages: true,
+			compressStreams: true,
+			subsetFonts: true,
+		},
+	];
+
+	for (const passes of [undefined, null, {}]) {
+		const { data, http, calls } = deps({
+			config: {
+				settings: settings({ optimize: true, ...(passes === undefined ? {} : { optimize_passes: passes }) }),
+				records: [{ id: 'r1', title: 'Uno' }],
+			},
+		});
+
+		await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+		assert.deepEqual(stagesOf(calls[0]), expected, JSON.stringify(passes));
+	}
+});
+
+test('S34: an explicit false pass travels and an absent or null pass stays true', async () => {
+	const { data, http, calls } = deps({
+		config: {
+			settings: settings({ optimize: true, optimize_passes: { object_streams: false, dedup: null, subset_fonts: false } }),
+			records: [{ id: 'r1', title: 'Uno' }],
+		},
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.deepEqual(stagesOf(calls[0]), [
+		{
+			op: 'optimize',
+			objectStreams: false,
+			dedup: true,
+			recompressImages: true,
+			compressStreams: true,
+			subsetFonts: false,
+		},
+	]);
+});
+
+test('S34: a merged run carries the settings stages after the merge stage', async () => {
+	const { data, http, calls } = deps({
+		config: {
+			settings: settings({ color_mode: 'gray', optimize: true }),
+			records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }],
+		},
+	});
+
+	await generate({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, { data, http });
+
+	const optimize = {
+		op: 'optimize',
+		objectStreams: true,
+		dedup: true,
+		recompressImages: true,
+		compressStreams: true,
+		subsetFonts: true,
+	};
+
+	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }, optimize]);
+	assert.deepEqual(stagesOf(calls[2]), [{ op: 'merge' }, { op: 'convert-colors', target: 'gray' }, optimize]);
+});
+
+test('S33: a malformed quality setting is refused at the settings boundary before any read', async () => {
+	const cases = [
+		{ override: { color_mode: 'sepia' }, field: /color_mode/ },
+		{ override: { optimize: 'yes' }, field: /optimize/ },
+		{ override: { optimize_passes: 'all' }, field: /optimize_passes/ },
+		{ override: { optimize_passes: { dedup: 'si' } }, field: /optimize_passes\.dedup/ },
+	];
+
+	for (const { override, field } of cases) {
+		const { data, http, calls } = deps({
+			config: { settings: settings(override), records: [{ id: 'r1', title: 'Uno' }] },
+		});
+
+		await assert.rejects(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http }), (error) => {
+			assert.equal(error.code, 'PDF_STUDIO_SETTINGS_INVALID');
+			assert.match(error.message, field);
+			return true;
+		});
+
+		assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read for a malformed settings row');
+		assert.deepEqual(data.calls.records, [], 'no record is read for a malformed settings row');
+		assert.equal(calls.length, 0, 'nothing reaches the engine');
+	}
 });

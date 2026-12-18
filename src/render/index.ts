@@ -7,5 +7,5 @@
  */
 export { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
 export type { TemplateErrorCode, TemplatePosition } from './errors.ts';
-export { renderTemplate, validateTemplate } from './render.ts';
-export type { TemplateRecord } from './render.ts';
+export { compileTemplate, renderCompiledTemplate, renderTemplate, validateTemplate } from './render.ts';
+export type { CompiledTemplate, TemplateRecord } from './render.ts';

@@ -14,6 +14,7 @@ import {
 	streamDocument,
 } from './handler.ts';
 import type { Requester } from './handler.ts';
+import { PREVIEW_CONTENT_TYPE } from './handler.ts';
 import type { Router, Request, Response } from 'express';
 import type { FontsDependencies } from '../generate/pipeline.ts';
 import type { HttpPort } from '../generate/gotenberg.ts';
@@ -136,7 +137,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			);
 
 			response.status(200);
-			response.setHeader('Content-Type', result.contentType);
+			response.setHeader('Content-Type', PREVIEW_CONTENT_TYPE);
 			response.setHeader('Content-Length', String(Buffer.byteLength(result.html, 'utf8')));
 			response.setHeader('Content-Security-Policy', PREVIEW_CONTENT_POLICY);
 			response.setHeader('X-Content-Type-Options', 'nosniff');

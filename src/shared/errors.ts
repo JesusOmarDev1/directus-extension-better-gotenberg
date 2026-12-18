@@ -6,10 +6,37 @@
  * treat as external. The message and the `code` are what the API log and response
  * show, so both stay stable and actionable.
  */
-export class PdfStudioError extends Error {
-	readonly code: string;
+export const PDF_STUDIO_CODES = [
+	'PDF_STUDIO_NOT_READY',
+	'PDF_STUDIO_REQUEST_INVALID',
+	'PDF_STUDIO_UNIDENTIFIED_REQUEST',
+	'PDF_STUDIO_NO_RECORDS',
+	'PDF_STUDIO_BATCH_TOO_LARGE',
+	'PDF_STUDIO_RECORD_UNREADABLE',
+	'PDF_STUDIO_THEME_UNAVAILABLE',
+	'PDF_STUDIO_TEMPLATE_INVALID',
+	'PDF_STUDIO_FIELD_UNAVAILABLE',
+	'PDF_STUDIO_REMOTE_RESOURCE',
+	'PDF_STUDIO_ASSET_MISSING',
+	'PDF_STUDIO_ASSET_INVALID',
+	'PDF_STUDIO_FONT_CONFLICT',
+	'PDF_STUDIO_THEME_IN_USE',
+	'PDF_STUDIO_INVALID_CONFIGURATION',
+	'PDF_STUDIO_SETTINGS_INVALID',
+	'PDF_STUDIO_PAYLOAD_INVALID',
+	'PDF_STUDIO_ENGINE_FAILED',
+	'PDF_STUDIO_ENGINE_TIMEOUT',
+	'PDF_STUDIO_TEMPLATE_SYNTAX',
+	'PDF_STUDIO_TEMPLATE_VALUE',
+	'PDF_STUDIO_INTERNAL_ERROR',
+] as const;
 
-	constructor(code: string, message: string) {
+export type PdfStudioErrorCode = (typeof PDF_STUDIO_CODES)[number];
+
+export class PdfStudioError extends Error {
+	readonly code: PdfStudioErrorCode;
+
+	constructor(code: PdfStudioErrorCode, message: string) {
 		super(message);
 		this.name = 'PdfStudioError';
 		this.code = code;

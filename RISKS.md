@@ -50,8 +50,8 @@ hosts named in it. Anything outside this page is not supported, not merely untes
   with your CSS is the output; this is not a desktop-publishing layout engine, and it is not a
   replacement for a print-shop workflow.
 - **Real-time or high-volume server rendering.** There is no queue, no worker and no rate
-  control: a request or a Flow run converts its records inline, one conversion per record, each
-  bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generations is
+  control: a request converts its records inline, up to four conversions in flight at once,
+  each bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generation is
   a burst of concurrent Chromium work on your Gotenberg host.
 - **Storing generated files inside Directus Files.** This bundle is download-only: there is no Flow
   operation and no code path writes to `directus_files` or `directus_folders`. If a workflow needs

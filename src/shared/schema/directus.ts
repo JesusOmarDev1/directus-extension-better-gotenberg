@@ -37,6 +37,8 @@ type SchemaOverviewLike = {
 
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema: unknown };
 
+const TEMPLATES = 'pdf_templates';
+
 type FieldRecord = {
 	field: string;
 	type: string;
@@ -49,6 +51,7 @@ type FieldRecord = {
 		searchable?: boolean;
 		hidden?: boolean;
 		readonly?: boolean;
+		required?: boolean;
 	} | null;
 	schema?: { is_nullable?: boolean; is_unique?: boolean; is_indexed?: boolean } | null;
 };
@@ -84,6 +87,7 @@ type DatabaseLike = { transaction<T>(callback: (transaction: TransactionLike) =>
 type ItemsApi = {
 	createMany(rows: unknown[], options?: unknown): Promise<unknown>;
 	readByQuery(query: unknown, options?: unknown): Promise<unknown[]>;
+	updateOne(key: unknown, data: unknown): Promise<unknown>;
 };
 
 type ServicesLike = {
@@ -120,6 +124,25 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 	};
 
 	const itemsService = (collection: string): ItemsApi => new services.ItemsService(collection, options());
+
+	/**
+	 * Legacy templates may carry a null or blank name; a NOT NULL column cannot be
+	 * applied while they exist. Fill them with the same fallback the selectors show
+	 * instead of blocking initialization (S45).
+	 */
+	const backfillTemplateNames = async (): Promise<void> => {
+		const templates = itemsService(TEMPLATES);
+		const rows = await templates.readByQuery({ limit: -1, fields: ['id', 'name'] });
+
+		for (const row of rows) {
+			const entry = row as { id?: unknown; name?: unknown };
+			const missing = entry.name === null || entry.name === undefined || String(entry.name).trim() === '';
+
+			if (missing && entry.id !== undefined && entry.id !== null) {
+				await templates.updateOne(entry.id, { name: `Template ${String(entry.id)}` });
+			}
+		}
+	};
 
 	return {
 		async readSnapshot(desired: DesiredSchema): Promise<SchemaSnapshot> {
@@ -164,12 +187,45 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		async createField(collection: string, definition: DesiredField): Promise<void> {
 			// No explicit sort: the host decides where a field added to an existing form goes.
 			const field = fieldPayload(definition, null);
+			const requiredName = collection === TEMPLATES && definition.field === 'name' && definition.nullable === false;
+
+			if (requiredName) {
+				// An existing installation without the column may hold template rows: add
+				// it nullable, fill the missing names, then tighten it to NOT NULL (S45).
+				const schema = field.schema as Record<string, unknown>;
+
+				await new services.FieldsService(options()).createField(collection, { ...field, schema: { ...schema, is_nullable: true } });
+				await refresh();
+				await backfillTemplateNames();
+				await new services.FieldsService(options()).updateField(collection, {
+					field: definition.field,
+					meta: fieldMeta(definition, null),
+					schema: {
+						is_nullable: false,
+						is_unique: definition.unique ?? false,
+						is_indexed: definition.indexed ?? false,
+					},
+				});
+				await refresh();
+				return;
+			}
 
 			await new services.FieldsService(options()).createField(collection, field);
 			await refresh();
 		},
 
 		async updateField(update: FieldUpdate): Promise<void> {
+			// A required text column cannot become NOT NULL while legacy rows hold no
+			// value; fill them with the same fallback the selectors use (S45).
+			if (
+				update.collection === TEMPLATES &&
+				update.definition.field === 'name' &&
+				update.schema === true &&
+				update.definition.nullable === false
+			) {
+				await backfillTemplateNames();
+			}
+
 			const payload: Record<string, unknown> = {
 				field: update.definition.field,
 				meta: fieldMeta(update.definition, null),
@@ -279,6 +335,7 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			searchable: field.meta?.searchable ?? true,
 			hidden: field.meta?.hidden ?? false,
 			readonly: field.meta?.readonly ?? false,
+			required: field.meta?.required ?? false,
 			nullable: field.schema?.is_nullable ?? true,
 			unique: field.schema?.is_unique ?? false,
 			indexed: field.schema?.is_indexed ?? false,

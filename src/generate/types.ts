@@ -33,6 +33,21 @@ export type SettingsRow = {
 	filename_prefix: string | null;
 	batch_size: number | null;
 	timeout_seconds: number | null;
+	/** `gray` converts every color of the output to grayscale; `color` keeps it (S33). */
+	color_mode?: 'color' | 'gray' | null;
+	/** Lossless optimization stage on the engine output (S33). */
+	optimize?: boolean | null;
+	/** The optimizer's five lossless passes; absent passes mean true (S33). */
+	optimize_passes?: OptimizePasses | null;
+};
+
+/** The five lossless optimizer passes (S33). */
+export type OptimizePasses = {
+	object_streams?: boolean | null;
+	dedup?: boolean | null;
+	recompress_images?: boolean | null;
+	compress_streams?: boolean | null;
+	subset_fonts?: boolean | null;
 };
 
 /** One record as the request accountability sees it. */

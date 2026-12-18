@@ -241,6 +241,67 @@ test('S13: font binaries are sent as their own parts, after the stylesheets', as
 	assert.deepEqual([...font.bytes], [...fonts[0].bytes], 'the bytes are sent exactly');
 });
 
+test('S34: a conversion carries a stages field only when the caller supplies one', async () => {
+	const withoutStages = fakeHttp();
+
+	await convert(withoutStages.http);
+
+	assert.equal(
+		withoutStages.calls[0].parts.some((part) => part.name === 'stages'),
+		false,
+		'a conversion with no settings stages keeps today\'s request shape',
+	);
+
+	const withStages = fakeHttp();
+	const stages = JSON.stringify([{ op: 'convert-colors', target: 'gray' }]);
+
+	await convert(withStages.http, { stages });
+
+	assert.deepEqual(withStages.calls[0].parts.filter((part) => part.name === 'stages').map(partText), [stages]);
+	assert.deepEqual(filenames(withStages.calls[0].parts).filter(Boolean), ['index.html', 'template.css', 'theme.css']);
+});
+
+test('S34: mergePdfs sends the full stage list it is given', async () => {
+	const { calls, http } = fakeHttp();
+	const stages = JSON.stringify([
+		{ op: 'merge' },
+		{ op: 'convert-colors', target: 'gray' },
+		{ op: 'optimize', objectStreams: true, dedup: true, recompressImages: true, compressStreams: true, subsetFonts: true },
+	]);
+
+	await mergePdfs({
+		http,
+		baseUrl: 'http://gotenberg:3000',
+		timeoutMs: 30000,
+		files: [{ name: '0001.pdf', bytes: pdfBytes('one') }],
+		stages,
+	});
+
+	assert.deepEqual(calls[0].parts.filter((part) => part.name === 'stages').map(partText), [stages]);
+});
+
+test('S34: a merge stage list that is not a list of operations is refused before the fetch', async () => {
+	const { calls, http } = fakeHttp();
+
+	await assert.rejects(
+		() =>
+			mergePdfs({
+				http,
+				baseUrl: 'http://gotenberg:3000',
+				timeoutMs: 30000,
+				files: [{ name: '0001.pdf', bytes: pdfBytes() }],
+				stages: 'not json',
+			}),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_PAYLOAD_INVALID');
+			assert.match(error.message, /merge stages/);
+			return true;
+		},
+	);
+
+	assert.deepEqual(calls, []);
+});
+
 test('S13: a font part name the engine cannot address is refused before the fetch', async () => {
 	const transport = fakeHttp();
 

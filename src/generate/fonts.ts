@@ -1,4 +1,5 @@
 import { fontConflict } from './diagnostics.ts';
+import { isPartName } from '../shared/validation.ts';
 
 /**
  * Font delivery (S13).
@@ -54,15 +55,7 @@ const VARIABLE_WEIGHT = '100 900';
 /** The weight a file that names none is declared with: the regular one. */
 const DEFAULT_WEIGHT = '400';
 
-/**
- * The characters a directory or file name may use.
- *
- * The same rule the converter applies to a part name: a font becomes
- * `fonts/<family>/<file>` inside the document, so a name that could not be addressed
- * there is not a name this bundle can deliver.
- */
-const ADDRESSABLE_NAME = /^[A-Za-z0-9._-]+$/;
-
+/** The four font formats the converter can embed. */
 export type FontContentType = 'font/ttf' | 'font/otf' | 'font/woff' | 'font/woff2';
 
 /** One directory entry, as a directory listing reports it. */
@@ -253,7 +246,7 @@ function sortedFamilies(entries: readonly FsEntry[]): string[] {
 
 /** A name this bundle can address inside the document: no dotfile, no path characters. */
 function isDeliverable(name: string): boolean {
-	return !name.startsWith('.') && ADDRESSABLE_NAME.test(name);
+	return !name.startsWith('.') && isPartName(name);
 }
 
 /** The lowercase extension without its dot; `''` when the name carries none. */

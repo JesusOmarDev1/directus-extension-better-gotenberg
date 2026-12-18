@@ -185,7 +185,8 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 		(desired.note !== undefined && existing.note !== desired.note) ||
 		(desired.searchable !== undefined && existing.searchable !== desired.searchable) ||
 		(desired.hidden !== undefined && existing.hidden !== desired.hidden) ||
-		(desired.readonly !== undefined && existing.readonly !== desired.readonly);
+		(desired.readonly !== undefined && existing.readonly !== desired.readonly) ||
+		(desired.required !== undefined && existing.required !== desired.required);
 	const schema = schemaDiffers(desired, existing);
 
 	if (!metaDiffers && !schema) return null;
