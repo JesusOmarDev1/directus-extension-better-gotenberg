@@ -1,12 +1,22 @@
-import type { DataPort, RecordRow, SettingsRow, TemplateRow, ThemeRow } from './types.ts';
+import { MAX_LOGO_BYTES } from '../shared/limits.ts';
+import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
 /**
  * The only module that turns a host context into a `DataPort`.
  *
- * Every service it builds carries `accountability` from the request, so template,
- * theme, settings, record and related-item reads are all permission checked by
+ * Every user data service it builds carries `accountability` from the request, so
+ * template, theme, record and related-item reads are all permission checked by
  * Directus itself (S7). It reads nothing at import time and never falls back to a
  * system context.
+ *
+ * Two reads are deliberately system-scoped configuration, and nothing else:
+ * `pdf_settings` (read through `readSettings`) and the collection's template
+ * assignment key (`directus_collections.meta.pdf_studio_template`, read through
+ * `readCollectionTemplate`). The assignment is read as system because
+ * `directus_collections` is only granted to app-access roles, so an API-only caller
+ * with template, theme and record permissions would otherwise lose every request; the
+ * read returns the assigned template id alone, never the rest of the collection
+ * metadata.
  */
 
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema?: unknown };
@@ -17,8 +27,31 @@ type ItemsApi = {
 	readMany(keys: readonly unknown[], query?: unknown): Promise<unknown[]>;
 };
 
+/** The native collection configuration service: `meta.pdf_studio_template` lives here (S1, S2). */
+type CollectionsApi = {
+	readOne(collection: string): Promise<unknown>;
+};
+
+/**
+ * The parts of Directus 12.2 `AssetsService.getAsset` the logo read consumes.
+ * Official contract: `getAsset(id)` validates `directus_files` read access with the
+ * service accountability and resolves `{ stream: Readable, file, stat }`; the caller
+ * owns the stream and must close it. There is no HTTP `/assets` request on this path.
+ */
+type ReadableLike = AsyncIterable<unknown> & { destroy?: () => void };
+type AssetResultLike = {
+	stream?: ReadableLike | null;
+	file?: unknown;
+	stat?: unknown;
+};
+type AssetsApi = {
+	getAsset(id: string): Promise<AssetResultLike>;
+};
+
 type ServicesLike = {
 	ItemsService: new (collection: string, options: ServiceOptions) => ItemsApi;
+	CollectionsService: new (options: ServiceOptions) => CollectionsApi;
+	AssetsService?: new (options: ServiceOptions) => AssetsApi;
 };
 
 type SchemaOverviewLike = {
@@ -74,6 +107,33 @@ export function createDataPort(context: DataContext): DataPort {
 			};
 		},
 
+		async readCollectionTemplate(collection): Promise<TemplateAssignment> {
+			try {
+				// System-scoped on purpose: this is the one administrator-owned configuration
+				// key a request needs, exactly like pdf_settings. Only the assigned template
+				// id leaves this function; the rest of the collection metadata is dropped.
+				const row = await new services.CollectionsService({
+					knex: context.database,
+					accountability: null,
+					schema: await schema(),
+				}).readOne(collection);
+				const meta = (row as { meta?: unknown } | null | undefined)?.meta;
+				const raw = meta !== null && typeof meta === 'object'
+					? (meta as Record<string, unknown>).pdf_studio_template
+					: null;
+
+				if (raw === null || raw === undefined || raw === '') return { state: 'unassigned' };
+
+				// A value that is not an integer is never coerced into a template id: the
+				// assignment fails closed instead of selecting something implicitly.
+				const id = integer(raw);
+
+				return id === null ? { state: 'unreadable' } : { state: 'assigned', templateId: id };
+			} catch {
+				return { state: 'unreadable' };
+			}
+		},
+
 		async readTemplateById(id): Promise<TemplateRow | null> {
 			try {
 				return toTemplate(await (await items(TEMPLATES)).readOne(id));
@@ -82,14 +142,39 @@ export function createDataPort(context: DataContext): DataPort {
 			}
 		},
 
-		async readTemplatesForCollection(collection): Promise<TemplateRow[]> {
-			const rows = await (await items(TEMPLATES)).readByQuery({
-				filter: { collection: { _eq: collection } },
-				// Two is enough to tell "one" from "more than one" without reading the collection.
-				limit: 2,
-			});
+		async readLogoById(id): Promise<LogoAsset> {
+			// A logo is user data: the system port (`accountability: null`) and an absent
+			// identity must never reach `AssetsService`, which would otherwise read as the
+			// system user (S7). There is no HTTP /assets fallback.
+			const accountability = context.accountability;
 
-			return rows.map((row) => toTemplate(row)).filter((row): row is TemplateRow => row !== null);
+			if (accountability === null || accountability === undefined) return { state: 'unreadable' };
+			if (typeof services.AssetsService !== 'function') return { state: 'unreadable' };
+
+			try {
+				const assets = new services.AssetsService({
+					knex: context.database,
+					accountability,
+					schema: await schema(),
+				});
+				const asset = await assets.getAsset(String(id).trim());
+				const stream = asset?.stream;
+
+				if (stream === null || stream === undefined) return { state: 'unreadable' };
+
+				const bytes = await readCapped(stream, MAX_LOGO_BYTES);
+
+				if (bytes === null) return { state: 'too-large' };
+
+				const file = asset.file;
+				const type = file !== null && typeof file === 'object' && typeof (file as { type?: unknown }).type === 'string'
+					? (file as { type: string }).type
+					: null;
+
+				return { state: 'ok', bytes, type };
+			} catch {
+				return { state: 'unreadable' };
+			}
 		},
 
 		async readThemeById(id): Promise<ThemeRow | null> {
@@ -131,12 +216,12 @@ function toTemplate(row: unknown): TemplateRow | null {
 
 	return {
 		id: (record.id as string | number) ?? '',
-		collection: text(record.collection) ?? '',
 		html: text(record.html),
 		header_html: text(record.header_html),
 		footer_html: text(record.footer_html),
 		css: text(record.css),
 		theme: (record.theme as string | number | null) ?? null,
+		logo: optionalId(record.logo),
 	};
 }
 
@@ -165,6 +250,58 @@ function integer(value: unknown): number | null {
 	const parsed = Number(value);
 
 	return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** A nullable UUID stored as text; blank legacy values mean no logo. */
+function optionalId(value: unknown): string | null {
+	if (value === null || value === undefined) return null;
+
+	const id = typeof value === 'string' ? value.trim() : String(value).trim();
+
+	return id === '' ? null : id;
+}
+
+/** Reads a stream up to `limit` bytes, closing it on every exit (success, overflow, error). */
+async function readCapped(stream: ReadableLike, limit: number): Promise<Uint8Array | null> {
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+
+	try {
+		for await (const raw of stream) {
+			const chunk = toBytes(raw);
+
+			total += chunk.byteLength;
+
+			if (total > limit) return null;
+
+			chunks.push(chunk);
+		}
+
+		const bytes = new Uint8Array(total);
+		let offset = 0;
+
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+
+		return bytes;
+	} finally {
+		try {
+			stream.destroy?.();
+		} catch {
+			// Closing the stream is best effort; the read result is what decides the request.
+		}
+	}
+}
+
+function toBytes(value: unknown): Uint8Array {
+	if (typeof value === 'string') return new TextEncoder().encode(value);
+	if (value instanceof Uint8Array) return new Uint8Array(value);
+	if (value instanceof ArrayBuffer) return new Uint8Array(value);
+	if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice();
+
+	throw new TypeError('unsupported stream chunk');
 }
 
 function booleanOrNull(value: unknown): boolean | null {

@@ -8,6 +8,19 @@
 export const encoder = new TextEncoder();
 export const decoder = new TextDecoder();
 
+/** A 1x1 PNG, the smallest useful permitted logo image. */
+export const PNG_BASE64 =
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+export const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0));
+
+/** A minimal JPEG signature prefix; the logo loader validates magic bytes, not pixels. */
+export const JPEG_BYTES = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+
+/** A valid logo asset the pipeline receives from a `DataPort`. */
+export function logoAsset(overrides = {}) {
+	return { state: 'ok', bytes: PNG_BYTES, type: 'image/png', ...overrides };
+}
+
 /** A byte sequence that passes the engine's PDF magic check. */
 export function pdfBytes(label = 'out') {
 	return encoder.encode(`%PDF-1.7\n${label}\n`);
@@ -29,7 +42,7 @@ export function settings(overrides = {}) {
  * Rows come back in the order the pipeline asked for them, as the real adapter does.
  */
 export function fakeDataPort(config = {}) {
-	const calls = { settings: 0, templatesById: [], templatesForCollection: [], themesById: [], records: [] };
+	const calls = { settings: 0, collectionTemplates: [], templatesById: [], templatesForCollection: [], themesById: [], logos: [], records: [] };
 
 	return {
 		calls,
@@ -38,11 +51,29 @@ export function fakeDataPort(config = {}) {
 
 			return config.settings === undefined ? settings() : config.settings;
 		},
+		async readCollectionTemplate(collection) {
+			calls.collectionTemplates.push(collection);
+
+			if (config.collectionTemplate !== undefined) return config.collectionTemplate;
+
+			// Fixtures that only list the templates of a collection keep naming the one
+			// template that collection is configured with.
+			const first = (config.templatesForCollection ?? [])[0];
+
+			return first === undefined
+				? { state: 'unassigned' }
+				: { state: 'assigned', templateId: first.id };
+		},
 		async readTemplateById(id) {
 			calls.templatesById.push(String(id));
 
-			return (config.templatesById ?? {})[String(id)] ?? null;
+			const found = (config.templatesById ?? {})[String(id)];
+
+			if (found !== undefined) return found;
+
+			return (config.templatesForCollection ?? []).find((row) => String(row.id) === String(id)) ?? null;
 		},
+		/** Never called by the pipeline any more: S2 forbids scanning a collection's templates. */
 		async readTemplatesForCollection(collection) {
 			calls.templatesForCollection.push(collection);
 
@@ -52,6 +83,14 @@ export function fakeDataPort(config = {}) {
 			calls.themesById.push(String(id));
 
 			return (config.themesById ?? {})[String(id)] ?? null;
+		},
+		async readLogoById(id) {
+			calls.logos.push(String(id));
+
+			const source = config.logos?.[String(id)];
+			const value = typeof source === 'function' ? await source(id) : source;
+
+			return value ?? { state: 'unreadable' };
 		},
 		async readRecords(collection, ids) {
 			calls.records.push({ collection, ids: [...ids] });

@@ -70,6 +70,32 @@ Example:
 <p>{{ $customer.name }}</p>
 ```
 
+### Template logo
+
+A template can carry one optional logo selected in Directus Files on `pdf_templates.logo`.
+Write `{{logo}}` in the body, header or footer where the logo should appear:
+
+```html
+<header>
+  {{logo}}
+  <strong>{{ $company }}</strong>
+</header>
+```
+
+- `{{logo}}` is allowed in text positions of the body, header and footer, never inside an HTML
+  attribute. `{{ $logo }}` is still a record field, not the template logo.
+- A template with no logo renders the marker empty; a template without the marker keeps its
+  layout unchanged. A configured logo is still validated once per request even when the
+  marker is absent.
+- When a logo is configured, the marker renders the fixed decorative
+  `<img class="pdf-logo" src="data:image/…;base64,…" alt="">` element. Only PNG or JPEG
+  files up to 512 KiB whose declared MIME matches the image signature are accepted, read with
+  the requesting user's permissions. No filename, public asset URL or other operator data
+  enters the markup.
+- A missing, unreadable or invalid logo fails with the localized
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500) diagnostic. The HTML preview, single PDF, merged PDF
+  and ZIP all use the same validated logo read.
+
 ### Conditionals
 
 ```html
@@ -139,8 +165,9 @@ markup on the same line, inside the conditional branch.
 
 A template is validated **before any record is read**, so a structural mistake costs nothing:
 
-- a marker inside an HTML attribute — `<a href="{{ $name }}">x</a>` is not supported in this
-  cycle, because a marker cannot choose a value inside a tag;
+- a marker inside an HTML attribute — `<a href="{{ $name }}">x</a>` and
+  `<img src="{{logo}}">` are not supported in this cycle, because a marker cannot choose a
+  value inside a tag;
 - a block that is opened and not closed, or closed with the wrong tag;
 - a duplicated `{{else}}`;
 - `{{blank}}` outside a loop with `padTo`;
@@ -163,10 +190,13 @@ Before the document is sent to Gotenberg:
   `@import` in a stylesheet. Referencing a file that is not sent with the request is refused
   too;
 - a `data:` image is allowed once its media type and base64 payload are validated: PNG, JPEG,
-  GIF, WEBP or AVIF.
+  GIF, WEBP or AVIF. The template logo uses the same validator: its PNG or JPEG bytes are read
+  under the request's accountability, capped at 512 KiB, checked against the declared MIME and
+  embedded only as a `data:` URI.
 
 ## Not documented in this cycle
 
-Date markers and image markers are **not** part of the supported syntax. They are unratified in
-this cycle, so writing them here would document behavior nobody has agreed to keep. Images are
-literal `data:` URIs in the template only; there is no marker that pulls the image of a record.
+Date markers and record image markers are **not** part of the supported syntax. They are
+unratified in this cycle, so writing them here would document behavior nobody has agreed to
+keep. The only image marker is `{{logo}}` for the template's own optional logo; images from a
+record are not available as markers. A template can still embed literal `data:` URIs.

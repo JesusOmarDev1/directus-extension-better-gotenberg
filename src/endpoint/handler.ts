@@ -73,7 +73,7 @@ export function assertReady(requester: Requester = {}): void {
 export type PreviewRequest = {
 	collection: string;
 	id: string;
-	/** The `template` query parameter; empty resolves the template from the collection. */
+	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
 };
 
@@ -119,10 +119,12 @@ export async function previewRecord(
 
 	// The header/footer markers must still render: a record that satisfies the body but
 	// breaks a header must fail the preview the same way the PDF run would (S40).
+	const logo = template.logo?.dataUri ?? null;
+
 	try {
-		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record);
-		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record);
-		rendered = renderTemplate(template.html, record);
+		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record, { logo });
+		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record, { logo });
+		rendered = renderTemplate(template.html, record, { logo });
 	} catch (error) {
 		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), requester.locale);
 	}
@@ -147,7 +149,7 @@ export type DocumentRequest = {
 	collection: string;
 	/** The `id` query value or path segment, exactly as the request carried it. */
 	ids: unknown;
-	/** The `template` query parameter; empty resolves the template from the collection. */
+	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
 	/** `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs. */
 	output?: unknown;

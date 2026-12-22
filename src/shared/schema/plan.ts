@@ -7,6 +7,7 @@ import type {
 	FieldUpdate,
 	CollectionUpdate,
 	CollectionTranslation,
+	FieldCondition,
 	FieldTranslation,
 	SchemaConflict,
 	SchemaPlan,
@@ -34,9 +35,18 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 	const conflicts: SchemaConflict[] = [];
 
 	for (const definition of desired) {
+		const system = definition.system === true;
+
 		// A collection that does not exist yet is created whole: fields, relation and
-		// its preset rows all belong to that one creation.
+		// its preset rows all belong to that one creation. A system collection belongs
+		// to Directus and is never created or recreated (S1).
 		if (!snapshot.collections[definition.collection]) {
+			if (system) {
+				skip.collections.push(definition.collection);
+
+				continue;
+			}
+
 			createCollections.push(definition);
 
 			for (const relation of definition.relations ?? []) createRelations.push(relation);
@@ -49,7 +59,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 
 		// A collection-level mismatch makes every field comparison noise: report the
 		// collection itself and leave the rest of the definition alone.
-		if (existing.singleton !== definition.singleton) {
+		if (!system && existing.singleton !== definition.singleton) {
 			conflicts.push({
 				collection: definition.collection,
 				field: null,
@@ -62,7 +72,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 			continue;
 		}
 
-		const collectionUpdate = collectionUpdateFor(definition, existing);
+		const collectionUpdate = system ? null : collectionUpdateFor(definition, existing);
 
 		if (collectionUpdate) updateCollections.push(collectionUpdate);
 
@@ -75,14 +85,14 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 				continue;
 			}
 
-			const conflict = compareField(definition.collection, field, current);
+			const conflict = compareField(definition.collection, field, current, system);
 
 			if (conflict) {
 				conflicts.push(conflict);
 				continue;
 			}
 
-			const update = fieldUpdateFor(definition.collection, field, current);
+			const update = fieldUpdateFor(definition.collection, field, current, system);
 
 			if (update) updateFields.push(update);
 
@@ -140,8 +150,12 @@ export function describeConflicts(conflicts: readonly SchemaConflict[]): string 
  * A field counts as matching when its type is the same, its Studio interface is the
  * one the definition names, and it carries every special the definition needs. Notes,
  * width and other cosmetic meta stay the operator's to change.
+ *
+ * On a system collection an interface mismatch is not a conflict: adopting an existing
+ * field into the bundle's interface is an update that leaves the column and every other
+ * metadata value as they are (S1).
  */
-function compareField(collection: string, desired: DesiredField, existing: FieldSnapshot): SchemaConflict | null {
+function compareField(collection: string, desired: DesiredField, existing: FieldSnapshot, system = false): SchemaConflict | null {
 	const at = location(collection, desired.field);
 
 	if (existing.type !== desired.type) {
@@ -153,7 +167,7 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 		};
 	}
 
-	if (desired.interface && existing.interface !== desired.interface) {
+	if (!system && desired.interface && existing.interface !== desired.interface) {
 		return {
 			collection,
 			field: desired.field,
@@ -176,12 +190,15 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 	return null;
 }
 
-function fieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot): FieldUpdate | null {
+function fieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot, system = false): FieldUpdate | null {
+	if (system) return systemFieldUpdateFor(collection, desired, existing);
+
 	const translations = desired.translations ? mergeFieldTranslations(existing.translations, desired.translations) : undefined;
 	const options = desired.options ? { ...(existing.options ?? {}), ...desired.options } : undefined;
 	const metaDiffers =
 		(translations !== undefined && !sameFieldTranslations(existing.translations, translations)) ||
 		(options !== undefined && !sameJson(existing.options ?? {}, options)) ||
+		(desired.conditions !== undefined && !sameJson(existing.conditions ?? null, desired.conditions)) ||
 		(desired.note !== undefined && existing.note !== desired.note) ||
 		(desired.searchable !== undefined && existing.searchable !== desired.searchable) ||
 		(desired.hidden !== undefined && existing.hidden !== desired.hidden) ||
@@ -200,6 +217,68 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 		},
 		schema,
 	};
+}
+
+/**
+ * The one update a system collection field ever gets (S1).
+ *
+ * Everything the definition does not name is copied from the snapshot, so the payload
+ * the port writes carries the operator's own metadata back unchanged next to the new
+ * interface. The column is only altered when a nullable/unique/indexed flag really
+ * differs, which keeps the stored assignment in place on an interface adoption.
+ */
+function systemFieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot): FieldUpdate | null {
+	const translations = desired.translations
+		? mergeFieldTranslations(existing.translations, desired.translations)
+		: existing.translations ?? undefined;
+	const conditions = mergeFieldConditions(existing.conditions, desired.conditions);
+	const definition: DesiredField = {
+		field: desired.field,
+		type: existing.type,
+		interface: desired.interface ?? existing.interface ?? undefined,
+		special: [...existing.special],
+		options: existing.options ?? undefined,
+		note: desired.note ?? existing.note ?? undefined,
+		translations,
+		...(conditions !== undefined ? { conditions } : {}),
+		searchable: desired.searchable ?? existing.searchable,
+		hidden: desired.hidden ?? existing.hidden,
+		readonly: desired.readonly ?? existing.readonly,
+		required: desired.required ?? existing.required,
+		nullable: desired.nullable ?? existing.nullable,
+		unique: existing.unique,
+		indexed: existing.indexed,
+		width: existing.width ?? undefined,
+		sort: desired.sort ?? existing.sort ?? undefined,
+	};
+	const schema = schemaDiffers(definition, existing);
+
+	if (!schema && sameSystemFieldMeta(definition, existing)) return null;
+
+	return { collection, definition, schema };
+}
+
+/** The metadata the system update would write, compared with what the snapshot reported. */
+function sameSystemFieldMeta(definition: DesiredField, existing: FieldSnapshot): boolean {
+	if ((definition.interface ?? null) !== existing.interface) return false;
+
+	const translations = definition.translations ?? null;
+
+	if (translations === null ? (existing.translations ?? null) !== null : !sameFieldTranslations(existing.translations, translations)) {
+		return false;
+	}
+
+	if (!sameJson(existing.options ?? null, definition.options ?? null)) return false;
+	if (!sameJson(existing.conditions ?? null, definition.conditions ?? null)) return false;
+	if ((definition.note ?? null) !== (existing.note ?? null)) return false;
+	if ((definition.width ?? null) !== (existing.width ?? null)) return false;
+	if ((definition.sort ?? null) !== (existing.sort ?? null)) return false;
+
+	for (const key of ['searchable', 'hidden', 'readonly', 'required'] as const) {
+		if (definition[key] !== existing[key]) return false;
+	}
+
+	return true;
 }
 
 function schemaDiffers(desired: DesiredField, existing: FieldSnapshot): boolean {
@@ -228,6 +307,20 @@ function collectionUpdateFor(definition: DesiredCollection, existing: SchemaSnap
 		...(translationsChanged ? { translations } : {}),
 		...(sortField !== undefined ? { sortField } : {}),
 	};
+}
+
+function mergeFieldConditions(
+	existing: readonly FieldCondition[] | null | undefined,
+	desired: readonly FieldCondition[] | undefined,
+): readonly FieldCondition[] | undefined {
+	if (!desired || desired.length === 0) return existing && existing.length > 0 ? [...existing] : undefined;
+
+	const byName = new Map<string, FieldCondition>();
+
+	for (const item of existing ?? []) byName.set(item.name, item);
+	for (const item of desired) byName.set(item.name, item);
+
+	return [...byName.values()];
 }
 
 function mergeFieldTranslations(

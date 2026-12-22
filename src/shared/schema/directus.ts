@@ -1,4 +1,4 @@
-import type { FieldTranslation, CollectionTranslation } from './types.ts';
+import type { FieldCondition, FieldTranslation, CollectionTranslation } from './types.ts';
 import type { SchemaPort } from './apply.ts';
 import type {
 	CollectionSnapshot,
@@ -47,7 +47,10 @@ type FieldRecord = {
 		special?: string[] | null;
 		options?: Record<string, unknown> | null;
 		note?: string | null;
+		width?: string | null;
+		sort?: number | null;
 		translations?: unknown;
+		conditions?: unknown;
 		searchable?: boolean;
 		hidden?: boolean;
 		readonly?: boolean;
@@ -161,7 +164,10 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 
 				collections[definition.collection] = {
 					singleton: existing.singleton,
-					hasItems: await hasItems(itemsService(definition.collection), existing.primary),
+					// A system collection is never seeded, so its rows are never queried: an
+					// items read against `directus_collections` would be a privileged query
+					// the bundle has no reason to make (S1).
+					hasItems: definition.system === true ? false : await hasItems(itemsService(definition.collection), existing.primary),
 					fields: toFieldSnapshots(fields),
 					note: meta?.note ?? null,
 					translations: toCollectionTranslations(meta?.translations),
@@ -331,7 +337,10 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			special: field.meta?.special ?? [],
 			options: field.meta?.options ?? null,
 			note: field.meta?.note ?? null,
+			width: field.meta?.width ?? null,
+			sort: field.meta?.sort ?? null,
 			translations: toFieldTranslations(field.meta?.translations),
+			conditions: toFieldConditions(field.meta?.conditions),
 			searchable: field.meta?.searchable ?? true,
 			hidden: field.meta?.hidden ?? false,
 			readonly: field.meta?.readonly ?? false,
@@ -356,6 +365,21 @@ function toFieldTranslations(value: unknown): FieldTranslation[] | null {
 		if (typeof row.language !== 'string' || typeof row.translation !== 'string') return [];
 
 		return [{ language: row.language, translation: row.translation }];
+	});
+}
+
+function toFieldConditions(value: unknown): FieldCondition[] | null {
+	const list = parseJsonArray(value);
+
+	if (list === null) return null;
+
+	return list.flatMap((entry) => {
+		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+		const row = entry as Record<string, unknown>;
+		const rule = row.rule;
+		if (typeof row.name !== 'string' || !rule || typeof rule !== 'object' || Array.isArray(rule)) return [];
+
+		return [row as unknown as FieldCondition];
 	});
 }
 
@@ -425,18 +449,21 @@ function fieldPayload(definition: DesiredField, sort: number | null): Record<str
 }
 
 function fieldMeta(definition: DesiredField, sort: number | null): Record<string, unknown> {
+	const metaSort = sort ?? definition.sort;
+
 	return {
 		interface: definition.interface ?? null,
 		options: definition.options ?? null,
 		special: definition.special ? [...definition.special] : null,
 		note: definition.note ?? null,
 		translations: definition.translations ?? null,
+		...(definition.conditions !== undefined ? { conditions: definition.conditions } : {}),
 		hidden: definition.hidden ?? false,
 		readonly: definition.readonly ?? false,
 		required: definition.required ?? false,
 		searchable: definition.searchable ?? true,
 		width: definition.width ?? 'full',
-		...(sort === null ? {} : { sort }),
+		...(metaSort === undefined ? {} : { sort: metaSort }),
 	};
 }
 

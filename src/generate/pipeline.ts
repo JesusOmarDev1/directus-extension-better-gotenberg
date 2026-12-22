@@ -112,12 +112,14 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		footer: template.footerHtml === null ? null : compileTemplate(template.footerHtml),
 	};
 
+	const logo = template.logo?.dataUri ?? null;
+
 	const documents = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
 		const label = `record ${recordIdentifier}`;
 		const render = (nodes: CompiledTemplate): string => {
 			try {
-				return renderCompiledTemplate(nodes, record);
+				return renderCompiledTemplate(nodes, record, { logo });
 			} catch (error) {
 				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
 			}

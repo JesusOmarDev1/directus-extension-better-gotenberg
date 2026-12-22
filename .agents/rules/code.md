@@ -7,9 +7,9 @@
   step for `src/`, and every relative import carries its extension (`./foo.ts`).
 - **Tabs for indentation**, single quotes, semicolons, as the existing files do. No formatter or
   linter is configured; match the file you are editing rather than introducing a style.
-- **Named exports.** The only default exports in the repository are the four bundle entries
-  (`defineEndpoint`, `defineHook`, `defineInterface`, `defineLayout`), because the host loads them
-  that way.
+- **Named exports.** The only default exports in the repository are the five bundle entries
+  (one `defineEndpoint`, one `defineHook`, two `defineInterface` and one `defineLayout`), because
+  the host loads them that way.
 - **Comment the non-obvious, not the obvious.** A doc comment explains why a shape exists and
   what breaks if it changes — see `src/shared/readiness.ts` or `src/generate/accountable.ts`. The
   repository favours a short "why" over a long "what".

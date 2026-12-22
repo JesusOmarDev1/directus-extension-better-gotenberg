@@ -4,24 +4,33 @@ The product rules below are what this bundle is. A refactor may change how they 
 it may not change what they promise. Each one is pinned by a test or by an explicit decision in
 the feature document's log.
 
-## Template resolution: bound to a collection, never guessed
+## Template resolution: assigned to a collection, never guessed
 
-`pdf_templates.collection` binds a template to one collection, and generation resolves the
-template from the collection of the records it was asked for.
+Templates are reusable. Generation resolves the template from the assignment saved on the
+collection of the requested records.
 
-- **Exactly one readable template, or a refusal.** Zero templates for a collection, or more than
-  one matching, is `PDF_STUDIO_INVALID_CONFIGURATION`. Never pick one silently, never merge two.
-- **A template bound to another collection, or a `?template=` id that is not readable, is treated
-  as missing** — also `PDF_STUDIO_INVALID_CONFIGURATION`. An unreadable template must not become
-  "use the default".
+- **The assignment decides; nothing is guessed.** A collection's template is the one saved in its
+  native configuration (`directus_collections.pdf_studio_template`). A collection with no
+  assignment is `PDF_STUDIO_INVALID_CONFIGURATION`, even when it holds exactly one template; never
+  pick one silently, never merge two.
+- **No automatic migration.** Initialization never assigns or replaces a template. Assignments
+  are explicit and saved by an administrator:
+  on Directus 12.2 updating collection configuration requires an admin identity.
+- **An unreadable assignment or an unreadable assigned template is treated as missing** — `PDF_STUDIO_INVALID_CONFIGURATION`. An unreadable
+  assignment must not become "use another template".
 - **An empty template body is a refusal**, not a blank page.
-- **An explicit selection wins.** `?template=<id>` on the endpoint resolves before the collection
-  lookup; it does not fall back after a failure.
-- **`pdf_templates.name` is presentation only.** It is optional and nullable; the item interface
-  and the collection sidebar display it when non-empty and fall back to `Template {id}`. Resolution
-  is always by template id, never by name. The selectors list the collection's readable templates
-  with `id`, `name` and collection, pass the chosen one as `?template=<id>`, auto-select the only
-  one, and never silently guess when several are readable.
+- **A request may restate the assignment, never choose another one.** `?template=<id>` is accepted
+  only when it matches the assigned id; any other value is `PDF_STUDIO_REQUEST_INVALID` (400)
+  raised before the template is fetched. It does not fall back after a failure.
+- **`pdf_templates.name` is presentation only.** It is required and non-null; the collection
+  configuration selector lists all readable templates by name and falls back to
+  `Template {id}` for legacy or malformed rows. Resolution is always by template id, never by name.
+- **Studio opt-in is per collection.** `directus_collections.pdf_studio_enabled` defaults to false;
+  disabling it retains the template. Item and batch actions make no request unless enabled and
+  assigned. The endpoint never reads the toggle.
+- **Content editors never select a template.** The item interface and the collection sidebar show
+  no template picker, write no field configuration and send no template query; the saved
+  assignment applies to every user, respecting permissions.
 
 ## Themes: mandatory to render, optional to save
 
@@ -40,15 +49,14 @@ template from the collection of the records it was asked for.
   refuse into a cascade, a `SET NULL`, or a silent reassignment.
 - **Copying a theme creates a row and reassigns nothing.** Templates keep pointing at the
   original.
-- **A preset seed may style `:root` and a closed set of elements, nothing else.** Allowed
-  selectors: `:root`, `body`, `h1`… `h6`, `p`, `table`, `thead`, `th`, `td`, `tr`, `pre`, `code`,
-  `ol`, `ul`, `li`, `blockquote`, `hr`, `a`, `img` — each optionally narrowed by a pseudo-class
-  and combined with the descendant and child combinators — plus the two wrapper classes
-  `pdf-studio-header` and `pdf-studio-footer`. Forbidden: `!important`, `@page`, any id, and any
-  class the bundle does not own, because a template's classes are its own business.
+- **All nine presets style common HTML without template CSS.** Keep all visual rules
+  in each editable theme row, not in the print shell. Presets may style `:root`, the HTML elements
+  listed in `preset-css.ts`, the shell wrappers `.pdf-studio-header` and `.pdf-studio-footer`,
+  and the optional English classes `.pdf-note`, `.pdf-status` and `.pdf-total`. Forbidden:
+  `!important`, `@page`, any id and any other class.
   `presetCssViolations` in `src/shared/schema/preset-css.ts` enforces it over the seeds at module
   load. Do not relax the list to make a new preset compile: change this rule first.
-- **One preset per delivered font family.** Nine presets over the eight families `fonts/` ships —
+- **Complete editable stylesheets for nine presets.** Nine presets over the eight families `fonts/` ships —
   Inter serves Professional, Modern and Software, Lato serves Editorial and Executive — so no
   seed opens its font stack with a family this bundle does not deliver. An operator's stored
   theme may name anything the engine carries; a shipped seed may not.
@@ -120,6 +128,11 @@ template from the collection of the records it was asked for.
   unlicensed instance, so that read exposes every flow on the instance and lets the role trigger
   all of them. There is no Flow operation: editors use the endpoint through the item interface and
   the collection sidebar. Do not add a Flow path by granting the permission.
-- **`pdf_settings` is never granted to a role.** Generation reads it as system.
-- **Every user data read carries the requester's accountability.** A hidden field fails the
-  generation instead of rendering as empty.
+- **Generation reads `pdf_settings` as system.** Only operators managing the optional Advanced
+  panel need direct read/update access.
+- **The template assignment is configuration, read as system.** Generation reads
+  `directus_collections.pdf_studio_template` beside `pdf_settings`, so no editor needs access to
+  `directus_collections`; only an administrator can change it.
+- **Every user data read carries the requester's accountability.** The assigned template, its
+  theme and the records are read as the caller; a hidden field fails the generation instead of
+  rendering as empty.

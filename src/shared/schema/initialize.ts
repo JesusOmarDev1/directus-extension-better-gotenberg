@@ -1,6 +1,6 @@
 import { markFailed, markReady } from '../readiness.ts';
 import { applyPlan } from './apply.ts';
-import { PDF_STUDIO_SCHEMA, TRANSLATION_STRINGS } from './definition.ts';
+import { PDF_STUDIO_SCHEMA, SYSTEM_SCHEMA, TRANSLATION_STRINGS } from './definition.ts';
 import { createDirectusPort } from './directus.ts';
 import { describeConflicts, planSchema } from './plan.ts';
 import type { SchemaPort } from './apply.ts';
@@ -42,7 +42,10 @@ export async function runInitialization(port: SchemaPort, options: Initializatio
 	const { logger } = options;
 
 	try {
-		const desired = options.desired ?? PDF_STUDIO_SCHEMA;
+		// The owned schema and the bundle's part of Directus's own collection metadata
+		// are planned together: the readiness gate covers both, and a conflict in either
+		// still writes nothing (S1).
+		const desired = options.desired ?? [...PDF_STUDIO_SCHEMA, ...SYSTEM_SCHEMA];
 		const snapshot = await port.readSnapshot(desired);
 		const plan = planSchema(snapshot, desired);
 

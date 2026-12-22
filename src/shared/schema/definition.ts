@@ -1183,6 +1183,9 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Modo de color': 'Color mode',
 	'Optimizar PDF': 'Optimize PDF',
 	'Pases de optimización': 'Optimization passes',
+	'Plantilla PDF': 'PDF Template',
+	'Activar PDF Studio': 'Enable PDF Studio',
+	'Acciones de PDF Studio': 'PDF Studio actions',
 };
 
 function fieldTranslation(translation: string): readonly { language: string; translation: string }[] {
@@ -1217,11 +1220,7 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Nombre visible de la plantilla en los selectores y en la interfaz del elemento. Es obligatorio y no cambia el contenido del PDF.',
 		'Visible template name in selectors and the item interface. Required; it does not change the PDF content.',
 	],
-	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],	'pdf_studio.field.templates.collection.note': [
-		'Colección cuyos registros usa esta plantilla.',
-		'Collection whose records this template uses.',
-	],
-	'pdf_studio.field.templates.collection.placeholder': ['Ej. invoices', 'e.g. invoices'],
+	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],
 	'pdf_studio.field.templates.html.note': [
 		'HTML de la plantilla, con la sintaxis de PDF Studio.',
 		'Template HTML using the PDF Studio syntax.',
@@ -1241,6 +1240,10 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	'pdf_studio.field.templates.footer_html.placeholder': ['HTML opcional del pie', 'Optional footer HTML'],
 	'pdf_studio.field.templates.theme.note': ['Tema aplicado a la plantilla.', 'Theme applied to the template.'],
 	'pdf_studio.field.templates.theme.placeholder': ['Selecciona un tema', 'Select a theme'],
+	'pdf_studio.field.templates.logo.note': [
+		'Logo opcional de la plantilla, elegido de Directus Files (puede reutilizar un archivo existente). Las plantillas sin logo no cambian.',
+		'Optional template logo selected from Directus Files (an existing file can be reused). Templates without a logo are unchanged.',
+	],
 	'pdf_studio.field.themes.name.placeholder': ['Ej. Tema corporativo', 'e.g. Corporate theme'],
 	'pdf_studio.field.themes.description.placeholder': [
 		'Describe cuándo usar este tema',
@@ -1268,6 +1271,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Seconds a single Gotenberg conversion may take.',
 	],
 	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
+	'pdf_studio.field.settings.color_mode.color': ['Color', 'Color'],
+	'pdf_studio.field.settings.color_mode.gray': ['Blanco/Negro', 'White/Black'],
 	'pdf_studio.field.settings.color_mode.note': [
 		'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.',
 		'Color mode of generated PDFs. "gray" converts every color to grayscale; "color" keeps the original colors.',
@@ -1285,6 +1290,7 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	// that left the whole settings form blank (L38). vue-i18n's literal interpolation
 	// ({'{'} / {'}'}) renders the braces as text.
 	'pdf_studio.field.settings.optimize_passes.placeholder': ["{'{'}\"dedup\": true{'}'}", "{'{'}\"dedup\": true{'}'}"],
+	'pdf_studio.field.collections.divider.title': ['Acciones de PDF Studio', 'PDF Studio actions'],
 };
 
 export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TRANSLATION_TEXT).flatMap(([key, [es, en]]) => [
@@ -1371,10 +1377,11 @@ function userAuditRelations(collection: string): readonly DesiredRelation[] {
 /**
  * The schema S3 requires, and nothing more.
  *
- * Three collections, named fields only, one relation (`pdf_templates.theme` →
- * `pdf_themes`), no approval workflow, no per-user settings, no history collection.
- * A field the bundle needs later is a deliberate change to this constant, not a
- * silent extension of it.
+ * Three collections, named fields only, the theme relation (`pdf_templates.theme` →
+ * `pdf_themes`), the optional logo relation (`pdf_templates.logo` → `directus_files`,
+ * SET NULL on delete) and the user audit relations; no approval workflow, no per-user
+ * settings, no history collection. A field the bundle needs later is a deliberate
+ * change to this constant, not a silent extension of it.
  */
 export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 	{
@@ -1410,17 +1417,6 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				searchable: true,
 				note: tr('pdf_studio.field.templates.name.required_note'),
 				translations: fieldTranslation('Nombre de la plantilla'),
-			},
-			{
-				field: 'collection',
-				type: 'string',
-				interface: 'input',
-				options: { iconRight: 'folder', placeholder: tr('pdf_studio.field.templates.collection.placeholder') },
-				required: true,
-				nullable: false,
-				indexed: true,
-				note: tr('pdf_studio.field.templates.collection.note'),
-				translations: fieldTranslation('Colección'),
 			},
 			{
 				field: 'html',
@@ -1472,10 +1468,27 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				note: tr('pdf_studio.field.templates.theme.note'),
 				translations: fieldTranslation('Tema'),
 			},
+			{
+				field: 'logo',
+				type: 'uuid',
+				interface: 'file-image',
+				special: ['file'],
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.templates.logo.note'),
+				translations: fieldTranslation('Logo'),
+			},
 			...auditFields(),
 		],
 		relations: [
 			{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'pdf_themes' },
+			{
+				collection: 'pdf_templates',
+				field: 'logo',
+				relatedCollection: 'directus_files',
+				onDelete: 'SET NULL',
+				onUpdate: 'NO ACTION',
+			},
 			...userAuditRelations('pdf_templates'),
 		],
 	},
@@ -1605,8 +1618,8 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				interface: 'select-radio',
 				options: {
 					choices: [
-						{ text: 'Color', value: 'color' },
-						{ text: 'Gray', value: 'gray' },
+						{ text: tr('pdf_studio.field.settings.color_mode.color'), value: 'color' },
+						{ text: tr('pdf_studio.field.settings.color_mode.gray'), value: 'gray' },
 					],
 				},
 				defaultValue: null,
@@ -1639,5 +1652,74 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			...auditFields(),
 		],
 		relations: [...userAuditRelations('pdf_settings')],
+	},
+];
+
+/**
+ * The fields Directus's own collection metadata carries (S1–S2).
+ *
+ * They live on `directus_collections` rather than in an owned collection because the
+ * toggle and assignment belong to the collection: Studio shows them in "Collection
+ * Settings" and the native Guardar button persists them with the rest of the collection
+ * meta. The divider groups the toggle and the selector under the PDF Studio icon.
+ */
+export const COLLECTION_DIVIDER_FIELD = 'pdf_studio_divider';
+export const COLLECTION_ENABLED_FIELD = 'pdf_studio_enabled';
+export const COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template';
+
+/** The one interface allowed to edit the assignment (S1). */
+export const COLLECTION_TEMPLATE_INTERFACE = 'pdf-studio-collection-template';
+
+/**
+ * The bundle's part of a collection Directus owns.
+ *
+ * A system collection is never created, recreated or described by initialization: the
+ * planner only adds the missing fields or adopts existing ones, keeping every other
+ * metadata value and the stored assignment. The selector is disabled natively while the
+ * toggle is off, which leaves the saved assignment untouched. There is no relation and
+ * no foreign key, so an assignment pointing at a deleted template is refused at
+ * generation time instead of vanishing silently (S2).
+ */
+export const SYSTEM_SCHEMA: DesiredSchema = [
+	{
+		collection: 'directus_collections',
+		system: true,
+		singleton: false,
+		fields: [
+			{
+				field: COLLECTION_DIVIDER_FIELD,
+				type: 'alias',
+				interface: 'presentation-divider',
+				special: ['alias', 'no-data'],
+				options: { icon: 'picture_as_pdf', title: tr('pdf_studio.field.collections.divider.title') },
+				translations: fieldTranslation('Acciones de PDF Studio'),
+				sort: 100,
+			},
+			{
+				field: COLLECTION_ENABLED_FIELD,
+				type: 'boolean',
+				interface: 'boolean',
+				special: ['cast-boolean'],
+				defaultValue: false,
+				nullable: false,
+				translations: fieldTranslation('Activar PDF Studio'),
+				sort: 101,
+			},
+			{
+				field: COLLECTION_TEMPLATE_FIELD,
+				type: 'integer',
+				interface: COLLECTION_TEMPLATE_INTERFACE,
+				nullable: true,
+				translations: fieldTranslation('Plantilla PDF'),
+				sort: 102,
+				conditions: [
+					{
+						name: COLLECTION_ENABLED_FIELD,
+						rule: { [COLLECTION_ENABLED_FIELD]: { _neq: true } },
+						readonly: true,
+					},
+				],
+			},
+		],
 	},
 ];

@@ -1,20 +1,24 @@
-import { templateInvalid, themeUnavailable } from './diagnostics.ts';
+import { templateInvalid, templateOverrideRefused, themeUnavailable } from './diagnostics.ts';
+import { loadLogo } from './logo.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
 import { t } from '../shared/i18n/index.ts';
+import type { LoadedLogo } from './logo.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
 
 /**
- * Template and theme resolution (S4).
+ * Template and theme resolution (S4, S2).
  *
- * Resolution is decided here and reads nothing itself, so "zero candidates", "more
- * than one candidate" and "the option names a template that is not readable" are
+ * The template of a collection is the one an administrator assigned to that collection
+ * in its configuration (`directus_collections.pdf_studio_template`). Resolution never
+ * looks for a template of its own: a collection without an assignment is refused even
+ * when readable templates exist, and a request may only restate the assigned id.
+ * Resolution is decided here and reads nothing itself, so every refusal is
  * unit-testable without a host. Every message is neutral and says what to change.
  */
 
 export type LoadedTemplate = {
 	id: string | number;
-	collection: string;
 	html: string;
 	/** Rendered header markup, or `null` when the template has none (S10). */
 	headerHtml: string | null;
@@ -22,56 +26,57 @@ export type LoadedTemplate = {
 	footerHtml: string | null;
 	css: string | null;
 	theme: string | number | null;
+	/** The validated template logo, read once per request (S2); `null` when none is assigned. */
+	logo: LoadedLogo | null;
 };
 
 export type LoadTemplateInput = {
 	collection: string;
-	/** Explicit template selection; empty means "resolve from the collection". */
+	/**
+	 * The `template` query value. It may only repeat the assigned id; any other value is
+	 * refused before a template is fetched (S2).
+	 */
 	templateId?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
 };
 
 export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Promise<LoadedTemplate> {
+	const collection = input.collection;
+	const assignment = await data.readCollectionTemplate(collection);
+
+	if (assignment.state === 'unreadable') {
+		throw invalidConfiguration(t(input.locale, 'template.assignment_unreadable', { collection }));
+	}
+
+	if (assignment.state === 'unassigned') {
+		throw invalidConfiguration(t(input.locale, 'template.unassigned_for_collection', { collection }));
+	}
+
+	const assigned = assignment.templateId;
 	const requested = input.templateId === null || input.templateId === undefined ? '' : String(input.templateId).trim();
-	const template = requested === ''
-		? await fromCollection(data, input.collection, input.locale)
-		: await byId(data, requested, input.locale);
 
-	if (template.collection !== input.collection) {
-		throw invalidConfiguration(
-			t(input.locale, 'template.mismatched_collection', {
-				templateCollection: template.collection,
-				collection: input.collection,
-			}),
-		);
+	// The override is refused before the template is fetched, so a conflicting id can
+	// never be read — not even one the requester is allowed to see (S2).
+	if (requested !== '' && requested !== String(assigned)) {
+		throw templateOverrideRefused(requested, collection, input.locale);
 	}
 
-	return validated(template, input.locale);
-}
+	const template = await data.readTemplateById(assigned);
 
-async function byId(data: DataPort, id: string, locale?: string | null): Promise<TemplateRow> {
-	const template = await data.readTemplateById(id);
-
-	if (template === null) throw invalidConfiguration(t(locale, 'template.not_found_or_unreadable', { id }));
-
-	return template;
-}
-
-async function fromCollection(data: DataPort, collection: string, locale?: string | null): Promise<TemplateRow> {
-	const candidates = await data.readTemplatesForCollection(collection);
-
-	if (candidates.length === 0) {
-		throw invalidConfiguration(t(locale, 'template.missing_for_collection', { collection }));
+	// A stale or deleted assignment, or one the requester cannot read, fails closed:
+	// there is no implicit fallback to another template. The diagnostic never names the
+	// assigned id, so an unprivileged caller learns nothing about the configuration.
+	if (template === null) {
+		throw invalidConfiguration(t(input.locale, 'template.assigned_unreadable', { collection }));
 	}
 
-	if (candidates.length > 1) {
-		throw invalidConfiguration(
-			t(locale, 'template.ambiguous_for_collection', { collection, candidates: candidates.length }),
-		);
-	}
+	const base = validated(template, input.locale);
+	// The logo belongs to the template configuration: it is validated on every request
+	// even when the markup has no {{logo}} marker, and reused by all paths and records.
+	const logo = await loadLogo(data, template.logo ?? null, input.locale);
 
-	return candidates[0] as TemplateRow;
+	return { ...base, logo };
 }
 
 /** A template that cannot render is refused before any record is read. */
@@ -93,12 +98,12 @@ function validated(template: TemplateRow, locale?: string | null): LoadedTemplat
 
 	return {
 		id: template.id,
-		collection: template.collection,
 		html,
 		headerHtml,
 		footerHtml,
 		css: typeof template.css === 'string' ? template.css : null,
 		theme: template.theme ?? null,
+		logo: null,
 	};
 }
 

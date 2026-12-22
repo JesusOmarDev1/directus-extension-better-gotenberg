@@ -29,34 +29,13 @@ export default defineInterface({
 		return t(activeLocale(), 'interface.metadata.description');
 	},
 	/**
-	 * The field option this interface reads and writes (S15, S21).
+	 * No field options (S3).
 	 *
-	 * `default_template` is the remembered template: the interface writes it here
-	 * through the host's own field-options path when an operator picks a template
-	 * while editing, and reads it back as the initial selection while that template
-	 * is still readable.
+	 * The template comes from the collection configuration, never from this field, so
+	 * the interface declares no option and never writes field configuration. The SDK
+	 * requires `options`, so it is declared as an empty list.
 	 */
-	options: [
-		{
-			field: 'default_template',
-			type: 'string',
-			get name(): string {
-				return t(activeLocale(), 'interface.metadata.option_default_template_name');
-			},
-			meta: {
-				interface: 'input',
-				width: 'half',
-				options: {
-					get placeholder(): string {
-						return t(activeLocale(), 'interface.metadata.option_default_template_placeholder');
-					},
-				},
-				get note(): string {
-					return t(activeLocale(), 'interface.metadata.option_default_template_note');
-				},
-			},
-		},
-	],
+	options: [],
 	types: ['alias'],
 	localTypes: ['presentation'],
 	group: 'presentation',

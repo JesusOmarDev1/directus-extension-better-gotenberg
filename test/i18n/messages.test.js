@@ -53,7 +53,8 @@ test('S11: an unknown locale renders the English message, and an unknown paramet
 });
 
 /**
- * S14: the diagnostics that used to ship fixed English text.
+ * S14/S2: the diagnostics that used to ship fixed English text, plus the ones the
+ * collection template assignment introduced.
  *
  * Each one is catalogued under the same key set as the rest of the catalog, keeps its
  * named parameters, and is rendered in both locales. `collection.absent`, the
@@ -62,28 +63,28 @@ test('S11: an unknown locale renders the English message, and an unknown paramet
  */
 const S14_MESSAGES = [
 	{
-		key: 'template.missing_for_collection',
+		key: 'template.unassigned_for_collection',
 		params: { collection: 'invoices' },
-		english: /^No PDF Studio template is configured for collection "invoices"\./,
-		spanish: /^No hay ninguna plantilla de PDF Studio configurada para la colección "invoices"\./,
+		english: /^Collection "invoices" has no PDF Studio template assigned\. An administrator must choose a template in the collection configuration \(PDF Template\)/,
+		spanish: /^La colección "invoices" no tiene ninguna plantilla de PDF Studio asignada\. Un administrador debe elegir una plantilla en la configuración de la colección \(Plantilla PDF\)/,
 	},
 	{
-		key: 'template.ambiguous_for_collection',
-		params: { collection: 'invoices', candidates: 3 },
-		english: /^More than one PDF Studio template is configured for collection "invoices": 3 candidates were read/,
-		spanish: /^Hay más de una plantilla de PDF Studio configurada para la colección "invoices": se leyeron 3 candidatas/,
+		key: 'template.assignment_unreadable',
+		params: { collection: 'invoices' },
+		english: /^The PDF Studio template assignment of collection "invoices" could not be read/,
+		spanish: /^No se pudo leer la asignación de plantilla de PDF Studio de la colección "invoices"/,
 	},
 	{
-		key: 'template.not_found_or_unreadable',
-		params: { id: 7 },
-		english: /^PDF Studio template "7" was not found or is not readable/,
-		spanish: /^La plantilla de PDF Studio "7" no se encontró o no es legible/,
+		key: 'template.assigned_unreadable',
+		params: { collection: 'invoices' },
+		english: /^The PDF Studio template assigned to collection "invoices" was not found or is not readable/,
+		spanish: /^La plantilla de PDF Studio asignada a la colección "invoices" no se encontró o no es legible/,
 	},
 	{
-		key: 'template.mismatched_collection',
-		params: { templateCollection: 'quotes', collection: 'invoices' },
-		english: /^The selected PDF Studio template is bound to collection "quotes" but the records come from "invoices"\.$/,
-		spanish: /^La plantilla de PDF Studio seleccionada está vinculada a la colección "quotes" pero los registros provienen de "invoices"\.$/,
+		key: 'template.override_refused',
+		params: { requested: '9', collection: 'invoices' },
+		english: /^PDF Studio uses the template assigned to collection "invoices"; the template query parameter "9" is refused\./,
+		spanish: /^PDF Studio usa la plantilla asignada a la colección "invoices"; se rechaza el parámetro template "9"\./,
 	},
 	{
 		key: 'collection.absent',
@@ -149,6 +150,53 @@ test('S14: every newly catalogued key is present in both catalogs', () => {
 	}
 });
 
+test('S2: the implicit template-selection copy is removed from both catalogs', () => {
+	for (const removed of ['template.missing_for_collection', 'template.ambiguous_for_collection', 'template.not_found_or_unreadable']) {
+		assert.equal(removed in enUS, false, `${removed} is removed from en-US`);
+		assert.equal(removed in esMX, false, `${removed} is removed from es-MX`);
+	}
+});
+
+test('S2: the removed collection-mismatch diagnostic is gone from both catalogs', () => {
+	for (const catalog of [enUS, esMX]) {
+		assert.equal('template.mismatched_collection' in catalog, false, 'no collection-mismatch diagnostic is shipped');
+	}
+});
+
+test('S2: the assignment diagnostics never carry the configured template id and name the configuration in the caller language', () => {
+	const overrideEnglish = t('en-US', 'template.override_refused', { requested: '9', collection: 'invoices' });
+	const overrideSpanish = t('es-MX', 'template.override_refused', { requested: '9', collection: 'invoices' });
+
+	for (const message of [overrideEnglish, overrideSpanish]) {
+		assert.match(message, /"9"/, 'the rejected caller-supplied id stays visible');
+		assert.match(message, /invoices/);
+		assert.doesNotMatch(message, /\{assigned\}/, 'no configured-id parameter is expected');
+		assert.doesNotMatch(message, /template 7|plantilla 7/, 'no configured template id is interpolated');
+	}
+
+	for (const locale of ['en-US', 'es-MX']) {
+		const stale = t(locale, 'template.assigned_unreadable', { collection: 'invoices' });
+
+		assert.match(stale, /invoices/, locale);
+		assert.doesNotMatch(stale, /\{id\}/, `${locale}: the configured template id is never interpolated`);
+		assert.doesNotMatch(stale, /\b7\b/, `${locale}: no assigned id appears`);
+	}
+
+	const unassignedEnglish = t('en-US', 'template.unassigned_for_collection', { collection: 'invoices' });
+	const unassignedSpanish = t('es-MX', 'template.unassigned_for_collection', { collection: 'invoices' });
+
+	assert.match(unassignedEnglish, /\(PDF Template\)/, 'the English message names the field in English');
+	assert.doesNotMatch(unassignedEnglish, /Plantilla PDF/, 'the Spanish field label never leaks into the English message');
+	assert.match(unassignedSpanish, /\(Plantilla PDF\)/);
+
+	for (const locale of ['en-US', 'es-MX']) {
+		const unreadable = t(locale, 'template.assignment_unreadable', { collection: 'invoices' });
+
+		assert.match(unreadable, /invoices/, locale);
+		assert.doesNotMatch(unreadable, /permissions|permisos/i, `${locale}: the assignment read is system-scoped, not a caller permission fault`);
+	}
+});
+
 test('S17: item-action copy is catalogued in both locales and the Spanish labels are natural for es-MX', () => {
 	const interfaceKeys = [
 		'interface.preview',
@@ -160,12 +208,9 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 		'interface.dialog_preview_title',
 		'interface.close_preview',
 		'interface.open_new_tab',
-		'interface.template_label',
 		'interface.choose_template',
 		'interface.template_option',
-		'interface.default_template_hint',
 		'interface.no_templates',
-		'interface.list_incomplete',
 		'interface.list_failed',
 		'interface.preview_failed',
 		'interface.download_failed',
@@ -184,12 +229,94 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
 	assert.equal(t('es-MX', 'interface.template_option', { id: 7 }), 'Plantilla 7');
 
-	for (const removed of ['interface.regenerate', 'interface.dialog_regenerated_title', 'interface.regenerate_failed', 'interface.regenerate_hint']) {
+	for (const removed of [
+		'interface.regenerate',
+		'interface.dialog_regenerated_title',
+		'interface.regenerate_failed',
+		'interface.regenerate_hint',
+		'interface.template_label',
+		'interface.default_template_hint',
+		'interface.list_incomplete',
+		'interface.metadata.option_default_template_name',
+		'interface.metadata.option_default_template_placeholder',
+		'interface.metadata.option_default_template_note',
+	]) {
 		assert.equal(removed in enUS, false, `${removed} is removed from en-US`);
 		assert.equal(removed in esMX, false, `${removed} is removed from es-MX`);
 	}
 	assert.equal('upload.failed' in enUS, false, 'upload copy is removed from en-US');
 	assert.equal('upload.failed' in esMX, false, 'upload copy is removed from es-MX');
+});
+
+test('S51: PDF.js preview toolbar copy is catalogued in both locales and keeps the existing zoom and close labels', () => {
+	const keys = [
+		'interface.preview_pages',
+		'interface.preview_view',
+		'interface.page_prev',
+		'interface.page_next',
+		'interface.page_label',
+		'interface.fit_width',
+		'interface.rotate_page',
+		'interface.preview_render_failed',
+	];
+
+	for (const key of keys) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
+	}
+
+	assert.equal(t('en-US', 'interface.fit_width'), 'Fit width');
+	assert.equal(t('es-MX', 'interface.fit_width'), 'Ajustar al ancho');
+	assert.equal(t('en-US', 'interface.rotate_page'), 'Rotate 90°');
+	assert.equal(t('es-MX', 'interface.rotate_page'), 'Rotar 90°');
+	assert.equal(t('en-US', 'interface.page_prev'), 'Previous page');
+	assert.equal(t('es-MX', 'interface.page_prev'), 'Página anterior');
+	assert.equal(t('en-US', 'interface.page_next'), 'Next page');
+	assert.equal(t('es-MX', 'interface.page_next'), 'Página siguiente');
+	assert.equal(t('en-US', 'interface.page_label', { page: 2, count: 5 }), 'Page 2 of 5');
+	assert.equal(t('es-MX', 'interface.page_label', { page: 2, count: 5 }), 'Página 2 de 5');
+
+	assert.equal(t('en-US', 'interface.fit_page'), 'Fit page');
+	assert.equal(t('es-MX', 'interface.fit_page'), 'Ajustar a la página');
+	assert.equal(t('en-US', 'interface.zoom_in'), 'Zoom in');
+	assert.equal(t('es-MX', 'interface.zoom_in'), 'Acercar');
+	assert.equal(t('en-US', 'interface.zoom_out'), 'Zoom out');
+	assert.equal(t('es-MX', 'interface.zoom_out'), 'Alejar');
+	assert.equal(t('en-US', 'interface.close_preview'), 'Close preview');
+	assert.equal(t('es-MX', 'interface.close_preview'), 'Cerrar vista previa');
+	assert.equal(t('en-US', 'interface.download'), 'Download PDF');
+	assert.equal(t('es-MX', 'interface.download'), 'Descargar PDF');
+});
+
+test('S52: the mobile preview sidebar copy is catalogued in both locales and keeps the existing action labels', () => {
+	assert.ok('interface.more_actions' in enUS, 'interface.more_actions exists in en-US');
+	assert.ok('interface.more_actions' in esMX, 'interface.more_actions exists in es-MX');
+	assert.equal(t('en-US', 'interface.more_actions'), 'More actions');
+	assert.equal(t('es-MX', 'interface.more_actions'), 'Más acciones');
+	assert.notEqual(t('es-MX', 'interface.more_actions'), t('en-US', 'interface.more_actions'));
+
+	// The controls that stay outside the mobile sidebar keep their exact labels.
+	assert.equal(t('en-US', 'interface.page_prev'), 'Previous page');
+	assert.equal(t('es-MX', 'interface.page_prev'), 'Página anterior');
+	assert.equal(t('en-US', 'interface.page_next'), 'Next page');
+	assert.equal(t('es-MX', 'interface.page_next'), 'Página siguiente');
+	assert.equal(t('en-US', 'interface.zoom_out'), 'Zoom out');
+	assert.equal(t('es-MX', 'interface.zoom_out'), 'Alejar');
+	assert.equal(t('en-US', 'interface.zoom_in'), 'Zoom in');
+	assert.equal(t('es-MX', 'interface.zoom_in'), 'Acercar');
+	assert.equal(t('en-US', 'interface.fit_width'), 'Fit width');
+	assert.equal(t('es-MX', 'interface.fit_width'), 'Ajustar al ancho');
+	assert.equal(t('en-US', 'interface.close_preview'), 'Close preview');
+	assert.equal(t('es-MX', 'interface.close_preview'), 'Cerrar vista previa');
+
+	// The actions the sidebar holds on phones keep their labels too.
+	assert.equal(t('en-US', 'interface.fit_page'), 'Fit page');
+	assert.equal(t('es-MX', 'interface.fit_page'), 'Ajustar a la página');
+	assert.equal(t('en-US', 'interface.rotate_page'), 'Rotate 90°');
+	assert.equal(t('es-MX', 'interface.rotate_page'), 'Rotar 90°');
+	assert.equal(t('en-US', 'interface.open_new_tab'), 'Open in new tab');
+	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
 });
 
 test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
@@ -201,11 +328,6 @@ test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 		'layout.pdf.zip',
 		'layout.pdf.zip_hint',
 		'layout.pdf.failed',
-		'layout.pdf.loading_templates',
-		'layout.pdf.no_templates',
-		'layout.pdf.template_list_failed',
-		'layout.pdf.template_label',
-		'layout.pdf.choose_template',
 		'layout.pdf.output_single',
 		'layout.pdf.output_merged',
 		'layout.pdf.output_zip',
@@ -223,4 +345,60 @@ test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 	assert.equal(t('es-MX', 'layout.pdf.zip'), 'Descargar ZIP');
 	assert.match(t('en-US', 'layout.pdf.output_zip', { count: 4 }), /4 documents/);
 	assert.match(t('es-MX', 'layout.pdf.batch_too_large', { count: 101, maximum: 100 }), /101.*100/);
+
+	for (const removed of [
+		'layout.pdf.loading_templates',
+		'layout.pdf.no_templates',
+		'layout.pdf.template_list_failed',
+		'layout.pdf.template_label',
+		'layout.pdf.choose_template',
+	]) {
+		assert.equal(removed in enUS, false, `${removed} is removed from en-US`);
+		assert.equal(removed in esMX, false, `${removed} is removed from es-MX`);
+	}
+});
+
+test('S2: the template logo diagnostics are catalogued in both locales without echoing asset data', () => {
+	const keys = ['logo.unreadable', 'logo.too_large', 'logo.unsupported_type', 'logo.invalid'];
+
+	for (const key of keys) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		assert.ok(enUS[key].trim() !== '', `${key} has English copy`);
+		assert.ok(esMX[key].trim() !== '', `${key} has Spanish copy`);
+		assert.notEqual(t('es-MX', key, { maxKiB: 512 }), t('en-US', key, { maxKiB: 512 }), `${key} is translated`);
+		assert.equal(t('fr-FR', key, { maxKiB: 512 }), t('en-US', key, { maxKiB: 512 }), `${key} falls back to en-US`);
+		assert.equal(t(null, key, { maxKiB: 512 }), t('en-US', key, { maxKiB: 512 }), `${key} falls back without a locale`);
+		assert.match(t('en-US', key, { maxKiB: 512 }), /pdf_templates\.logo/);
+		assert.match(t('es-MX', key, { maxKiB: 512 }), /pdf_templates\.logo/);
+	}
+
+	assert.match(t('en-US', 'logo.unreadable'), /not found or is not readable/);
+	assert.match(t('es-MX', 'logo.unreadable'), /no se encontró o no es legible/);
+	assert.match(t('en-US', 'logo.too_large', { maxKiB: 512 }), /512 KiB/);
+	assert.match(t('es-MX', 'logo.too_large', { maxKiB: 512 }), /512 KiB/);
+	assert.match(t('en-US', 'logo.unsupported_type'), /PNG or JPEG/);
+	assert.match(t('es-MX', 'logo.unsupported_type'), /PNG o JPEG/);
+	assert.match(t('en-US', 'logo.invalid'), /not a usable PNG or JPEG image/);
+	assert.match(t('es-MX', 'logo.invalid'), /no es una imagen PNG o JPEG válida/);
+});
+
+test('S3: the collection template selector keeps the shared template-list copy in both catalogs', () => {
+	// The admin collection selector (S1) reuses these keys, so removing the item and
+	// batch pickers must not delete them from the catalog.
+	for (const key of [
+		'interface.loading_templates',
+		'interface.choose_template',
+		'interface.list_failed',
+		'interface.no_templates',
+		'interface.template_option',
+		'interface.save_first',
+	]) {
+		assert.ok(key in enUS, `${key} stays in en-US`);
+		assert.ok(key in esMX, `${key} stays in es-MX`);
+		assert.notEqual(t('es-MX', key), t('en-US', key), `${key} keeps its Spanish translation`);
+	}
+
+	assert.equal(t('en-US', 'interface.no_templates'), 'No readable PDF Studio templates are configured.');
+	assert.equal(t('es-MX', 'interface.no_templates'), 'No hay ninguna plantilla de PDF Studio legible configurada.');
 });

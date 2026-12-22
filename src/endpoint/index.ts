@@ -3,7 +3,7 @@ import { defineEndpoint } from '@directus/extensions-sdk';
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
 import { endpointDataPort } from './data.ts';
-import { unidentifiedRequest } from './diagnostics.ts';
+import { requestInvalid, unidentifiedRequest } from './diagnostics.ts';
 import {
 	PREVIEW_CONTENT_POLICY,
 	assertReady,
@@ -35,12 +35,15 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
  *
- * `?template=<id>` selects a template on any of them; without it the template is
- * resolved from the record's collection.
+ * `?template=<id>` may only repeat the template assigned to the record's collection in
+ * its configuration, and only as one integer id; a repeated, structured or non-integer
+ * value is a bad request answered before any read (S2).
  *
- * Every read carries the request's accountability, with one deliberate exception:
- * `pdf_settings` is read as system, because it is administrator-owned operational
- * configuration and requiring editors to read it would break this path (see `./data.ts`).
+ * Every read carries the request's accountability, with two deliberate configuration
+ * exceptions: `pdf_settings` and the collection's template assignment key
+ * (`directus_collections.meta.pdf_studio_template`) are read as system, because
+ * requiring editors to read either would break this path; the assignment lookup returns
+ * the assigned template id alone (see `./data.ts`).
  *
  * Nothing is persisted: there is no Files port in this path, the deliverable is built
  * in memory and written once, and a failure answers a neutral JSON body instead of
@@ -105,8 +108,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	 * An absent accountability is refused rather than passed down: `ItemsService`
 	 * without one reads as the system user (S7).
 	 *
-	 * The single exception is `pdf_settings`, which `endpointDataPort` reads as system
-	 * because it is administrator-owned operational configuration; see `./data.ts`.
+	 * The two exceptions are `pdf_settings` and the collection's template assignment
+	 * key, which `endpointDataPort` reads as system configuration; the assignment read
+	 * returns only the assigned template id; see `./data.ts`.
 	 */
 	const dataFor = (request: RequestLike): DataPort => {
 		const accountability = request.accountability;
@@ -130,7 +134,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 				{
 					collection: text(request.params?.collection),
 					id: text(request.params?.id),
-					templateId: optionalText(request.query?.template),
+					templateId: templateQuery(request.query),
 				},
 				dataFor(request),
 				requester,
@@ -158,7 +162,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 				{
 					collection: text(request.params?.collection),
 					ids: request.params?.id,
-					templateId: optionalText(request.query?.template),
+					templateId: templateQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts },
@@ -181,7 +185,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 				{
 					collection: text(request.params?.collection),
 					ids: parseSelection(request.query?.id),
-					templateId: optionalText(request.query?.template),
+					templateId: templateQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts },
@@ -296,11 +300,31 @@ function text(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : '';
 }
 
-function optionalText(value: unknown): string | null {
-	const first = Array.isArray(value) ? value[0] : value;
-	const trimmed = text(first);
+/**
+ * The `template` query parameter, parsed strictly (S2).
+ *
+ * Absent means "use the template assigned to the collection". Present means exactly one
+ * positive integer id: a repeated parameter arrives as an array, a structured one as an
+ * object, and anything else is not an id. Every one of those is refused as a bad request
+ * before the request reaches the pipeline, so no malformed value is ever silently dropped
+ * or coerced to its first element.
+ */
+function templateQuery(query: Record<string, unknown> | undefined): string | null {
+	if (query === null || query === undefined || !Object.hasOwn(query, 'template')) return null;
 
-	return trimmed === '' ? null : trimmed;
+	const raw = query.template;
+
+	if (typeof raw === 'string') {
+		const value = raw.trim();
+
+		// The assignment is a nullable integer column (T1); a leading zero, a sign, a
+		// decimal or any other text is not a template id.
+		if (/^[1-9][0-9]*$/.test(value)) return value;
+	}
+
+	throw requestInvalid(
+		'The template query parameter must be one integer template id; omit it to use the template assigned to the collection.',
+	);
 }
 
 export default defineEndpoint({

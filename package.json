@@ -39,12 +39,19 @@
 				"type": "layout",
 				"name": "pdf-sidebar",
 				"source": "src/layout/index.ts"
+			},
+			{
+				"type": "interface",
+				"name": "collection-template",
+				"source": "src/collection-template/index.ts"
 			}
 		],
 		"host": "^12.2.0"
 	},
 	"scripts": {
+		"prebuild": "node scripts/pdf-worker.mjs",
 		"build": "directus-extension build",
+		"predev": "node scripts/pdf-worker.mjs",
 		"dev": "directus-extension build -w --no-minify",
 		"link": "directus-extension link",
 		"validate": "directus-extension validate",
@@ -56,6 +63,7 @@
 	"devDependencies": {
 		"@directus/extensions-sdk": "18.1.2",
 		"@types/node": "^22.10.2",
+		"pdfjs-dist": "6.4.299",
 		"playwright": "^1.66.0",
 		"typescript": "^5.7.2"
 	},

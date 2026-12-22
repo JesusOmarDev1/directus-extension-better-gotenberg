@@ -8,8 +8,8 @@ import { PDF_STUDIO_CODES, PdfStudioError } from '../../src/shared/errors.ts';
 import { MAX_CONCURRENT_CONVERSIONS } from '../../src/shared/limits.ts';
 import { isPartName } from '../../src/shared/validation.ts';
 import { markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import { fetchTemplatesForCollection } from '../../src/interface/actions.ts';
-import { fetchCollectionTemplates } from '../../src/layout/actions.ts';
+import { endpointUrl, requestItemDocument } from '../../src/interface/actions.ts';
+import { collectionDocumentUrl, requestCollectionDocument } from '../../src/layout/actions.ts';
 import { fakeDataPort, fakeHttp, pdfBytes, settings } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
@@ -98,21 +98,40 @@ test('S29: compiled nodes stay reusable and renderTemplate is preserved', () => 
 	assert.equal(renderTemplate('{{ $x }}', { x: 7 }), '7');
 });
 
-test('S30: shared selection, part-name and template-list rules', async () => {
+test('S30: shared selection and part-name rules, and generation clients never fetch a template list', async () => {
 	assert.deepEqual(parseSelection([[[['deep']]]]), []);
 	assert.deepEqual(parseSelection([' r1, r2 ', 7, null, 'r1', '7']), ['r1', 'r2', '7']);
 	assert.equal(isPartName('.hidden.ttf'), true);
 	for (const bad of ['.', '..', '', 'a/b', 'a b']) assert.equal(isPartName(bad), false, bad);
-	const api = () => ({ async get() { return { data: {
-		data: [{ id: 11, name: 42, collection: 'orders' }, { id: 12, name: 'Other', collection: 'quotes' }, { id: 13, name: 'Second', collection: 'orders' }],
-		meta: { filter_count: 2 },
-	} }; } });
-	const expected = [
-		{ id: 11, name: null, collection: 'orders' },
-		{ id: 13, name: 'Second', collection: 'orders' },
-	];
-	assert.deepEqual(await fetchTemplatesForCollection(api(), 'orders'), expected);
-	assert.deepEqual(await fetchCollectionTemplates(api(), 'orders'), expected);
+
+	// S2: the template comes from the collection configuration, read on the server. No
+	// client builds a template query or lists pdf_templates, so there is no list to pick
+	// from and no override to send.
+	const requests = [];
+	const api = {
+		async get(url, config) {
+			requests.push({ url, config });
+			return { data: new Blob([pdfBytes('out')]), headers: { 'content-disposition': 'attachment; filename="doc.pdf"' } };
+		},
+	};
+
+	const previewUrl = endpointUrl('', 'preview', 'orders', '1');
+	const documentUrl = endpointUrl('', 'document', 'orders', '1');
+	const collectionUrl = collectionDocumentUrl('orders', ['1', '2'], 'merged');
+
+	for (const url of [previewUrl, documentUrl, collectionUrl]) {
+		assert.doesNotMatch(url, /[?&]template=/, `${url} carries no template override`);
+		assert.doesNotMatch(url, /pdf_templates/, `${url} never addresses a template list`);
+	}
+
+	await requestItemDocument(api, { collection: 'orders', id: '1', action: 'document' });
+	await requestCollectionDocument(api, { collection: 'orders', ids: ['1', '2'], output: 'merged' });
+
+	assert.deepEqual(requests.map((entry) => entry.url), [documentUrl, collectionUrl]);
+	assert.ok(
+		requests.every((entry) => !/pdf_templates/.test(entry.url) && !/[?&]template=/.test(entry.url)),
+		'no generation client ever requests a template list or a template override',
+	);
 });
 
 test('S31: status map keys exactly match the exported code list', () => {

@@ -1,18 +1,27 @@
 # Permissions
 
 One audience reaches PDF Studio: a signed-in user calling the HTTP endpoint directly or through
-the bundle's Studio entries (the item actions interface and the collection sidebar). There is no
-Flow operation, and nothing is written to Directus Files or Directus Folders.
+the bundle's Studio entries (the item actions interface and the collection sidebar). The template
+assignment is edited in the collection configuration through the `collection-template` interface
+by an administrator: Directus 12.2 requires an admin identity to update a collection's
+configuration. There is no Flow operation, and nothing is written to Directus Files or Directus
+Folders.
 
 | Audience | Path | Grants |
 | --- | --- | --- |
-| Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes` |
-| Nobody | `pdf_settings` | never granted — generation reads it as system |
+| Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
+| Administrator | Collection Configuration → **PDF Template** (`Plantilla PDF`) | an admin identity: Directus 12.2 only lets an administrator update collection configuration, which saves `directus_collections.pdf_studio_template` |
+| Operators who manage PDF settings | `pdf_settings` | read/update for the optional Advanced panel only |
 
 ## The editor path
 
-Every read the endpoint makes carries the identity Directus resolved for the request:
-the records, the template, the theme, and any related items reached through a field.
+Every user data read the endpoint makes carries the identity Directus resolved for the request:
+the records, the assigned template, the theme, the template logo file, and any related items
+reached through a field. The collection's template assignment and `pdf_settings` are the two
+reads made as system configuration, so generation needs no editor permission on
+`directus_collections`. A template logo is read through Directus `AssetsService` under the
+caller's accountability; there is no system or null-accountability fallback and no HTTP
+`/assets` fallback.
 
 - No accountability on the request → `PDF_STUDIO_UNIDENTIFIED_REQUEST` (401). The endpoint
   refuses rather than falling back to a system read.
@@ -22,14 +31,31 @@ the records, the template, the theme, and any related items reached through a fi
   `PDF_STUDIO_FIELD_UNAVAILABLE`. A hidden field is never rendered as empty.
 - A template without a readable theme fails with `PDF_STUDIO_THEME_UNAVAILABLE` (403).
   Select a readable theme or grant access to the existing one.
-- A template the editor cannot read is treated as missing: `PDF_STUDIO_INVALID_CONFIGURATION`.
+- A collection with no template assigned in its configuration fails with
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500); nothing is generated.
+- A template the editor cannot read is treated as missing:
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500). An unreadable template never becomes "use another
+  one".
+- A template logo (`pdf_templates.logo`) the editor cannot read, or that is missing, over
+  512 KiB, not PNG/JPEG, or whose signature does not match its declared type, fails with
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record is read. Grant read on the
+  `directus_files` file or select a readable PNG/JPEG file.
+- The template of a collection is saved once in the collection configuration
+  (`directus_collections.pdf_studio_template`) and applies to every user. Content editors cannot
+  change it and cannot override it through the API: `?template=<id>` is accepted only when it
+  matches the assignment, and any other value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
+  before a template is read.
 
-Editors need **no** permission on `directus_files`, `directus_folders` or `directus_flows`: the
-endpoint builds the document in memory and returns it, never writes to Files, and the bundle has
-no Flow operation. The optional **PDF Studio actions** interface and the **PDF** collection
-sidebar use the same authenticated endpoint and add no grants. The item interface works for a
-saved record the user may read even if Studio disables editing; update permission is not
-required. The endpoint still checks the caller's record, template, and theme access.
+Editors need **no** write permission on `directus_files`, and no permission on `directus_folders`
+or `directus_flows`: the endpoint builds the document in memory and returns it, never writes to
+Files, and the bundle has no Flow operation. A template with a logo needs **read** on that
+`directus_files` file, because the logo is read under the requester's accountability; templates
+without a logo need no `directus_files` grant. The optional **PDF Studio actions** interface and
+the **PDF** collection sidebar use the same authenticated endpoint and add no grants. The item
+interface works for a saved record the user may read even if Studio disables editing; update
+permission is not required. The endpoint still checks the caller's record, template, theme and
+logo access. The template assignment is made by an administrator before any editor can generate
+a document from that collection.
 See [Item actions](item-actions.md) for setup and removal.
 
 `pdf_templates` and `pdf_themes` are separate collections with separate policies, so a role can
@@ -51,12 +77,12 @@ interface and the collection sidebar. Do not grant `directus_flows` to a content
 ## `pdf_settings`
 
 `pdf_settings` is administrator-owned operational configuration: the Gotenberg URL, filename
-prefix, batch limit and timeout. Generation reads it as system. This is deliberate: editors are
-not granted it, and do not need it; their endpoint, interface and sidebar requests work without
-read access to it.
+prefix, batch limit, timeout, color mode and lossless optimization settings. Generation reads it
+as system; callers do not need access to download. The sidebar's optional **Advanced** panel
+uses the signed-in user's permissions instead: reading it requires read access and saving it
+requires update access. Grant those permissions only to operators who manage these settings.
 
-The values are used only to call the engine and to build a filename; no diagnostic includes
-them. `batch_size` must be between 1 and 100 and can only lower the hard ceiling of 100 records
+These settings configure the engine, filenames and download limits. `batch_size` must be between 1 and 100 and can only lower the hard ceiling of 100 records
 per request (`MAX_BATCH_RECORDS`).
 
 ## Schema initialization

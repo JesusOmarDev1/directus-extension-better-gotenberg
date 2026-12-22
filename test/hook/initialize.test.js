@@ -206,6 +206,7 @@ test('S3: a clean install creates the schema, seeds the nine presets and opens t
 			'createCollection:pdf_themes',
 			'createCollection:pdf_settings',
 			'createRelation:pdf_templates.theme',
+			'createRelation:pdf_templates.logo',
 			'createRelation:pdf_templates.user_created',
 			'createRelation:pdf_templates.user_updated',
 			'createRelation:pdf_themes.user_created',
@@ -219,10 +220,12 @@ test('S3: a clean install creates the schema, seeds the nine presets and opens t
 	assert.equal(isReady(), true);
 	assert.equal(directus.state.items.pdf_themes.length, 9);
 	assert.equal(directus.state.translations.length, TRANSLATION_STRINGS.length);
-	assert.equal(directus.state.relations.length, 7);
+	assert.equal(directus.state.relations.length, 8);
 	assert.equal(directus.state.relations[0].relatedCollection, 'pdf_themes');
+	assert.equal(directus.state.relations.find((relation) => relation.field === 'logo')?.relatedCollection, 'directus_files');
 	assert.deepEqual(directus.state.items.pdf_templates, [], 'no example templates are seeded');
 	assert.equal(directus.state.collections.pdf_templates.fields.css.interface, 'input-code');
+	assert.equal(directus.state.collections.pdf_templates.fields.logo.interface, 'file-image');
 	assert.equal(directus.state.collections.pdf_settings.singleton, true);
 });
 
@@ -272,7 +275,7 @@ test('S3: a second run after a successful first run writes nothing', async () =>
 	assert.deepEqual(secondRun, []);
 	assert.equal(isReady(), true);
 	assert.equal(directus.state.items.pdf_themes.length, 9, 'the presets are not duplicated');
-	assert.equal(directus.state.relations.length, 7);
+	assert.equal(directus.state.relations.length, 8);
 });
 
 test('S3: an edited preset theme survives a restart untouched', async () => {
@@ -430,6 +433,54 @@ test('S21: a clean install creates the required template name field', async () =
 	assert.equal(name.note, '$t:pdf_studio.field.templates.name.required_note');
 	assert.equal(name.options?.placeholder, '$t:pdf_studio.field.templates.name.placeholder');
 	assert.equal(isReady(), true);
+});
+
+test('S1: an existing pdf_templates gains the optional logo field and file relation without touching rows, and the upgrade is idempotent', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	delete state.collections.pdf_templates.fields.logo;
+	state.relations = state.relations.filter((relation) => !(relation.collection === 'pdf_templates' && relation.field === 'logo'));
+	state.items.pdf_templates = [
+		{ id: 1, name: 'Facturas', html: '<p>Hi</p>', css: '', header_html: null, footer_html: null, theme: null },
+		{ id: 2, name: 'Presupuestos', html: '<p>Bye</p>', css: '', header_html: null, footer_html: null, theme: null },
+	];
+
+	const before = structuredClone(state.items.pdf_templates);
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}${write.field ? `.${write.field}` : ''}`),
+		['createField:pdf_templates.logo', 'createRelation:pdf_templates.logo'],
+	);
+
+	const logo = directus.state.collections.pdf_templates.fields.logo;
+
+	assert.equal(logo.type, 'uuid');
+	assert.equal(logo.interface, 'file-image');
+	assert.deepEqual(logo.special, ['file']);
+	assert.equal(logo.nullable, true);
+	assert.equal(logo.required, false);
+	assert.equal(logo.note, '$t:pdf_studio.field.templates.logo.note');
+	assert.equal(logo.translations.find((entry) => entry.language === 'es-MX')?.translation, 'Logo');
+	assert.equal(logo.translations.find((entry) => entry.language === 'en-US')?.translation, 'Logo');
+	assert.equal(
+		directus.state.relations.find((relation) => relation.collection === 'pdf_templates' && relation.field === 'logo')?.relatedCollection,
+		'directus_files',
+	);
+	assert.deepEqual(directus.state.items.pdf_templates, before, 'existing template rows are untouched');
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
+	assert.deepEqual(directus.state.items.pdf_templates, before);
 });
 
 test('S21: an existing pdf_templates gains name additively without touching rows, and the upgrade is idempotent', async () => {

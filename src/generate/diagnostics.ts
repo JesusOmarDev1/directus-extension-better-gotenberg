@@ -20,6 +20,26 @@ export function templateInvalid(detail: string): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_TEMPLATE_INVALID', detail);
 }
 
+/**
+ * A client supplied `template` value that contradicts the collection's assignment (S2).
+ *
+ * Templates are configured once on the collection; a request may restate the assigned
+ * id, never choose another one. This is a request error, not a configuration one. The
+ * diagnostic names the rejected caller value and the collection, never the configured
+ * template id: a caller learns nothing about what the collection is assigned before it
+ * holds permission to read that template.
+ */
+export function templateOverrideRefused(
+	requested: string,
+	collection: string,
+	locale?: string | null,
+): PdfStudioError {
+	return new PdfStudioError(
+		'PDF_STUDIO_REQUEST_INVALID',
+		t(locale, 'template.override_refused', { requested, collection }),
+	);
+}
+
 /** A template points at a theme the requesting user cannot read. */
 export function themeUnavailable(id: string | number | null, locale?: string | null): PdfStudioError {
 	const detail = id === null

@@ -1,0 +1,99 @@
+/*
+ * Scoped PDF.js text layer styles (S1).
+ *
+ * The renderer adds `pdf-studio-text-layer` to the UI's `.textLayer` element so none of
+ * these rules reach Directus Studio's own DOM. The geometry follows PDF.js's text layer:
+ * transparent absolute spans over the canvas, scaled through `--total-scale-factor` and
+ * rotated by the `data-main-rotation` attribute PDF.js writes from the viewport.
+ */
+.textLayer.pdf-studio-text-layer {
+	color-scheme: only light;
+	position: absolute;
+	text-align: initial;
+	inset: 0;
+	overflow: clip;
+	opacity: 1;
+	line-height: 1;
+	letter-spacing: normal;
+	word-spacing: normal;
+	-webkit-text-size-adjust: none;
+	text-size-adjust: none;
+	forced-color-adjust: none;
+	transform-origin: 0 0;
+	caret-color: CanvasText;
+	z-index: 0;
+	--min-font-size: 1;
+	--min-font-size-inv: calc(1 / var(--min-font-size));
+	--scale-factor: 1;
+	--user-unit: 1;
+	--total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+	--scale-round-x: 1px;
+	--scale-round-y: 1px;
+	--text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+}
+
+.textLayer.pdf-studio-text-layer[data-main-rotation="90"] {
+	transform: rotate(90deg) translateY(-100%);
+}
+
+.textLayer.pdf-studio-text-layer[data-main-rotation="180"] {
+	transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.textLayer.pdf-studio-text-layer[data-main-rotation="270"] {
+	transform: rotate(270deg) translateX(-100%);
+}
+
+.textLayer.pdf-studio-text-layer span,
+.textLayer.pdf-studio-text-layer br {
+	color: transparent;
+	position: absolute;
+	white-space: pre;
+	cursor: text;
+	transform-origin: 0% 0%;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.textLayer.pdf-studio-text-layer > :not(.markedContent),
+.textLayer.pdf-studio-text-layer .markedContent span:not(.markedContent) {
+	z-index: 1;
+	--font-height: 0;
+	font-size: calc(var(--text-scale-factor) * var(--font-height));
+	--scale-x: 1;
+	--rotate: 0deg;
+	transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer.pdf-studio-text-layer .markedContent {
+	display: contents;
+}
+
+.textLayer.pdf-studio-text-layer span[role="img"] {
+	-webkit-user-select: none;
+	user-select: none;
+	cursor: default;
+}
+
+.textLayer.pdf-studio-text-layer ::selection {
+	background: rgba(0 0 255 / 25%);
+	color: transparent;
+}
+
+.textLayer.pdf-studio-text-layer br::selection {
+	background: transparent;
+}
+
+.textLayer.pdf-studio-text-layer .endOfContent {
+	display: block;
+	position: absolute;
+	inset: 100% 0 0;
+	z-index: 0;
+	cursor: default;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.textLayer.pdf-studio-text-layer.selecting .endOfContent {
+	top: 0;
+}

@@ -2,10 +2,10 @@ import { createDataPort } from './directus.ts';
 import type { DataPort, RecordRow, SettingsRow } from './types.ts';
 
 /**
- * The accountable `DataPort` the endpoint hands to the shared pipeline (S7).
+ * The accountable `DataPort` the endpoint hands to the shared pipeline (S7, S2).
  *
- * Exactly one read is privileged, and it is named here so it cannot be confused with
- * the rest:
+ * Exactly two reads are privileged configuration, and both are named here so they
+ * cannot be confused with user data:
  *
  * - `pdf_settings` is administrator-owned (S3) and holds operational configuration —
  *   the Gotenberg URL, the timeout, the batch cap and the filename prefix. It is not
@@ -16,12 +16,20 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
  *   collection "pdf_settings"` when a content editor asked for a document, and the
  *   same refusal from a flow triggered by a non-admin user). It is therefore read as
  *   system.
- * - Everything else stays with the requester: records, templates, themes and the
- *   related items reached through `*.*` are read with the accountability the host
- *   resolved for the request or for the flow trigger, so a record, template or theme
- *   that is not readable is still refused instead of silently rendered.
+ * - The collection's template assignment is the single configuration key
+ *   `directus_collections.meta.pdf_studio_template` (S1, S2). `directus_collections`
+ *   is granted to app-access roles only, so a caller-scoped read broke every API-only
+ *   caller that does hold template, theme and record permissions (and turned a record
+ *   denial into a 500). The lookup is therefore read as system like `pdf_settings`,
+ *   and it returns the assigned template id alone: no other collection metadata is
+ *   read into a response, a diagnostic or a log line.
+ * - Everything else stays with the requester: records, templates, themes, the
+ *   template logo file and the related items reached through `*.*` are read with the
+ *   accountability the host resolved for the request or for the flow trigger, so a
+ *   record, template, theme or logo that is not readable is still refused instead of
+ *   silently rendered.
  *
- * The privileged values are only ever used to call the engine and to build a
+ * The privileged settings values are only ever used to call the engine and to build a
  * filename; no diagnostic here or in `./diagnostics.ts` adds them to an error.
  */
 
@@ -42,13 +50,15 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 	const requester = createDataPort({ ...context, getSchema, accountability });
 
 	return {
-		/** The one privileged read: operational configuration, never user data. */
+		/** The privileged read: operational configuration, never user data. */
 		readSettings(): Promise<SettingsRow | null> {
 			return loadSettingsAsSystem(system);
 		},
+		/** The privileged configuration lookup: the assigned template id only (S2). */
+		readCollectionTemplate: (collection) => system.readCollectionTemplate(collection),
 		readTemplateById: (id) => requester.readTemplateById(id),
-		readTemplatesForCollection: (collection) => requester.readTemplatesForCollection(collection),
 		readThemeById: (id) => requester.readThemeById(id),
+		readLogoById: (id) => requester.readLogoById(id),
 		readRecords: (collection, ids): Promise<readonly (RecordRow | null)[]> =>
 			requester.readRecords(collection, ids),
 	};
