@@ -1230,3 +1230,9 @@ A template can select a Directus Files image through `pdf_templates.logo` and pl
 ### L65 — Header and footer separators
 
 Removed only the default header and footer borders from all nine bundled themes and from the same nine stored presets on the local disposable Directus host. Chromium print media confirmed no wrapper borders and unchanged header/footer content, with the rest of each theme preserved. RED on the existing Professional separator, then 484/484 Node, TypeScript, build/extension validation, nine stored themes and 28/28 Playwright passed. No reseeding or migration of existing themes.
+
+### L66 — Delivery slices
+
+Themes and print-media coverage: `6aa9754`. Collection configuration and opt-in, reusable template assignment, PDF.js preview, template logo, focused tests and public documentation: `606d268`. The final test commit carries the integrated Directus/Playwright coverage.
+
+The accumulated slices exceed the ordinary review budget; the integrated schema, services and Studio interfaces already share multiple features. Publish the feature branch only, without changing `main`. Local tooling output and generated files are outside the delivery.
