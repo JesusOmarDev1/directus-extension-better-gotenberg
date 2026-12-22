@@ -9,10 +9,12 @@ template owns.
 | --- | --- | --- |
 | Shell (`index.html`, `global.css`) | metas, stylesheet order, the `@page` defaults, the fixed header/footer placement | nobody — it is code in `src/generate/document.ts` |
 | Theme (`theme.css`) | `:root` custom properties and typographic rules | editing `pdf_themes.css` in the Studio |
-| Template (body, header, footer, `template.css`) | markup, layout, `@page` overrides | editing a `pdf_templates` row |
+| Template (body, header, footer, `template.css`) | markup, layout, `@page` overrides, optional logo and its placement | editing a `pdf_templates` row |
 
 A template that omits `@page` inherits the A4 portrait / 12 mm defaults; a theme can never
-define page geometry.
+define page geometry. The [`{{logo}}` marker](docs/template-syntax.md#template-logo) emits a
+fixed `.pdf-logo` image. The server validates and embeds the selected file once per request,
+using the caller's Directus file permissions.
 
 ## The nine seeded presets
 
@@ -45,13 +47,13 @@ serif, and the delivered `Lato` carries the character instead.
 
 ### What a preset may style
 
-A preset sets `:root` custom properties **and** a closed set of element rules, because three of
-the characters are typographic rather than colour-only: an `h1`… `h6` weight, a mono `th` label,
-a code block. Nothing else is allowed.
+All nine presets contain their own editable typography, spacing, tables and block
+styles. They apply directly to the document's HTML. No wrapper or template CSS is required.
 
 | May appear | Selectors |
 | --- | --- |
-| Yes | `:root`, and the element selectors `body`, `h1`…`h6`, `p`, `table`, `thead`, `th`, `td`, `tr`, `pre`, `code`, `ol`, `ul`, `li`, `blockquote`, `hr`, `a`, `img`, each optionally narrowed by a pseudo-class (`tr:nth-child(even)`), combined with descendant and child combinators |
+| Yes | `:root` and the closed list of HTML elements in `src/shared/schema/preset-css.ts`, including headings, lists, tables, quotations, figures and code |
+| Yes | optional emphasis classes `.pdf-note`, `.pdf-status`, `.pdf-total` |
 | Yes | the two wrapper classes the bundle emits, `.pdf-studio-header` and `.pdf-studio-footer` |
 | No | `!important` |
 | No | `@page` (page geometry belongs to the template) |
@@ -75,9 +77,11 @@ the `@page` guard the render path applies.
 | `--pdf-heading-font-style` | Editorial only (`italic`) |
 | `--pdf-table-header-background` | Corporate only (`#eaf0fb`) |
 
+The presets keep header and footer spacing and typography but add no separator rules.
 `global.css` ships page rules and the fixed header/footer placement, **not** typography: it
-never consumes these variables. The template CSS does, which is what makes one template usable
-with nine themes. Optional variables need a fallback, because not every preset sets them:
+never consumes these variables. Each preset consumes its tokens in its own stylesheet.
+For older variable-only themes, template CSS can supply those rules. This example is not
+needed for the bundled presets and would override parts of their designs:
 
 ```css
 /* template.css */
@@ -171,8 +175,8 @@ Page counters ("page X of Y") are not available in this cycle.
 | Wrapper classes | `pdf-studio-<part>` | Emitted by the shell: `pdf-studio-header`, `pdf-studio-footer`. Do not reuse them for template content. |
 | Utility classes | `go-<purpose>` | Reserved prefix for utility classes in this repository's own CSS (`go-stack`, `go-row`, `go-muted`). No utility class ships in this cycle — `src/` contains none — so the prefix only reserves the namespace. |
 
-Class names in a template are the template author's business; the shell styles nothing they
-write, and a template's own classes are not part of any contract.
+Use English class names. Apart from `.pdf-note`, `.pdf-status` and `.pdf-total`, template
+content classes belong to the template author, not to the shipped themes.
 
 ## Composition order
 

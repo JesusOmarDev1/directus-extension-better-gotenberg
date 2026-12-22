@@ -18,9 +18,9 @@ npm run build
 ```
 
 The build writes `dist/` with `app.js` and `api.js`. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
-(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`) are
-declared under `directus:extension.entries`.
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
+(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`,
+interface `collection-template`) are declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
 
@@ -75,9 +75,9 @@ deliberately.
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and exactly four entries: `preview` (endpoint), `initialize`
-  (hook), `pdf-studio-actions` (interface) and `pdf-sidebar` (layout). There is no Flow
-  operation entry.
+  `enabled: true`, `host: ^12.2.0` and exactly five entries: `preview` (endpoint), `initialize`
+  (hook), `pdf-studio-actions` (interface), `pdf-sidebar` (layout) and `collection-template`
+  (interface). There is no Flow operation entry.
 - The API log shows the initialization line a few seconds after start:
 
   ```
@@ -88,13 +88,18 @@ deliberately.
   idempotent and never duplicates the preset themes or seeds example templates.
 - `pdf_settings` has exactly one row. Set `gotenberg_url` to your service (for example
   `http://gotenberg:3000`); it is required before any generation can run.
+- In each collection that needs Studio actions, an administrator must [enable PDF Studio and
+  assign a template](configuration.md#enable-pdf-studio-for-a-collection). The hook does not enable
+  collections or guess an assignment. Existing assignments are retained on upgrade.
 
-## Optional item actions
+## Optional Studio entries
 
-The bundle registers the **PDF Studio actions** interface and the **PDF** collection sidebar
-layout. To place the item actions on a record page, add an alias field under **Settings → Data
-Model → [collection] → Add Field → Presentation** and select the interface. The sidebar section
-appears in the native tabular collection sidebar without adding fields. See
+The bundle registers the **PDF Studio actions** interface, the **PDF** collection sidebar layout
+and the `collection-template` interface (`pdf-studio-collection-template`), the selector behind a
+collection's **PDF Template** field. To place the item actions on a record page, add an alias
+field under **Settings → Data Model → [collection] → Add Field → Presentation** and select the
+interface. The sidebar section appears in the native tabular collection sidebar without adding
+fields. The template selector appears in the collection's own configuration. See
 [Item actions](item-actions.md) for setup, permissions, and removal. The bundle does not add
 fields to user collections.
 

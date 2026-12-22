@@ -9,10 +9,21 @@ export type TemplateRecord = Record<string, unknown>;
 /** Parsed template nodes that can render any number of records (S29). */
 export type CompiledTemplate = readonly TemplateNode[];
 
+/**
+ * Request-level values the template may render beside the record (S2).
+ *
+ * `logo` is the already validated data URI the document composition accepts; the
+ * renderer never reads a file and only writes the fixed decorative logo element.
+ */
+export type RenderOptions = {
+	logo?: string | null;
+};
+
 type Scope = {
 	record: TemplateRecord;
 	item: unknown;
 	hasItem: boolean;
+	logo: string | null;
 	/** Innermost source block, or `null` outside every block. */
 	block: number | null;
 };
@@ -28,8 +39,14 @@ export function validateTemplate(source: string): void {
 }
 
 /** Renders one compiled template against one record. */
-export function renderCompiledTemplate(nodes: CompiledTemplate, record: TemplateRecord): string {
-	return renderNodes(nodes, { record, item: null, hasItem: false, block: null });
+export function renderCompiledTemplate(
+	nodes: CompiledTemplate,
+	record: TemplateRecord,
+	options: RenderOptions = {},
+): string {
+	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
+
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, block: null });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -38,8 +55,8 @@ export function compileTemplate(source: string): CompiledTemplate {
 }
 
 /** Renders the approved template syntax against one record. */
-export function renderTemplate(source: string, record: TemplateRecord): string {
-	return renderCompiledTemplate(compileTemplate(source), record);
+export function renderTemplate(source: string, record: TemplateRecord, options: RenderOptions = {}): string {
+	return renderCompiledTemplate(compileTemplate(source), record, options);
 }
 
 function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
@@ -57,6 +74,10 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 
 			case 'blank':
 				// Blank rows only render through the padded branch of an `#each`.
+				break;
+
+			case 'logo':
+				html += renderLogo(scope.logo);
 				break;
 
 			case 'if': {
@@ -138,6 +159,13 @@ function isPresent(value: unknown): boolean {
 	if (Array.isArray(value)) return value.length > 0;
 
 	return true;
+}
+
+/** The one fixed decorative logo element; its source is escaped like any attribute. */
+function renderLogo(logo: string | null): string {
+	if (logo === null) return '';
+
+	return `<img class="pdf-logo" src="${escapeHtml(logo)}" alt="">`;
 }
 
 function printValue(value: unknown, position: TemplatePosition): string {

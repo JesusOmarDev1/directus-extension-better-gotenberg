@@ -27,8 +27,8 @@ all it may do.
 ## `src/generate/` — the pipeline, and the only place that talks to anything
 
 Everything that reads a record, loads a template or theme, composes a document, calls the engine
-or names a file lives here. The endpoint is its only caller; the app entries (interface and
-collection sidebar) reach the endpoint over HTTP, so the behaviour cannot drift between them.
+or names a file lives here. The endpoint is its only caller; the item interface and the collection
+sidebar reach the endpoint over HTTP, so the behaviour cannot drift between them.
 
 - **The only module that contacts Gotenberg or Directus services.** It does so through ports
   (`DataPort`, `HttpPort`, `FsPort`, the fonts source) declared next to the code that needs them.
@@ -44,25 +44,28 @@ collection sidebar) reach the endpoint over HTTP, so the behaviour cannot drift 
 `src/generate/accountable.ts` is the one place that decides what is read as whom, and it is the
 only place allowed to make that decision.
 
-- **Settings are read as system** — `pdf_settings` is administrator-owned operational
-  configuration, never granted to a content role. That is the single privileged read, and it is
-  one function so it can be found, reviewed and tested.
+- **Configuration is read as system** — `pdf_settings` (administrator-owned operational
+  configuration, never granted to a content role) and the collection's template assignment
+  (`directus_collections.pdf_studio_template`). Both reads live in one function so they can be
+  found, reviewed and tested.
 - **User data is read with the requester's accountability** — records (including related items),
-  templates and themes. No fallback to a system read, ever: an absent identity is refused, and an
-  empty result is "not readable", not "empty record".
-- **Do not add a second privileged read.** A feature that seems to need one needs a design
+  the assigned template and its theme. No fallback to a system read, ever: an absent identity is
+  refused, and an empty result is "not readable", not "empty record".
+- **Do not add another privileged read.** A feature that seems to need one needs a design
   decision in the feature document first.
 - **There is no files port.** The bundle never writes to `directus_files` or `directus_folders`;
   a generation's output leaves as the response.
 
 The exceptions that already exist are named in [SECURITY.md](../../SECURITY.md): the schema
 initialization pass, and the theme-deletion guard's read of `pdf_templates` (privileged on
-purpose, so refusing a delete never depends on the caller's grants).
+purpose, so refusing a delete never depends on the caller's grants). The assignment read above is
+configuration, never a fallback for an unreadable user template.
 
 ## Entries — thin adapters only
 
-`src/endpoint/` and `src/hook/` are the bundle's API entries, and `src/interface/` and
-`src/layout/` are its app entries. Each is an adapter between the host signal and the shared code.
+`src/endpoint/` and `src/hook/` are the bundle's API entries, and `src/interface/`,
+`src/layout/` and `src/collection-template/` are its app entries. Each is an adapter between the
+host signal and the shared code.
 
 - **No business logic in an entry.** An entry parses the host's input shape, builds ports from
   the host context, calls shared code and maps the result back. Behaviour lives in a tested
@@ -70,14 +73,17 @@ purpose, so refusing a delete never depends on the caller's grants).
 - **Wiring is the entry's job.** Production ports are created in the entry (`createHttpPort()`,
   `createFontsSource()`), and each is overridable so a test never opens a socket or reads the
   operator's disk. A default that a test must fake is injected, not imported deep inside.
-- **No business logic in an app entry.** The interface and the collection sidebar call the
+- **No business logic in an app entry.** The item interface and the collection sidebar call the
   endpoint through the host's authenticated API client and show its localized error message; they
-  never read a record, a template, settings or the readiness gate themselves.
+  leave generation and readiness checks to the endpoint. Both read collection metadata for UI
+  availability. The dedicated selector lists readable template names, and the optional Advanced
+  panel reads and updates `pdf_settings`, using the signed-in user's client.
 - **The host signature is the only host coupling.** `defineEndpoint` / `defineHook` and
   `defineInterface` / `defineLayout` and their `context` stay at the edge; cast the context into
   the narrow local type the entry needs, as the existing entries do.
-- **A closed readiness gate is checked first**, before any read, in the endpoint. The app entries
-  surface the readiness error from the endpoint response instead.
+- **A closed readiness gate is checked first**, before any read, in the endpoint. The item
+  interface and the collection sidebar surface the readiness error from the endpoint response
+  instead.
 
 ## `src/shared/` — cross-cutting state, dependency light
 
@@ -98,7 +104,8 @@ purpose, so refusing a delete never depends on the caller's grants).
   validation and the app entries, so the API and the UI state the same number. `batch_size` may
   only lower it, never raise it.
 - **The schema definition** (`schema/`) is the single description of the three collections, the
-  seed presets and the relation, consumed by both the planner and the applier. Never describe the
+  bundle's part of `directus_collections` (the divider, opt-in and template assignment), the seed presets and the
+  relation, consumed by both the planner and the applier. Never describe the
   same collection in two places; the planner is what keeps initialization idempotent and
   inspect-before-write.
 - **Dependency light.** No `node:` import and no `@directus/*` import, including in

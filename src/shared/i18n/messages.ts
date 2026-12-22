@@ -42,14 +42,14 @@ const enUS = {
 		'pdf_templates.{id}.html is empty. A template needs an HTML body with the PDF Studio syntax.',
 	'template.unrenderable':
 		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}',
-	'template.missing_for_collection':
-		'No PDF Studio template is configured for collection "{collection}". Create one in pdf_templates with collection = "{collection}", or select a template when generating the document.',
-	'template.ambiguous_for_collection':
-		'More than one PDF Studio template is configured for collection "{collection}": {candidates} candidates were read and generation needs exactly one. Select a template with the template parameter to choose one.',
-	'template.not_found_or_unreadable':
-		'PDF Studio template "{id}" was not found or is not readable with this request\'s permissions. Check the template parameter or the pdf_templates permissions.',
-	'template.mismatched_collection':
-		'The selected PDF Studio template is bound to collection "{templateCollection}" but the records come from "{collection}".',
+	'template.unassigned_for_collection':
+		'Collection "{collection}" has no PDF Studio template assigned. An administrator must choose a template in the collection configuration (PDF Template) before anything can be rendered or downloaded.',
+	'template.assignment_unreadable':
+		'The PDF Studio template assignment of collection "{collection}" could not be read. Nothing was generated. Ask an administrator to check the collection configuration.',
+	'template.assigned_unreadable':
+		'The PDF Studio template assigned to collection "{collection}" was not found or is not readable with this request\'s permissions. Assign a readable template in the collection configuration or check the pdf_templates permissions.',
+	'template.override_refused':
+		'PDF Studio uses the template assigned to collection "{collection}"; the template query parameter "{requested}" is refused. Remove the template parameter and try again.',
 	'collection.absent':
 		'No collection was given: generation needs the collection the selected records belong to.',
 	'settings.gotenberg_url_empty':
@@ -62,6 +62,14 @@ const enUS = {
 		'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
 	'font.conflict':
 		'Two font files are named "{name}": {first} and {second}. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.',
+	'logo.unreadable':
+		'The logo assigned in pdf_templates.logo was not found or is not readable with this request\'s permissions. Select a readable PNG or JPEG file in the template logo field or check the directus_files permissions.',
+	'logo.too_large':
+		'The logo assigned in pdf_templates.logo is larger than {maxKiB} KiB. Use a PNG or JPEG logo within that size and try again.',
+	'logo.unsupported_type':
+		'pdf_templates.logo must point to a PNG or JPEG image, but the assigned file declares another type. Select a PNG or JPEG file in the template logo field.',
+	'logo.invalid':
+		'The logo assigned in pdf_templates.logo is not a usable PNG or JPEG image. Select a valid PNG or JPEG file in the template logo field.',
 	// The engine detail is composed where the engine answer is known (status, label,
 	// trace id, engine text), so the English entry passes it through untouched: the
 	// sentence this bundle already ships is the English one. Only a translated locale
@@ -71,6 +79,10 @@ const enUS = {
 	'interface.preview': 'Preview',
 	'interface.download': 'Download PDF',
 	'interface.save_first': 'Save this record before using PDF Studio actions.',
+	'interface.collection_disabled':
+		'PDF Studio is turned off for this collection. An administrator can turn it on in the collection configuration (Collection Configuration → PDF Studio).',
+	'interface.collection_unassigned':
+		'This collection has no PDF Studio template assigned. An administrator must choose one in the collection configuration (PDF Template) before anything can be generated or downloaded.',
 	'interface.loading_templates': 'Loading readable templates…',
 	'interface.loading_preview': 'Loading preview…',
 	'interface.generating_pdf': 'Generating PDF…',
@@ -78,16 +90,23 @@ const enUS = {
 	'interface.dialog_preview_title': 'PDF preview',
 	'interface.close_preview': 'Close preview',
 	'interface.preview_toolbar': 'Preview toolbar',
+	'interface.more_actions': 'More actions',
+	'interface.preview_pages': 'Page navigation',
+	'interface.preview_view': 'Zoom and rotation',
 	'interface.zoom_in': 'Zoom in',
 	'interface.zoom_out': 'Zoom out',
 	'interface.fit_page': 'Fit page',
+	'interface.fit_width': 'Fit width',
+	'interface.rotate_page': 'Rotate 90°',
+	'interface.page_prev': 'Previous page',
+	'interface.page_next': 'Next page',
+	'interface.page_label': 'Page {page} of {count}',
+	'interface.preview_render_failed': 'The PDF preview could not be rendered. Download the PDF or try again.',
 	'interface.open_new_tab': 'Open in new tab',
-	'interface.template_label': 'Template',
 	'interface.choose_template': 'Choose a template',
+	'collection_template.label': 'PDF Template',
 	'interface.template_option': 'Template {id}',
-	'interface.default_template_hint': 'Choosing a template saves it as this field\'s default when you have permission to change the field configuration.',
-	'interface.no_templates': 'No readable PDF Studio template is configured for this collection.',
-	'interface.list_incomplete': 'The readable PDF Studio templates could not be listed completely. Refine template access or contact an administrator.',
+	'interface.no_templates': 'No readable PDF Studio templates are configured.',
 	'interface.list_failed': 'PDF Studio could not list readable templates. Check read access to pdf_templates, then try again.',
 	'interface.preview_failed': 'Preview failed. Check that this record and its template and theme are readable, then try again.',
 	'interface.download_failed': 'PDF download failed. Check that this record and its template and theme are readable, then try again.',
@@ -96,9 +115,6 @@ const enUS = {
 	// Interface metadata shown by the host when configuring a field.
 	'interface.metadata.name': 'PDF Studio actions',
 	'interface.metadata.description': 'Preview and download a PDF Studio document for this record.',
-	'interface.metadata.option_default_template_name': 'Default template',
-	'interface.metadata.option_default_template_placeholder': 'Template ID',
-	'interface.metadata.option_default_template_note': 'Template ID used as the initial selection. Saved here when an operator picks a template while editing.',
 	// Collection sidebar layout.
 	'layout.pdf.title': 'PDF configuration',
 	'layout.pdf.hint': 'Select one or more records in the table.',
@@ -108,11 +124,6 @@ const enUS = {
 	'layout.pdf.zip': 'Download ZIP',
 	'layout.pdf.zip_hint': 'Select at least two records to download a ZIP.',
 	'layout.pdf.failed': 'PDF Studio could not generate the document. Check the record, its template and its theme, then try again.',
-	'layout.pdf.loading_templates': 'Loading readable templates…',
-	'layout.pdf.no_templates': 'No readable PDF Studio template is configured for this collection.',
-	'layout.pdf.template_list_failed': 'PDF Studio could not list readable templates. Check read access to pdf_templates, then try again.',
-	'layout.pdf.template_label': 'Template',
-	'layout.pdf.choose_template': 'Choose a template',
 	'layout.pdf.output_single': 'Output: 1 PDF.',
 	'layout.pdf.output_merged': 'Merge: 1 merged PDF.',
 	'layout.pdf.output_zip': 'ZIP with {count} documents.',
@@ -157,14 +168,14 @@ const esMX: Record<MessageKey, string> = {
 		'pdf_templates.{id}.html está vacío. Una plantilla necesita un cuerpo HTML con la sintaxis de PDF Studio.',
 	'template.unrenderable':
 		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}',
-	'template.missing_for_collection':
-		'No hay ninguna plantilla de PDF Studio configurada para la colección "{collection}". Crea una en pdf_templates con collection = "{collection}", o selecciona una plantilla al generar el documento.',
-	'template.ambiguous_for_collection':
-		'Hay más de una plantilla de PDF Studio configurada para la colección "{collection}": se leyeron {candidates} candidatas y la generación necesita exactamente una. Selecciona una plantilla con el parámetro template para elegir una.',
-	'template.not_found_or_unreadable':
-		'La plantilla de PDF Studio "{id}" no se encontró o no es legible con los permisos de esta solicitud. Revisa el parámetro template o los permisos de pdf_templates.',
-	'template.mismatched_collection':
-		'La plantilla de PDF Studio seleccionada está vinculada a la colección "{templateCollection}" pero los registros provienen de "{collection}".',
+	'template.unassigned_for_collection':
+		'La colección "{collection}" no tiene ninguna plantilla de PDF Studio asignada. Un administrador debe elegir una plantilla en la configuración de la colección (Plantilla PDF) antes de poder renderizar o descargar algo.',
+	'template.assignment_unreadable':
+		'No se pudo leer la asignación de plantilla de PDF Studio de la colección "{collection}". No se generó nada. Pide a un administrador que revise la configuración de la colección.',
+	'template.assigned_unreadable':
+		'La plantilla de PDF Studio asignada a la colección "{collection}" no se encontró o no es legible con los permisos de esta solicitud. Asigna una plantilla legible en la configuración de la colección o revisa los permisos de pdf_templates.',
+	'template.override_refused':
+		'PDF Studio usa la plantilla asignada a la colección "{collection}"; se rechaza el parámetro template "{requested}". Quita el parámetro template y vuelve a intentarlo.',
 	'collection.absent':
 		'No se indicó ninguna colección: la generación necesita la colección a la que pertenecen los registros seleccionados.',
 	'settings.gotenberg_url_empty':
@@ -177,11 +188,23 @@ const esMX: Record<MessageKey, string> = {
 		'pdf_settings no tiene ninguna fila. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote.',
 	'font.conflict':
 		'Dos archivos de fuente se llaman "{name}": {first} y {second}. El documento referencia una fuente por su nombre de archivo únicamente, así que renombra uno de ellos y vuelve a ejecutar la generación. No se convirtió nada.',
+	'logo.unreadable':
+		'El logo asignado en pdf_templates.logo no se encontró o no es legible con los permisos de esta solicitud. Selecciona un archivo PNG o JPEG legible en el campo de logo de la plantilla o revisa los permisos de directus_files.',
+	'logo.too_large':
+		'El logo asignado en pdf_templates.logo supera los {maxKiB} KiB. Usa un logo PNG o JPEG dentro de ese tamaño y vuelve a intentarlo.',
+	'logo.unsupported_type':
+		'pdf_templates.logo debe apuntar a una imagen PNG o JPEG, pero el archivo asignado declara otro tipo. Selecciona un archivo PNG o JPEG en el campo de logo de la plantilla.',
+	'logo.invalid':
+		'El logo asignado en pdf_templates.logo no es una imagen PNG o JPEG válida. Selecciona un archivo PNG o JPEG válido en el campo de logo de la plantilla.',
 	'engine.failed':
 		'PDF Studio no pudo completar la conversión: {detail}',
 	'interface.preview': 'Vista previa',
 	'interface.download': 'Descargar PDF',
 	'interface.save_first': 'Guarda este registro antes de usar las acciones de PDF Studio.',
+	'interface.collection_disabled':
+		'PDF Studio está desactivado para esta colección. Un administrador puede activarlo en la configuración de la colección (Configuración de Colección → PDF Studio).',
+	'interface.collection_unassigned':
+		'Esta colección no tiene ninguna plantilla de PDF Studio asignada. Un administrador debe elegir una en la configuración de la colección (Plantilla PDF) antes de poder generar o descargar algo.',
 	'interface.loading_templates': 'Cargando plantillas disponibles…',
 	'interface.loading_preview': 'Cargando vista previa…',
 	'interface.generating_pdf': 'Generando PDF…',
@@ -189,16 +212,23 @@ const esMX: Record<MessageKey, string> = {
 	'interface.dialog_preview_title': 'Vista previa del PDF',
 	'interface.close_preview': 'Cerrar vista previa',
 	'interface.preview_toolbar': 'Barra de herramientas de vista previa',
+	'interface.more_actions': 'Más acciones',
+	'interface.preview_pages': 'Navegación de páginas',
+	'interface.preview_view': 'Zoom y rotación',
 	'interface.zoom_in': 'Acercar',
 	'interface.zoom_out': 'Alejar',
 	'interface.fit_page': 'Ajustar a la página',
+	'interface.fit_width': 'Ajustar al ancho',
+	'interface.rotate_page': 'Rotar 90°',
+	'interface.page_prev': 'Página anterior',
+	'interface.page_next': 'Página siguiente',
+	'interface.page_label': 'Página {page} de {count}',
+	'interface.preview_render_failed': 'No se pudo renderizar la vista previa del PDF. Descarga el PDF o vuelve a intentarlo.',
 	'interface.open_new_tab': 'Abrir en otra pestaña',
-	'interface.template_label': 'Plantilla',
 	'interface.choose_template': 'Elige una plantilla',
+	'collection_template.label': 'Plantilla PDF',
 	'interface.template_option': 'Plantilla {id}',
-	'interface.default_template_hint': 'Elegir una plantilla la guarda como valor predeterminado de este campo cuando tienes permiso para cambiar la configuración del campo.',
-	'interface.no_templates': 'No hay ninguna plantilla de PDF Studio legible configurada para esta colección.',
-	'interface.list_incomplete': 'No se pudieron listar por completo las plantillas de PDF Studio legibles. Ajusta el acceso a las plantillas o contacta a un administrador.',
+	'interface.no_templates': 'No hay ninguna plantilla de PDF Studio legible configurada.',
 	'interface.list_failed': 'PDF Studio no pudo listar las plantillas legibles. Revisa el permiso de lectura en pdf_templates y vuelve a intentarlo.',
 	'interface.preview_failed': 'No se pudo generar la vista previa. Revisa que este registro, su plantilla y su tema sean legibles, y vuelve a intentarlo.',
 	'interface.download_failed': 'No se pudo descargar el PDF. Revisa que este registro, su plantilla y su tema sean legibles, y vuelve a intentarlo.',
@@ -207,9 +237,6 @@ const esMX: Record<MessageKey, string> = {
 	// Interface metadata shown by the host when configuring a field.
 	'interface.metadata.name': 'Acciones de PDF Studio',
 	'interface.metadata.description': 'Obtén una vista previa y descarga un documento de PDF Studio para este registro.',
-	'interface.metadata.option_default_template_name': 'Plantilla predeterminada',
-	'interface.metadata.option_default_template_placeholder': 'ID de la plantilla',
-	'interface.metadata.option_default_template_note': 'ID de la plantilla usado como selección inicial. Se guarda aquí cuando un operador elige una plantilla mientras edita.',
 	'layout.pdf.title': 'Configuración PDF',
 	'layout.pdf.hint': 'Selecciona uno o más registros en la tabla.',
 	'layout.pdf.selected': 'Seleccionados: {count}',
@@ -218,11 +245,6 @@ const esMX: Record<MessageKey, string> = {
 	'layout.pdf.zip': 'Descargar ZIP',
 	'layout.pdf.zip_hint': 'Selecciona al menos dos registros para descargar un ZIP.',
 	'layout.pdf.failed': 'PDF Studio no pudo generar el documento. Revisa el registro, su plantilla y su tema, y vuelve a intentarlo.',
-	'layout.pdf.loading_templates': 'Cargando plantillas disponibles…',
-	'layout.pdf.no_templates': 'No hay ninguna plantilla de PDF Studio legible configurada para esta colección.',
-	'layout.pdf.template_list_failed': 'PDF Studio no pudo listar las plantillas legibles. Revisa el permiso de lectura en pdf_templates y vuelve a intentarlo.',
-	'layout.pdf.template_label': 'Plantilla',
-	'layout.pdf.choose_template': 'Elige una plantilla',
 	'layout.pdf.output_single': 'Resultado: 1 PDF.',
 	'layout.pdf.output_merged': 'Combinar: 1 PDF combinado.',
 	'layout.pdf.output_zip': 'ZIP con {count} documentos.',

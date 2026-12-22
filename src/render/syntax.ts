@@ -9,6 +9,8 @@ import type { TemplatePosition } from './errors.ts';
  * - `{{#if <path>}}…{{else}}…{{/if}}` and `{{#each <path>}}…{{else}}…{{/each}}`.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
  *   `N - items` times after the real rows, and never truncates a real item.
+ * - `{{logo}}` is the template logo marker: it renders only in text positions, never
+ *   inside HTML attributes, and renders empty when the template has no logo (S2).
  *
  * Parsing never touches a record, so structural diagnostics are raised before any
  * field is read.
@@ -28,6 +30,8 @@ export type ValueNode = {
 };
 
 export type BlankNode = { kind: 'blank' };
+
+export type LogoNode = { kind: 'logo' };
 
 export type IfNode = {
 	kind: 'if';
@@ -52,7 +56,7 @@ export type EachNode = {
 	alternate: TemplateNode[] | null;
 };
 
-export type TemplateNode = TextNode | ValueNode | BlankNode | IfNode | EachNode;
+export type TemplateNode = TextNode | ValueNode | BlankNode | LogoNode | IfNode | EachNode;
 
 type BlockNode = IfNode | EachNode;
 
@@ -258,6 +262,11 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (marker === 'blank') {
 			startBlank(position);
+			return;
+		}
+
+		if (marker === 'logo') {
+			current.push({ kind: 'logo' });
 			return;
 		}
 

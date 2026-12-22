@@ -11,6 +11,16 @@ Docker is needed to run the compose host (`docker-compose.yml`) end to end and t
 Playwright suite (`npm run test:e2e`), which targets a disposable host. Nothing else in the
 workflow requires it.
 
+### PDF.js worker packaging
+
+`pdfjs-dist` is pinned to `6.4.299` in `devDependencies`. Studio's CSP blocks PDF.js's default
+data-URL worker, so `scripts/pdf-worker.mjs` reads
+`node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs` and writes the exact bytes into a string
+module at `src/interface/pdf-worker-source.js`. That module is generated and ignored: never edit
+or commit it. `prebuild` and `predev` regenerate it before every build or watch run, and
+`test/interface/pdf-renderer.test.js` runs the script first so the suite works from a fresh
+checkout. Bump the exact `pdfjs-dist` pin and regenerate together.
+
 ## Verification gates
 
 All gates must pass before a change is proposed. Run them in this order; the first two are fast.
@@ -20,8 +30,8 @@ All gates must pass before a change is proposed. Run them in this order; the fir
 | Tests | `node --test test/` | Behavior, through the public entry points of each entry. |
 | Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`; no emit. |
 | Build | `npm run build` | The bundle produces `dist/app.js` and `dist/api.js`. |
-| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: four entries (endpoint, hook, interface, layout) and `host: ^12.2.0`. |
-| E2E | `npm run test:e2e` | The Playwright suite against a disposable host: multi-record merged and ZIP downloads, template selection, localized copy, endpoint error surfacing, and zero `directus_files`/`directus_folders` mutations. |
+| Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: five entries (endpoint, hook, interface, layout, interface) and `host: ^12.2.0`. |
+| E2E | `npm run test:e2e` | The Playwright suite against a disposable host: native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations. |
 
 `npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
 commands without `npx`. The E2E suite needs the disposable compose host and its credentials in
@@ -73,7 +83,7 @@ Test-first, and the spec comes before both:
    (see `.agents/rules/business.md` for the list). The preset must name a family that
    `fonts/` delivers, through its `--font-*` variable with a quoted fallback.
 2. Update the pinned list and count in the tests that assert the seeds
-   (`test/hook/plan.test.js`, `test/hook/initialize.test.js`), then extend
+   (`test/hook/plan.test.js`, `test/hook/initialize.test.js`, `test/shared/preset-css.test.js`), then extend
    [docs/configuration.md](docs/configuration.md), the preset table in
    [DESIGN.md](DESIGN.md), and the collections table in [README.md](README.md).
 3. Accept the seam: seeds are inserted only while `pdf_themes` is empty. A new preset reaches

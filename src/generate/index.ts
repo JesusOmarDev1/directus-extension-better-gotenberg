@@ -9,6 +9,8 @@
 export { composeDocument } from './document.ts';
 export type { ComposedDocument, ComposeInput, DocumentAsset } from './document.ts';
 export { FONTS_DIRECTORY, FONTS_STYLESHEET, familyNameOf, fontsStylesheet, loadFonts } from './fonts.ts';
+export { loadLogo } from './logo.ts';
+export type { LoadedLogo, LogoContentType } from './logo.ts';
 export type { FontContentType, FontFile, FsEntry, FsPort, LoadFontsOptions } from './fonts.ts';
 export { FONTS_DIRECTORY_ENV, createFontsSource, fontsDirectory, nodeFsPort } from './fonts-node.ts';
 export { createDataPort } from './directus.ts';
@@ -29,6 +31,6 @@ export { generate } from './pipeline.ts';
 export type { FontsDependencies, GenerateDependencies, GenerateRequest } from './pipeline.ts';
 export { loadTemplate, loadTheme } from './template.ts';
 export type { LoadedTemplate, LoadTemplateInput } from './template.ts';
-export type { DataPort, GenerateResult, RecordRow, SettingsRow, TemplateRow, ThemeRow } from './types.ts';
+export type { DataPort, GenerateResult, LogoAsset, RecordRow, SettingsRow, TemplateRow, ThemeRow } from './types.ts';
 export { createZip } from './zip.ts';
 export type { ZipEntry } from './zip.ts';

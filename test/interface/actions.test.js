@@ -3,22 +3,20 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import {
-	canPersistDefaultTemplate,
-	chooseTemplate,
-	defaultTemplateFromOptions,
+	clampPage,
+	computePreviewScale,
 	endpointUrl,
-	fetchAllTemplatePages,
-	fieldOptionsPatch,
-	initialTemplateSelection,
 	isReadyForRecordActions,
 	ItemActionError,
+	nextRotation,
+	normalizeRotation,
 	notifyToast,
-	persistDefaultTemplate,
+	PREVIEW_FIT_MARGIN_PX,
+	previewZoomPercent,
 	requestItemDocument,
 	safePreviewDocument,
-	selectedTemplateId,
+	stepPreviewZoom,
 	suggestedFilename,
-	templateOptionLabel,
 	versionMismatchAdvisory,
 } from '../../src/interface/actions.ts';
 
@@ -47,26 +45,27 @@ test('S42: a toast shows its message text immediately and tolerates a missing ho
 	assert.doesNotThrow(() => notifyToast({ useNotificationsStore: () => { throw new Error('no injection'); } }, 'PDF Studio', 'x', 'success'));
 });
 
-test('S2: one applicable template is explicit, multiple require a choice, and none never picks a row', () => {
-	assert.deepEqual(chooseTemplate([{ id: 7 }]), { id: '7' });
-	assert.equal(chooseTemplate([{ id: 7 }, { id: 8 }]), null);
-	assert.equal(chooseTemplate([]), null);
-	assert.equal(selectedTemplateId([{ id: 1 }, { id: 2 }], '2'), '2');
-	assert.equal(selectedTemplateId([{ id: 1 }, { id: 2 }], '3'), null);
-});
+test('S3: the item request sends no template query and never lists templates', async () => {
+	const calls = [];
+	const api = { async get(url, config) {
+		calls.push({ url, config });
+		return { data: new Blob(['%PDF']), headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' } };
+	} };
 
-test('S21: template selectors show the name when non-empty and fall back to the localized default label', () => {
-	assert.equal(templateOptionLabel({ id: 7, name: 'Invoices' }, 'en-US'), 'Invoices');
-	assert.equal(templateOptionLabel({ id: 7, name: '  Facturas  ' }, 'es-MX'), 'Facturas');
-	assert.equal(templateOptionLabel({ id: 7, name: '' }, 'en-US'), 'Template 7');
-	assert.equal(templateOptionLabel({ id: 7, name: '   ' }, 'es-MX'), 'Plantilla 7');
-	assert.equal(templateOptionLabel({ id: 7, name: null }, 'en-US'), 'Template 7');
-	assert.equal(templateOptionLabel({ id: 7 }, 'en-US'), 'Template 7');
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' });
+
+	assert.equal(calls.length, 1, 'only the document endpoint is requested');
+	assert.equal(calls[0].url, '/pdf-studio/document/orders/42');
+	assert.equal(calls[0].url.includes('template='), false, 'no template query is sent');
+	assert.equal(calls[0].config.responseType, 'blob');
+	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
+	assert.equal(result.response.data.size, 4);
 });
 
 test('S2: endpoint URLs preserve the Directus API base path and encode every segment', () => {
 	assert.equal(endpointUrl('/directus', 'preview', 'sales orders', 'a/b'), '/directus/pdf-studio/preview/sales%20orders/a%2Fb');
-	assert.equal(endpointUrl('', 'document', 'orders', 'one', 'template/7'), '/pdf-studio/document/orders/one?template=template%2F7');
+	assert.equal(endpointUrl('', 'document', 'orders', 'one'), '/pdf-studio/document/orders/one');
+	assert.doesNotMatch(endpointUrl('', 'document', 'orders', 'one'), /template=/);
 });
 
 test('S2: preview is sandboxable and restrictive even when server headers are unavailable to srcdoc', () => {
@@ -83,62 +82,34 @@ test('S2: attachment names are decoded safely with a stable fallback', () => {
 	assert.equal(suggestedFilename(null), 'document.pdf');
 });
 
-test('S30: the shared template listing keeps only valid rows of the requested collection and normalizes names', async () => {
-	const api = {
-		async get() {
-			return {
-				data: {
-					data: [
-						{ id: 11, name: 42, collection: 'orders' },
-						{ id: 12, name: 'Other', collection: 'quotes' },
-						{ id: 'bad', name: 'No collection' },
-						{ id: 13, name: 'Second', collection: 'orders' },
-					],
-					meta: { filter_count: 2 },
-				},
-			};
-		},
-	};
-
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' });
-
-	assert.deepEqual(result.choices, [
-		{ id: 11, name: null, collection: 'orders' },
-		{ id: 13, name: 'Second', collection: 'orders' },
-	]);
-});
-
-test('S2: controller uses the authenticated API for template listing and an explicit single-template endpoint request', async () => {
+test('S3: the item preview request goes straight to the preview endpoint with the resolved locale', async () => {
 	const calls = [];
 	const api = { async get(url, config) {
 		calls.push({ url, config });
-		return url === '/items/pdf_templates'
-			? { data: { data: [{ id: 11, name: 'Invoices', collection: 'orders' }], meta: { filter_count: 1 } } }
-			: { data: '<html><head></head><body>preview</body></html>' };
+		return { data: '<html><head></head><body>preview</body></html>' };
 	} };
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' });
-	assert.equal(result.templateId, '11');
-	assert.equal(result.choices[0].name, 'Invoices');
-	assert.equal(calls.length, 2);
-	assert.deepEqual(calls[0].config.params.filter, { collection: { _eq: 'orders' } });
-	assert.deepEqual(calls[0].config.params.fields, ['id', 'name', 'collection']);
-	assert.equal(calls[1].url, '/pdf-studio/preview/orders/42?template=11');
-	assert.equal(calls[1].config.responseType, 'text');
-	assert.equal(calls[1].config.headers['Directus-Locale'], 'en-US');
+
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview' });
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, '/pdf-studio/preview/orders/42');
+	assert.equal(calls[0].config.responseType, 'text');
+	assert.equal(calls[0].config.headers['Directus-Locale'], 'en-US');
+	assert.equal(result.response.data, '<html><head></head><body>preview</body></html>');
 });
 
-test('S2: controller submits the selected readable template to the document endpoint as a blob', async () => {
+test('S3: the document request keeps the attachment filename and sends no template query', async () => {
 	const calls = [];
 	const api = { async get(url, config) {
 		calls.push({ url, config });
-		return url === '/items/pdf_templates'
-			? { data: { data: [{ id: 11, collection: 'orders' }, { id: 12, collection: 'orders' }], meta: { filter_count: 2 } } }
-		: { data: new Blob(['%PDF']), headers: { 'content-disposition': "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" } };
+		return { data: new Blob(['%PDF']), headers: { 'content-disposition': "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" } };
 	} };
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: 12 });
-	assert.equal(result.templateId, '12');
-	assert.equal(calls[1].url, '/pdf-studio/document/orders/42?template=12');
-	assert.equal(calls[1].config.responseType, 'blob');
+
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' });
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, '/pdf-studio/document/orders/42');
+	assert.equal(calls[0].config.responseType, 'blob');
 	assert.equal(suggestedFilename(result.response?.headers?.['content-disposition'] ?? null), 'résumé.pdf');
 });
 
@@ -146,38 +117,30 @@ test('S22: interface endpoint requests send Directus-Locale from the resolved UI
 	const calls = [];
 	const api = { async get(url, config) {
 		calls.push({ url, config });
-		return url === '/items/pdf_templates'
-			? { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } }
-			: { data: '<html><head></head><body>preview</body></html>' };
+		return { data: new Blob(['%PDF']) };
 	} };
 
-	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '', locale: 'es-MX' });
+	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' });
+	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' });
 
-	assert.equal(calls[1].config.headers['Directus-Locale'], 'es-MX');
+	assert.equal(calls.length, 2);
+	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
+	assert.equal(calls[1].config.headers['Directus-Locale'], 'en-US');
 });
 
-test('S2: controller requires a fresh readable selection for multiple templates and never requests an unsaved item', async () => {
+test('S3: an unsaved item is rejected before any request', async () => {
 	const calls = [];
-	const api = { async get(url) {
-		calls.push(url);
-		return { data: { data: [{ id: 11, collection: 'orders' }, { id: 12, collection: 'orders' }], meta: { filter_count: 2 } } };
-	} };
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: 'gone' });
-	assert.equal(result.requiresChoice, true);
-	assert.deepEqual(calls, ['/items/pdf_templates']);
-	await assert.rejects(() => requestItemDocument(api, { collection: 'orders', id: '+', action: 'preview', selectedTemplate: '' }), /unsaved/);
-	assert.deepEqual(calls, ['/items/pdf_templates']);
-});
+	const api = { async get(url) { calls.push(url); return { data: new Blob(['%PDF']) }; } };
 
-test('S2: template pagination continues without metadata and refuses truncation at its safety cap', async () => {
-	const offsets = [];
-	const rows = await fetchAllTemplatePages(async (offset) => {
-		offsets.push(offset);
-		return { data: offset === 0 ? Array.from({ length: 100 }, (_, id) => ({ id })) : [{ id: 100 }] };
-	});
-	assert.equal(rows.length, 101);
-	assert.deepEqual(offsets, [0, 100]);
-	await assert.rejects(() => fetchAllTemplatePages(async () => ({ data: Array.from({ length: 1 }, (_, id) => ({ id })) }), 1, 1), /could not be listed completely/);
+	await assert.rejects(
+		() => requestItemDocument(api, { collection: 'orders', id: '+', action: 'download' }),
+		(error) => error instanceof ItemActionError && error.reason === 'unsaved',
+	);
+	await assert.rejects(
+		() => requestItemDocument(api, { collection: 'orders', id: '', action: 'download' }),
+		(error) => error instanceof ItemActionError && error.reason === 'unsaved',
+	);
+	assert.deepEqual(calls, []);
 });
 
 test('S15: a 404 document/preview failure offers a hard refresh instead of blaming the server', async () => {
@@ -185,14 +148,13 @@ test('S15: a 404 document/preview failure offers a hard refresh instead of blami
 		response: { status: 404, data: { errors: [{ message: 'Route not found', extensions: { code: 'NOT_FOUND' } }] } },
 	});
 	const api = {
-		async get(url) {
-			if (url === '/items/pdf_templates') return { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } };
+		async get() {
 			throw notFound;
 		},
 	};
 
 	await assert.rejects(
-		() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' }),
+		() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' }),
 		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === 404 && error.serverMessage === 'Route not found',
 	);
 
@@ -230,14 +192,13 @@ test('S22: item failures keep the endpoint localized message from object, string
 
 	for (const { label, thrown, message, status } of cases) {
 		const api = {
-			async get(url) {
-				if (url === '/items/pdf_templates') return { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } };
+			async get() {
 				throw thrown;
 			},
 		};
 
 		await assert.rejects(
-			() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: '', locale: 'es-MX' }),
+			() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' }),
 			(error) => error instanceof ItemActionError
 				&& error.reason === 'action-failed'
 				&& error.status === status
@@ -247,147 +208,40 @@ test('S22: item failures keep the endpoint localized message from object, string
 	}
 
 	const network = {
-		async get(url) {
-			if (url === '/items/pdf_templates') return { data: { data: [{ id: 11, collection: 'orders' }], meta: { filter_count: 1 } } };
+		async get() {
 			throw new Error('Network Error');
 		},
 	};
 
 	await assert.rejects(
-		() => requestItemDocument(network, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' }),
+		() => requestItemDocument(network, { collection: 'orders', id: '42', action: 'download' }),
 		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === null && error.serverMessage === null,
 	);
 });
 
-test('S15: a saved default template is the initial selection only while it stays readable', async () => {
-	const rows = [{ id: 11 }, { id: 12 }];
-
-	assert.equal(defaultTemplateFromOptions({ default_template: 12 }), '12');
-	assert.equal(defaultTemplateFromOptions({ default_template: '  ' }), null);
-	assert.equal(defaultTemplateFromOptions(null), null);
-	assert.equal(initialTemplateSelection(rows, '12'), '12');
-	assert.equal(initialTemplateSelection(rows, 12), '12');
-	assert.equal(initialTemplateSelection(rows, 'deleted-template'), '');
-	assert.equal(initialTemplateSelection(rows, null), '');
-
-	const calls = [];
-	const api = {
-		async get(url, config) {
-			calls.push({ url, config });
-			return url === '/items/pdf_templates'
-				? { data: { data: rows.map((row) => ({ ...row, collection: 'orders' })), meta: { filter_count: 2 } } }
-				: { data: new Blob(['%PDF']), headers: { 'content-disposition': 'attachment; filename="fresh.pdf"' } };
-		},
-	};
-
-	const remembered = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: '', defaultTemplate: '12' });
-	assert.equal(remembered.requiresChoice, false);
-	assert.equal(remembered.templateId, '12');
-	assert.equal(calls.at(-1).url, '/pdf-studio/document/orders/42?template=12');
-
-	const stale = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', selectedTemplate: '', defaultTemplate: 'deleted-template' });
-	assert.equal(stale.requiresChoice, true);
-	assert.equal(calls.at(-1).url, '/items/pdf_templates');
-});
-
-test('S15: without a saved default, multiple templates still force an explicit choice', async () => {
-	const calls = [];
-	const api = {
-		async get(url) {
-			calls.push(url);
-			return url === '/items/pdf_templates'
-				? { data: { data: [{ id: 11, collection: 'orders' }, { id: 12, collection: 'orders' }], meta: { filter_count: 2 } } }
-				: { data: '<html><head></head><body>preview</body></html>' };
-		},
-	};
-
-	const forced = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '' });
-	assert.equal(forced.requiresChoice, true);
-	assert.deepEqual(calls, ['/items/pdf_templates']);
-
-	const explicit = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview', selectedTemplate: '11' });
-	assert.equal(explicit.requiresChoice, false);
-	assert.equal(explicit.templateId, '11');
-	assert.deepEqual(calls, ['/items/pdf_templates', '/items/pdf_templates', '/pdf-studio/preview/orders/42?template=11']);
-});
-
-test('S15: the default template is persisted for a named field even when the host disables editing the field value', async () => {
-	// The alias field carries ["alias","no-data"], so Directus reports `disabled` for value editing.
-	// Persisting the default writes field configuration (`meta.options`), not item data, so the
-	// value-editing state must not gate it.
-	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: false, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: undefined, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: '' }), false);
-	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: '   ' }), false);
-	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: null }), false);
-	assert.equal(canPersistDefaultTemplate({ disabled: true }), false);
-
-	const writes = [];
-	const api = {
-		async get() { throw new Error('unused'); },
-		async patch(url, body) { writes.push({ url, body }); return { data: {} }; },
-	};
-	assert.equal(await persistDefaultTemplate(api, {
-		collection: 'orders',
-		fieldName: 'pdf_actions',
-		options: { existing_option: 'kept' },
-		templateId: '12',
-	}), true);
-	assert.deepEqual(writes, [{
-		url: '/fields/orders/pdf_actions',
-		body: { meta: { options: { existing_option: 'kept', default_template: '12' } } },
-	}]);
-});
-
-test('S15: the chosen template is saved into the field options for any named field', async () => {
-	assert.equal(canPersistDefaultTemplate({ disabled: false, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: true, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: undefined, fieldName: 'pdf_actions' }), true);
-	assert.equal(canPersistDefaultTemplate({ disabled: false, fieldName: '' }), false);
-	assert.deepEqual(fieldOptionsPatch({ existing_option: 'kept' }, 12), {
-		meta: { options: { existing_option: 'kept', default_template: '12' } },
-	});
-	assert.deepEqual(fieldOptionsPatch(null, '11'), { meta: { options: { default_template: '11' } } });
-
-	const calls = [];
-	const readOnly = {
-		async get() { throw new Error('unused'); },
-		async patch(url, body) {
-			calls.push({ url, body });
-			throw Object.assign(new Error('forbidden'), { response: { status: 403 } });
-		},
-	};
-	assert.equal(await persistDefaultTemplate(readOnly, { collection: 'orders', fieldName: 'pdf_actions', options: { existing_option: 'kept' }, templateId: '12' }), false);
-	assert.deepEqual(calls, [{
-		url: '/fields/orders/pdf_actions',
-		body: { meta: { options: { existing_option: 'kept', default_template: '12' } } },
-	}]);
-
-	const writes = [];
-	const editor = {
-		async get() { throw new Error('unused'); },
-		async patch(url, body) { writes.push({ url, body }); return { data: {} }; },
-	};
-	assert.equal(await persistDefaultTemplate(editor, { collection: 'orders', fieldName: 'pdf_actions', options: {}, templateId: 12 }), true);
-	assert.deepEqual(writes, [{ url: '/fields/orders/pdf_actions', body: { meta: { options: { default_template: '12' } } } }]);
-
-	assert.equal(await persistDefaultTemplate({ async get() { throw new Error('unused'); } }, { collection: 'orders', fieldName: 'pdf_actions', options: {}, templateId: 12 }), false);
-});
-
-test('S21: the interface declares only the default-template option and removes linked-file/regenerate copy', async () => {
+test('S3: the interface declares no field options and the item component has no template choice or field write', async () => {
 	const indexSource = await readFile(new URL('../../src/interface/index.ts', import.meta.url), 'utf8');
 	const componentSource = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 	const actionsSource = await readFile(new URL('../../src/interface/actions.ts', import.meta.url), 'utf8');
 
-	assert.match(indexSource, /default_template/);
+	assert.match(indexSource, /options:\s*\[\s*\]/, 'the SDK requires an options field, declared empty');
+	assert.doesNotMatch(indexSource, /default_template/);
 	assert.doesNotMatch(indexSource, /linked_file_field|regenerate/i);
-	assert.match(componentSource, /interface\.default_template_hint/);
-	assert.match(componentSource, /templateOptionLabel/);
+	assert.doesNotMatch(componentSource, /default_template|template_label|choose_template|templateOptionLabel|<select|rememberTemplate|persistDefaultTemplate/);
+	assert.doesNotMatch(componentSource, /\bpatch\b/i, 'the item interface never writes field configuration');
 	assert.match(componentSource, /Directus-Locale|requestItemDocument/);
 	assert.doesNotMatch(componentSource, /regenerate|linkedFile|linkedLabel|pdfUrl/i);
+	assert.doesNotMatch(actionsSource, /default_template|persistDefaultTemplate|fieldOptionsPatch|chooseTemplate|selectedTemplateId|fetchTemplatesForCollection|fetchAllTemplatePages|templateOptionLabel/);
 	assert.doesNotMatch(actionsSource, /regenerate|linkedFile|linked_file_field|canRegenerate/i);
+});
+
+test('S3: the item component keeps toast and diagnostic surfacing for the server message', async () => {
+	const componentSource = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(componentSource, /notifyToast\(stores, 'PDF Studio', error\.value, 'error'\)/);
+	assert.match(componentSource, /cause\.serverMessage/);
+	assert.match(componentSource, /interface\.refresh_advisory/);
+	assert.match(componentSource, /role="alert"/);
 });
 
 test('S47: interface metadata uses the bundle translation catalog for both locales', async () => {
@@ -395,7 +249,7 @@ test('S47: interface metadata uses the bundle translation catalog for both local
 	const { t } = await import('../../src/shared/i18n/index.ts');
 	const keys = [...new Set([...indexSource.matchAll(/interface\.metadata\.[a-z_]+/g)].map((match) => match[0]))];
 
-	assert.equal(keys.length, 5, 'interface name, description and option copy use five catalog keys');
+	assert.equal(keys.length, 2, 'interface name and description use two catalog keys');
 
 	for (const key of keys) {
 		const english = t('en-US', key);
@@ -420,10 +274,137 @@ test('S17: preview dialog exposes a translated open-in-new-tab link and the inte
 	assert.match(source, /interface\.download/);
 });
 
-test('S2: bundle registers one alias presentation interface without replacing existing entries', async () => {
+test('S51: page navigation clamps to the loaded page count and keeps the current page valid', () => {
+	assert.equal(clampPage(0, 5), 1);
+	assert.equal(clampPage(1, 5), 1);
+	assert.equal(clampPage(3, 5), 3);
+	assert.equal(clampPage(9, 5), 5);
+	assert.equal(clampPage(-2, 5), 1);
+	assert.equal(clampPage(2.8, 5), 2);
+	assert.equal(clampPage(1, 0), 1);
+	assert.equal(clampPage(7, 1), 1);
+});
+
+test('S51: rotation cycles through the four right angles and normalizes any degree input', () => {
+	assert.equal(normalizeRotation(0), 0);
+	assert.equal(normalizeRotation(90), 90);
+	assert.equal(normalizeRotation(180), 180);
+	assert.equal(normalizeRotation(270), 270);
+	assert.equal(normalizeRotation(360), 0);
+	assert.equal(normalizeRotation(450), 90);
+	assert.equal(normalizeRotation(-90), 270);
+	assert.equal(nextRotation(0), 90);
+	assert.equal(nextRotation(90), 180);
+	assert.equal(nextRotation(180), 270);
+	assert.equal(nextRotation(270), 0);
+	assert.equal(nextRotation(315), 90);
+});
+
+test('S51: preview scale fits the page or the width and multiplies by the zoom level', () => {
+	const page = { pageWidth: 800, pageHeight: 1200, stageWidth: 1000, stageHeight: 700 };
+	const fitPage = computePreviewScale({ ...page, fitMode: 'page', zoom: 1 });
+	const fitWidth = computePreviewScale({ ...page, fitMode: 'width', zoom: 1 });
+
+	assert.ok(Math.abs(fitPage - (700 - PREVIEW_FIT_MARGIN_PX) / 1200) < 1e-9, 'height limits the page fit');
+	assert.ok(Math.abs(fitWidth - (1000 - PREVIEW_FIT_MARGIN_PX) / 800) < 1e-9, 'width fit ignores the stage height');
+	assert.ok(Math.abs(computePreviewScale({ ...page, fitMode: 'page', zoom: 2 }) - fitPage * 2) < 1e-9, 'zoom multiplies the fit scale');
+	assert.ok(Math.abs(computePreviewScale({ ...page, fitMode: 'width', zoom: 0.5 }) - fitWidth * 0.5) < 1e-9);
+
+	const wide = { pageWidth: 1400, pageHeight: 600, stageWidth: 900, stageHeight: 900, zoom: 1 };
+	assert.ok(Math.abs(computePreviewScale({ ...wide, fitMode: 'page' }) - (900 - PREVIEW_FIT_MARGIN_PX) / 1400) < 1e-9, 'width limits a wide page');
+
+	assert.equal(computePreviewScale({ ...page, pageWidth: 0, fitMode: 'page', zoom: 1 }), 0);
+	assert.equal(computePreviewScale({ ...page, stageHeight: 0, fitMode: 'page', zoom: 1 }), 0);
+	assert.equal(computePreviewScale({ ...page, fitMode: 'page', zoom: 0 }), 0);
+});
+
+test('S51: the zoom label is the effective page scale as a whole percentage and never below 1%', () => {
+	assert.equal(previewZoomPercent(0.363), 36);
+	assert.equal(previewZoomPercent(1), 100);
+	assert.equal(previewZoomPercent(1.756), 176);
+	assert.equal(previewZoomPercent(0), 1);
+	assert.equal(previewZoomPercent(Number.NaN), 1);
+});
+
+test('S51: zoom steps stay within the 0.5x to 4x range', () => {
+	assert.equal(stepPreviewZoom(1, 1), 1.25);
+	assert.equal(stepPreviewZoom(1, -1), 0.8);
+	assert.equal(stepPreviewZoom(4, 1), 4);
+	assert.equal(stepPreviewZoom(0.5, -1), 0.5);
+	assert.equal(stepPreviewZoom(3.9, 1), 4);
+	assert.equal(stepPreviewZoom(0.55, -1), 0.5);
+});
+
+test('S51: the item preview renders one canvas and a selectable text layer through the local PDF renderer', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /from '\.\/pdf-renderer\.ts'/, 'the engine module is imported');
+	assert.match(component, /\bopenPdf\b/, 'the engine opens the PDF blob');
+	assert.match(component, /<canvas\b/, 'one canvas renders the page');
+	assert.match(component, /class="textLayer"/, 'the selectable text layer overlays the canvas');
+	assert.doesNotMatch(component, /<iframe/i, 'the HTML frame is gone');
+	assert.doesNotMatch(component, /srcdoc/i, 'the HTML preview document is not embedded');
+	assert.match(component, /\.destroy\(\)/, 'the renderer is destroyed');
+});
+
+test('S51: the preview dialog exposes the agreed toolbar hooks and keeps the zoom and close labels', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	for (const hook of [
+		'preview-dialog',
+		'preview-stage',
+		'preview-sheet-frame',
+		'textLayer',
+		'zoom-level',
+		'zoom-fit',
+		'page-prev',
+		'page-next',
+		'page-number',
+		'page-count',
+		'fit-width',
+		'rotate-page',
+		'preview-download',
+		'open-tab',
+	]) {
+		assert.match(component, new RegExp(`class="[^"]*\\b${hook}\\b`), `${hook} hook is present`);
+	}
+
+	assert.match(component, /interface\.zoom_in/);
+	assert.match(component, /interface\.zoom_out/);
+	assert.match(component, /interface\.fit_page/);
+	assert.match(component, /interface\.close_preview/);
+	assert.match(component, /interface\.open_new_tab/);
+	assert.match(component, /interface\.fit_width/);
+	assert.match(component, /interface\.rotate_page/);
+	assert.match(component, /interface\.page_prev/);
+	assert.match(component, /interface\.page_next/);
+});
+
+test('S51: the preview reuses the generated document blob for the dialog download and new tab', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /action:\s*'download'/, 'both Studio actions request the generated document blob');
+	assert.doesNotMatch(component, /action:\s*'preview'/, 'the item dialog no longer requests the HTML preview document');
+	assert.doesNotMatch(component, /safePreviewDocument/, 'the server HTML preview helper is not embedded in the dialog');
+	assert.match(component, /URL\.createObjectURL/, 'the blob gets one temporary object URL');
+	assert.match(component, /URL\.revokeObjectURL/, 'the temporary object URL is released');
+	assert.match(component, /:href="previewUrl"/, 'the new-tab link opens the same blob URL');
+	assert.match(component, /preview-download/, 'the dialog download reuses the preview blob');
+});
+
+test('S51: the item preview releases its renderer on close, reopen and unmount', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /@close="closePreview"/, 'the native close event cleans up');
+	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?destroy\(\)/, 'unmount destroys the active renderer');
+	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?revokeObjectURL/, 'unmount releases the preview URL');
+	assert.match(component, /renderToken/, 'stale async renders are ignored');
+});
+
+test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout and collection selector without replacing existing entries', async () => {
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
-		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
+		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'], ['interface', 'collection-template'],
 	]);
 });

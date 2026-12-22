@@ -1,7 +1,81 @@
 # Configuration
 
 Three collections carry the configuration. The initialization hook creates them; they are
-edited in the Studio like any other collection.
+edited in the Studio like any other collection. Two more settings live on Directus's own
+collection metadata: the PDF Studio toggle and the template assigned to a collection.
+
+## Enable PDF Studio for a collection
+
+1. As an administrator, open **Settings → Data Model → [collection] → Collection Configuration**.
+2. Under **PDF Studio actions** (`Acciones de PDF Studio`), turn on **Enable PDF Studio**.
+3. In **PDF Template** (`Plantilla PDF`), select a readable template and click Directus's **Save**.
+
+The selector lists all readable templates. You can reuse a template across collections if its
+markup matches their fields. The native field menu lets you edit, copy or paste the raw
+template ID (an integer, not the template name). Turning PDF Studio off makes the selector
+read-only without clearing the saved assignment.
+
+- **No automatic migration.** Initialization never assigns a template to a collection; you assign
+  it explicitly where needed, even when there is only one template.
+- **Every path uses the assignment.** HTML preview, PDF, merged PDF and ZIP resolve the one
+  assigned template for all users, respecting permissions; no path picks a template implicitly.
+- **No API override.** `?template=<id>` is accepted only when it restates the assigned id; any
+  other value is refused with `PDF_STUDIO_REQUEST_INVALID` (400) before a template is read.
+- **Unassigned or unusable assignment.** A collection with no assignment, or an assigned template
+  that is missing or unreadable for the requester, fails with
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500). The server reads the assignment and `pdf_settings` as
+  instance configuration; the caller's permissions still decide which records, templates and
+  themes are readable.
+
+## Template logo
+
+Each PDF template can carry one optional logo in its `pdf_templates.logo` field, a nullable
+UUID relation to Directus Files. Select a readable PNG or JPEG (up to 512 KiB) in the template form; an
+existing file can be reused across templates. A template without a logo is unchanged, and the
+logo is configured per template, never globally.
+
+- **Placement.** Add the `{{logo}}` marker in the body, header or footer text where the logo
+  should appear (see [template syntax](template-syntax.md#template-logo)). A marker in an HTML
+  attribute is rejected like every other marker. With no logo configured the marker renders
+  empty; a template without the marker keeps its layout unchanged.
+- **Validation.** A configured logo is loaded once per request under the requesting user's
+  accountability through Directus `AssetsService`, even when the markup has no `{{logo}}`
+  marker. The read is capped at 512 KiB (`MAX_LOGO_BYTES`) while streaming, the stream is closed
+  on every exit, and the bytes are used only when the declared MIME is `image/png` or
+  `image/jpeg` and matches the image signature. PNG or JPEG of at most 512 KiB is supported.
+- **Output.** A valid logo is embedded into `index.html` as a validated `data:` URI inside the
+  fixed decorative `<img class="pdf-logo" … alt="">` element, so the HTML preview, single PDF,
+  merged PDF and ZIP all render the same logo without adding a multipart part. No public asset
+  URL, filename or other operator data enters the markup, and nothing is written to Directus
+  Files or Folders.
+- **Failures.** A missing, unreadable, oversized, wrong-type or mismatched-signature logo is
+  refused before records are read or anything is converted, with the localized
+  `PDF_STUDIO_INVALID_CONFIGURATION` (500) diagnostic. For a logo the requesting user cannot
+  read, grant read on that `directus_files` file or select a readable PNG/JPEG file.
+
+## Per-collection opt-in
+
+Studio offers the PDF Studio actions for a collection only when an administrator turned the
+collection on and it has a valid template assignment. Two collection metadata values decide it,
+both saved with the native **Save** button in the collection configuration:
+
+| Field | Type | Behavior |
+| --- | --- | --- |
+| `pdf_studio_enabled` | boolean | `false` by default: Studio offers no PDF Studio action for a collection nobody turned on. |
+| `pdf_studio_template` | nullable integer | The assigned template (see above). An enabled collection without a valid assignment withholds the actions too. |
+
+- **Studio only.** The item interface and the collection sidebar read the toggle from the
+  collection metadata Studio already holds. The endpoint never reads it: the API routes, the
+  `?template=<id>` rule, the error codes and the statuses are unchanged, so existing API clients
+  keep working whatever the toggle says.
+- **Withheld actions.** While a collection is off, or on without a valid assignment,
+  **Preview**, **Download PDF**, merge and ZIP are disabled with a localized explanation of what
+  an administrator has to change. Nothing is generated and no request is made.
+- **Existing assignments are retained.** A collection that already had `pdf_studio_template` set
+  keeps it. After an upgrade the actions stay off until each collection is turned on explicitly,
+  one collection at a time — initialization never turns a collection on.
+- **Unrelated settings keep working.** The sidebar's **Advanced** section edits `pdf_settings`
+  as before, whatever the toggle says for the collection being viewed.
 
 ## `pdf_settings` (singleton)
 
@@ -14,11 +88,11 @@ every run: a changed value applies to the next generation, with no restart.
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
-| `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` converts every color of the generated PDF to grayscale through the engine's convert-colors stage (S33/S34). Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
+| `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` (**White/Black** in English, **Blanco/Negro** in Spanish) converts every color of the generated PDF to grayscale through the engine's convert-colors stage (S33/S34). Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
 | `optimize` | boolean | When true (the default when empty), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. |
 | `optimize_passes` | json | The optimizer's five pass switches: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An absent or null pass means true. Only applies when `optimize` is true. |
 
-**Where to edit these.** The collection sidebar's **Advanced** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel shows the endpoint's message; the download actions keep working. The remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) are edited in the Data Model as before.
+**Where to edit these.** The collection sidebar's **Advanced** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel shows the endpoint's message; the download actions keep working. Edit the remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) in the **PDF Settings** singleton. See [Permissions](permissions.md#pdf_settings).
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
 reading any record.
@@ -120,20 +194,28 @@ filename, so selection order survives.
 
 ## Bundled themes
 
-`pdf_themes` holds reusable CSS. A template points at exactly one theme through its `theme`
-field; templates without a theme render with their own `css` only.
+`pdf_themes` holds reusable CSS. A template must point at a readable theme through its `theme`
+field; a missing or unreadable theme stops generation.
 
-- The CSS is editable. A saved change applies to the next generation, because the theme is read
-  per run.
-- Nine presets are seeded, one per font family this bundle delivers: Professional, Modern,
+- The CSS is editable and read on each generation. The bundled presets do not draw header or
+  footer separators. Upgrading does not replace saved CSS, so on an existing installation,
+  remove the separator rules from any stored theme where you no longer want them.
+- All nine bundled presets include complete visual styles in their editable **CSS** field. Select
+  one on a template and save. Headings, lists, tables, quotes and code are styled without
+  adding classes or template CSS. Use `.pdf-note`, `.pdf-status` and `.pdf-total` for optional
+  emphasis. Change the theme to affect every linked template; use template CSS for exceptions.
+  Existing installations keep their saved CSS: to try a new design without losing local edits,
+  create a separate theme and copy its complete stylesheet from `src/shared/schema/definition.ts`.
+- For a multi-page invoice, put the last item and the total in a separate final `tbody` and
+  set `break-inside: avoid` on that group. A paragraph after the table can end up on its own page.
+- Nine presets are seeded: Professional, Modern,
   Corporate, Welcoming, Playful, Editorial, Executive, Technical and Software. They are only
   inserted into an **empty** collection, so an edited preset survives every restart, and a
   deleted preset stays deleted while the collection still has any row. (Emptying the whole
   collection brings the nine presets back on the next start.)
-- A preset sets `--pdf-*` custom properties on `:root` plus a closed set of element rules —
-  headings, table cells, code blocks. It may not use `!important`, may not define `@page`, and
-  may not select by id or by a class other than the bundle's own `pdf-studio-header` and
-  `pdf-studio-footer`. Seeded presets are checked against that rule when the bundle loads, and
+- A preset sets `--pdf-*` custom properties on `:root` and styles common HTML elements. It may not use `!important`, may not define `@page`, and
+  may not select by id or by classes outside the shell wrappers and the three optional classes
+  above. Seeded presets are checked against that rule when the bundle loads, and
   `DESIGN.md` lists the allowed selectors. A theme you write yourself is not validated, beyond
   the `@page` guard below, so it keeps working however you wrote it.
 - Copying a theme creates a new row. Templates keep pointing at the original: a copy does not
@@ -153,7 +235,8 @@ status and fix are in the [error-code table](troubleshooting.md#error-codes).
 PDF Studio writes the shell; the template supplies the body:
 
 - `index.html` — the composed document: head with `<meta charset="utf-8">`, the stylesheet
-  links, and the rendered template inside `<body>`.
+  links, and the rendered template inside `<body>`. A configured template logo is embedded here
+  as a validated `data:` image, not as a separate multipart part.
 - `global.css` — PDF Studio's print defaults: A4 portrait with 12 mm margins on every side.
 - `theme.css` — the theme's `css`, when the template has a readable theme.
 - `template.css` — the template's `css` field, when it is not empty.
@@ -175,7 +258,8 @@ Two safety rules apply to the template body before it is sent:
 - Anything that would make the engine fetch something is refused: a remote URL in an attribute
   or in a stylesheet (`src`, `href`, `srcset`, `url()`, `@import`) fails the whole generation.
   A `data:` image is allowed after its media type and base64 payload are validated; PNG, JPEG,
-  GIF, WEBP and AVIF only.
+  GIF, WEBP and AVIF only. The template logo uses the same validator and data URI rule, limited
+  to PNG or JPEG of at most 512 KiB.
 
 ## Fonts
 

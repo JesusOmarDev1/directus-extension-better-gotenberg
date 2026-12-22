@@ -16,6 +16,17 @@ export type CollectionTranslation = {
 	plural: string;
 };
 
+/** One Directus field condition, as stored in field metadata. */
+export type FieldCondition = {
+	name: string;
+	rule: Record<string, unknown>;
+	readonly?: boolean;
+	hidden?: boolean;
+	options?: Record<string, unknown>;
+	required?: boolean;
+	clear_hidden_value_on_save?: boolean;
+};
+
 /** One existing field, as far as the decision depends on it. */
 export type FieldSnapshot = {
 	type: string;
@@ -24,6 +35,7 @@ export type FieldSnapshot = {
 	options?: Record<string, unknown> | null;
 	note?: string | null;
 	translations?: readonly FieldTranslation[] | null;
+	conditions?: readonly FieldCondition[] | null;
 	searchable?: boolean;
 	hidden?: boolean;
 	readonly?: boolean;
@@ -31,6 +43,10 @@ export type FieldSnapshot = {
 	nullable?: boolean;
 	unique?: boolean;
 	indexed?: boolean;
+	/** Studio form width; `null` when the host reported none. */
+	width?: string | null;
+	/** Directus field order; `null` when the host reported none. */
+	sort?: number | null;
 };
 
 /** One existing collection, as far as the decision depends on it. */
@@ -67,6 +83,7 @@ export type DesiredField = {
 	special?: readonly string[];
 	note?: string;
 	translations?: readonly FieldTranslation[];
+	conditions?: readonly FieldCondition[];
 	required?: boolean;
 	nullable?: boolean;
 	hidden?: boolean;
@@ -78,6 +95,8 @@ export type DesiredField = {
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
 	width?: string;
+	/** Explicit Directus field order, used to place managed fields deterministically. */
+	sort?: number;
 };
 
 export type DesiredRelation = {
@@ -97,9 +116,14 @@ export type ThemeSeed = {
 
 export type DesiredCollection = {
 	collection: string;
+	/**
+	 * A collection Directus owns. Initialization never creates it and never rewrites its
+	 * metadata; it only adds or adopts the bundle's own fields.
+	 */
+	system?: boolean;
 	singleton: boolean;
-	icon: string;
-	note: string;
+	icon?: string;
+	note?: string;
 	translations?: readonly CollectionTranslation[];
 	sortField?: string;
 	fields: readonly DesiredField[];

@@ -1,55 +1,93 @@
 # Usage
 
-Every generation needs the same two things first:
+Every generation needs the same three things first:
 
-1. At least one row in `pdf_templates` with `collection` set to the collection you generate
-   from, and a body written with the [template syntax](template-syntax.md).
-2. A `pdf_settings` row with `gotenberg_url` pointing at your Gotenberg service.
+1. A row in `pdf_templates` with a body written with the [template syntax](template-syntax.md).
+2. That template assigned to the collection in its native configuration: **Settings → Data
+   Model → [collection] → Collection Configuration → PDF Template** (`Plantilla PDF`).
+3. A `pdf_settings` row with `gotenberg_url` pointing at your Gotenberg service.
 
-Exactly one template per collection is the normal case: none is
-`PDF_STUDIO_INVALID_CONFIGURATION` and more than one is too, until you select one explicitly
-with `?template=`.
+For the Studio entries there is one more per-collection switch: the collection's PDF Studio
+toggle (`directus_collections.pdf_studio_enabled`, off by default) must be on. Without it, and
+without a valid template assignment, **Preview**, **Download PDF**, merge and ZIP stay disabled in
+Studio with a localized explanation; the endpoint itself is unchanged and never reads the toggle.
 
-## Template names and selection
+There is no implicit choice: a collection with no assignment is
+`PDF_STUDIO_INVALID_CONFIGURATION`, even when it holds exactly one template.
 
-`pdf_templates.name` is a required, non-null, searchable field. It is presentation only:
-selectors in the item interface and the collection sidebar display the name and fall back to
+## Template names and assignment
+
+`pdf_templates.name` is a required, non-null, searchable field. It is presentation only: the
+collection's **PDF Template** selector lists all readable templates by name and falls back to
 `Template {id}` for legacy or malformed rows; resolution is always by template id, never by name.
 On upgrade, existing rows with a null or blank name are filled as `Template {id}` before the
 column becomes `NOT NULL`, so initialization never blocks on legacy data.
 
-The endpoint accepts `?template=<id>` on every route. Without it the template is resolved from
-the record's collection. An explicit selection wins: a template bound to another collection, or
-an id that is not readable, is treated as missing (`PDF_STUDIO_INVALID_CONFIGURATION`) and never
-falls back to the collection lookup.
+Follow [collection configuration](configuration.md#enable-pdf-studio-for-a-collection) to set the
+assignment. All Studio actions and endpoint routes use the saved ID; content editors cannot
+choose a replacement.
+
+The endpoint accepts `?template=<id>` on every route only as a restatement of the assignment: an
+id that matches the assigned template behaves like omitting the parameter, and any other value is
+refused with `PDF_STUDIO_REQUEST_INVALID` (400) before any template is read. The server reads the
+assignment and `pdf_settings` as instance configuration; the template, the theme, the template
+logo file and the records are still read with the signed-in user's permissions. A collection with
+no assignment, or an assigned template that is missing or unreadable for the requester, is
+`PDF_STUDIO_INVALID_CONFIGURATION` (500) and never falls back to another template.
+
+## Template logo
+
+A template can carry one optional logo selected in Directus Files on `pdf_templates.logo`. Write
+`{{logo}}` in the body, header or footer text where the logo should appear; see
+[template syntax](template-syntax.md#template-logo) and
+[configuration](configuration.md#template-logo). A template without a logo renders the marker
+empty and keeps its layout unchanged when the marker is absent.
+
+The configured file is read once per request under the requesting user's permissions, validated
+as PNG or JPEG up to 512 KiB with a matching declared MIME and signature, and embedded as a
+validated `data:` image in the HTML preview, single PDF, merged PDF and ZIP. A missing,
+unreadable or invalid logo fails with `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record
+is read; nothing is written to Directus Files or Folders.
 
 ## The Studio entries
 
-Both Studio entries call the endpoint with the signed-in user's permissions. They send
-`Directus-Locale` from the resolved Studio language (`es-MX` or `en-US`), and when a request
-fails they show the endpoint's own localized message (`errors[0].message`), including the JSON
-body of a failed download. Network or non-JSON failures keep the localized generic message, and
-a 404 carries the cached-extension refresh advisory described in
-[Item actions](item-actions.md#after-an-update). Nothing is written to Directus Files or
-Directus Folders.
+The item actions interface and the collection sidebar call the endpoint with the signed-in user's
+permissions. They send `Directus-Locale` from the resolved Studio language (`es-MX` or
+`en-US`), and when a request fails they show the endpoint's own localized message
+(`errors[0].message`), including the JSON body of a failed download. Network or non-JSON failures
+keep the localized generic message, and a 404 carries the cached-extension refresh advisory
+described in [Item actions](item-actions.md#after-an-update). Nothing is written to Directus
+Files or Directus Folders. The third Studio entry, `collection-template`, renders the **PDF
+Template** selector in a collection's configuration and writes only that collection's saved
+assignment (see [template names and assignment](#template-names-and-assignment)).
+
+The item actions and sidebar offer downloads only for a collection an administrator turned on
+(`directus_collections.pdf_studio_enabled`) and that has a valid template assignment; otherwise
+the buttons are disabled with a localized explanation. The toggle is a Studio-only switch: the
+endpoint never reads it, so the routes, statuses and error codes below are the same whatever it
+says. A collection that already had a template assigned keeps it, and stays off until it is
+turned on explicitly, one collection at a time.
 
 ### Item actions
 
 The optional **PDF Studio actions** alias presentation field adds **Preview** and **Download
-PDF** to a record page. It lists the readable templates of the record's collection with `id`,
-`name` and collection, displays them by name with the `Template {id}` fallback, and never picks
-one silently when several are readable. A selection made while editing is stored as the field
-default when the user is permitted to write field configuration. Setup, field options and
-removal are in [Item actions](item-actions.md).
+PDF** to a record page. Preview renders the generated PDF inside the dialog with a local
+PDF.js engine (one canvas and a selectable text layer, with page navigation, zoom, fit page
+and width, 90-degree rotation, download and open in new tab over the same blob); the server
+`GET /pdf-studio/preview/:collection/:id` route still renders HTML for API clients. There is no
+template picker: both actions request the record without a template query, and the endpoint's
+localized message is shown if the saved ID points to a missing or unreadable template.
+Setup and removal are in [Item actions](item-actions.md).
 
 ### Collection sidebar
 
 The **PDF** section of the native collection sidebar acts on the table selection:
 
-- It fetches the collection's readable templates, shows guidance when there are none, uses the
-  only readable template automatically, and asks you to choose when several are readable.
-  The chosen template is passed as `?template=<id>`, and downloads stay disabled until a template
-  is chosen.
+- It shows no template selector and sends no template query: both actions use the template
+  assigned to the collection in its configuration, and the endpoint's localized message is shown in
+  the section if the saved ID points to a missing or unreadable template.
+- It disables merge and ZIP with a localized explanation while the collection is turned off or has
+  no valid template assignment; the **Advanced** settings below keep working either way.
 - It shows how many records are selected and what each action produces: one merged PDF, or a
   ZIP with one PDF per selected record.
 - It disables downloads with an explanation when the selection exceeds the hard ceiling of 100
@@ -67,10 +105,13 @@ The endpoint is mounted at `/pdf-studio`.
 | `GET /pdf-studio/document/:collection?id=a&id=b` | one PDF for a single id, otherwise `application/zip` |
 | `GET /pdf-studio/document/:collection?id=a&id=b&output=merged` | one merged `application/pdf` for the selection |
 
-Every route accepts `?template=<id>`; without it the template is resolved from the record's
-collection. The document routes also accept `?output=zip` (the default) or `?output=merged`;
-`merged` combines a multi-record selection into one PDF. An unsupported output value is
-`PDF_STUDIO_REQUEST_INVALID`.
+Every route renders with the template assigned to the record's collection in its configuration.
+`?template=<id>` is accepted only when it matches that assignment; any other value is
+`PDF_STUDIO_REQUEST_INVALID` (400). The document routes also accept `?output=zip` (the default)
+or `?output=merged`; `merged` combines a multi-record selection into one PDF. An unsupported
+output value is `PDF_STUDIO_REQUEST_INVALID`. A configured template logo is validated once per
+request and rendered into the preview, single PDF, ZIP entries and merged PDF; an invalid logo is
+`PDF_STUDIO_INVALID_CONFIGURATION` (500).
 
 Failures answer in `en-US` unless the request carries a `Directus-Locale` header with a supported
 locale (`es-MX` or `en-US`). Directus does not send it by itself, so add it from your client:
@@ -108,7 +149,7 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices?id=42&id=43&output=merged"
 
-# Override the template for one request
+# Restate the collection's assigned template id (any other value is refused)
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices/42?template=7"
 ```

@@ -10,11 +10,9 @@ import {
 	advancedSettingsForm,
 	canSaveAdvancedSettings,
 	collectionDocumentUrl,
-	collectionTemplateSelection,
 	CollectionDocumentError,
 	dedupeLayoutsById,
 	exceedsBatchCeiling,
-	fetchCollectionTemplates,
 	loadAdvancedSettings,
 	requestCollectionDocument,
 	saveAdvancedSettings,
@@ -43,19 +41,16 @@ test('S18: the batch sidebar builds the authenticated collection document URL', 
 	);
 });
 
-test('S21: the collection document URL carries the selected template query parameter', () => {
+test('S3: the collection document URL never carries a template query parameter', () => {
 	assert.equal(
-		collectionDocumentUrl('invoices', ['r1', 'r2'], 'merged', '7'),
-		'/pdf-studio/document/invoices?id=r1,r2&output=merged&template=7',
+		collectionDocumentUrl('invoices', ['r1', 'r2'], 'merged'),
+		'/pdf-studio/document/invoices?id=r1,r2&output=merged',
 	);
 	assert.equal(
-		collectionDocumentUrl('invoices', ['r1'], 'zip', 'template/7'),
-		'/pdf-studio/document/invoices?id=r1&output=zip&template=template%2F7',
+		collectionDocumentUrl('invoices', ['r1'], 'zip'),
+		'/pdf-studio/document/invoices?id=r1&output=zip',
 	);
-	assert.equal(
-		collectionDocumentUrl('invoices', ['r1'], 'merged', ''),
-		'/pdf-studio/document/invoices?id=r1&output=merged',
-	);
+	assert.doesNotMatch(collectionDocumentUrl('invoices', ['r1'], 'merged'), /template=/);
 });
 
 test('S18: the batch sidebar requests a Blob and keeps the attachment filename', async () => {
@@ -80,7 +75,7 @@ test('S18: the batch sidebar requests a Blob and keeps the attachment filename',
 	assert.equal(result.blob.size, 4);
 });
 
-test('S21/S22: the sidebar document request uses the chosen template and sends Directus-Locale from the resolved locale', async () => {
+test('S3/S22: the sidebar document request sends no template query and sends Directus-Locale from the resolved locale', async () => {
 	const calls = [];
 	const api = {
 		async get(url, config) {
@@ -92,67 +87,18 @@ test('S21/S22: the sidebar document request uses the chosen template and sends D
 		},
 	};
 
-	await requestCollectionDocument(api, {
+	const result = await requestCollectionDocument(api, {
 		collection: 'invoices',
 		ids: ['r1', 'r2'],
 		output: 'merged',
-		templateId: '7',
 		locale: 'es-MX',
 	});
 
-	assert.equal(calls[0].url, '/pdf-studio/document/invoices?id=r1,r2&output=merged&template=7');
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, '/pdf-studio/document/invoices?id=r1,r2&output=merged');
+	assert.equal(calls[0].url.includes('template='), false, 'no template query is sent');
 	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
-});
-
-test('S21: templates are listed with id, name and collection, paginated and filtered to the collection client-side', async () => {
-	const calls = [];
-	const firstPage = Array.from({ length: 100 }, (unused, index) => ({
-		id: index + 1,
-		name: index === 0 ? 'Invoices' : null,
-		collection: 'invoices',
-	}));
-	const api = {
-		async get(url, config) {
-			calls.push({ url, config });
-			const { offset } = config.params;
-			if (offset === 0) {
-				return {
-					data: {
-						data: [...firstPage, { id: 999, name: 'Other', collection: 'quotes' }],
-						meta: { filter_count: 101 },
-					},
-				};
-			}
-
-			return {
-				data: {
-					data: [{ id: 101, name: null, collection: 'invoices' }],
-					meta: { filter_count: 101 },
-				},
-			};
-		},
-	};
-
-	const rows = await fetchCollectionTemplates(api, 'invoices');
-
-	assert.deepEqual(calls.map((call) => call.url), ['/items/pdf_templates', '/items/pdf_templates']);
-	assert.deepEqual(calls[0].config.params.fields, ['id', 'name', 'collection']);
-	assert.deepEqual(calls[0].config.params.filter, { collection: { _eq: 'invoices' } });
-	assert.deepEqual(calls.map((call) => call.config.params.offset), [0, 100]);
-	assert.equal(calls[0].config.params.limit, 100);
-	assert.equal(rows.length, 101);
-	assert.equal(rows.some((row) => row.id === 999), false, 'another collection is filtered out client-side');
-	assert.equal(rows[0].name, 'Invoices');
-	assert.equal(rows[100].id, 101);
-});
-
-test('S21: the sidebar auto-selects a single template and never guesses when several are available', () => {
-	assert.equal(collectionTemplateSelection([{ id: 11 }], ''), '11');
-	assert.equal(collectionTemplateSelection([{ id: 11 }], '99'), '11');
-	assert.equal(collectionTemplateSelection([{ id: 11 }, { id: 12 }], ''), '');
-	assert.equal(collectionTemplateSelection([{ id: 11 }, { id: 12 }], '12'), '12');
-	assert.equal(collectionTemplateSelection([{ id: 11 }, { id: 12 }], 'gone'), '');
-	assert.equal(collectionTemplateSelection([], '11'), '');
+	assert.equal(result.filename, 'acme-2-documents.pdf');
 });
 
 test('S23: the sidebar knows the hard batch ceiling', () => {
@@ -193,14 +139,10 @@ test('S22: sidebar failures keep the endpoint cause, including a Blob error body
 	);
 });
 
-test('S21/S22/S23/S24: the sidebar component wires template state, output summary, ceiling and localized errors', async () => {
+test('S3/S22/S23/S24: the sidebar component wires output summary, ceiling and localized errors without template state', async () => {
 	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
 
-	assert.match(source, /fetchCollectionTemplates/);
-	assert.match(source, /templateOptionLabel/);
-	assert.match(source, /layout\.pdf\.loading_templates/);
-	assert.match(source, /layout\.pdf\.no_templates/);
-	assert.match(source, /layout\.pdf\.template_list_failed/);
+	assert.doesNotMatch(source, /fetchCollectionTemplates|templateOptionLabel|collectionTemplateSelection|<select|template_label|choose_template|loading_templates|no_templates|template_list_failed|templatesLoading|selectedTemplate|\btemplates\b/);
 	assert.match(source, /layout\.pdf\.output_single/);
 	assert.match(source, /layout\.pdf\.output_merged/);
 	assert.match(source, /layout\.pdf\.output_zip/);
@@ -210,6 +152,14 @@ test('S21/S22/S23/S24: the sidebar component wires template state, output summar
 	assert.match(source, /serverMessage/);
 	assert.match(source, /useExtensions/);
 	assert.match(source, /directus_/);
+});
+
+test('S3: the sidebar surfaces the server localized failure in the alert and the error toast', async () => {
+	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
+
+	assert.match(source, /cause\.serverMessage/);
+	assert.match(source, /notifyToast\(stores, 'PDF Studio', error\.value, 'error'\)/);
+	assert.match(source, /role="alert"/);
 });
 
 const EMPTY_PASSES = {
@@ -406,8 +356,8 @@ test('S35: the advanced panel copy is pinned in both locales', () => {
 
 	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['en-US'], 'Advanced');
 	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['es-MX'], 'Avanzado');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['en-US'], 'Black and white');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['es-MX'], 'Blanco y negro');
+	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['en-US'], 'White/Black');
+	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['es-MX'], 'Blanco/Negro');
 	assert.equal(advancedCopy('en-US', 'layout.pdf.advanced.save'), 'Save');
 	assert.equal(advancedCopy('es-MX', 'layout.pdf.advanced.save'), 'Guardar');
 	assert.equal(advancedCopy('es_mx', 'layout.pdf.advanced.saved'), 'Configuración de generación guardada.');

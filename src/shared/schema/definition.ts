@@ -18,10 +18,15 @@ import type { DesiredField, DesiredRelation, DesiredSchema, ThemeSeed, Translati
  * fallback the same declaration is valid whether the operator ships `fonts/inter/` or
  * not, and the family is remappable from theme CSS by declaring `--font-inter` there.
  *
- * A preset sets `:root` custom properties plus the element rules the character needs
- * (`h1`… `h6`, `th`, `pre`/`code`, `table`). `assertPresetSeeds` refuses anything outside
- * that contract — `!important`, `@page`, an id, a class the bundle does not own — at
- * module load, so a bad seed cannot ship.
+ * A preset sets `:root` custom properties plus the element rules its character needs, and every
+ * preset carries a complete print stylesheet over the common HTML elements so a plain document
+ * is typeset without any template CSS (S1–S2): body, headings, paragraphs, emphasis, lists,
+ * code, blockquotes, figures, images, tables, the two shell wrappers and the optional
+ * `.pdf-note`, `.pdf-total` and `.pdf-status` classes. Every token a preset declares is consumed
+ * by its own stylesheet, and every legacy token keeps the value it shipped with, so an operator
+ * can rewrite any of them in the **CSS** field. `assertPresetSeeds` refuses anything outside
+ * that contract — `!important`, `@page`, an id, a class the bundle does not own — at module
+ * load, so a bad seed cannot ship.
  */
 export const THEME_SEEDS: readonly ThemeSeed[] = [
 	{
@@ -33,6 +38,125 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
   --pdf-heading-transform: uppercase;
   --pdf-heading-letter-spacing: 0.04em;
   --pdf-table-border: 1px solid #d5dbe3;
+  --pdf-ink: #16202e;
+  --pdf-muted: #55637a;
+  --pdf-rule: #c5d0de;
+  --pdf-shade: #eef2f7;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
+}
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 9.5pt;
+  line-height: 1.38;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 14pt 0 6pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  break-after: avoid;
+}
+h1 {
+  font-size: 16pt;
+  padding-bottom: 4pt;
+  border-bottom: 2pt solid var(--pdf-accent);
+}
+h2 {
+  font-size: 12pt;
+  padding-bottom: 3pt;
+  border-bottom: 1px solid var(--pdf-rule);
+}
+h3 { font-size: 10.5pt; }
+h4, h5, h6 { font-size: 9pt; color: var(--pdf-muted); }
+p { margin: 0 0 6pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 7pt; padding-left: 15pt; }
+li { margin: 0 0 2pt; }
+blockquote {
+  margin: 8pt 0;
+  padding: 5pt 9pt;
+  border-left: 2pt solid var(--pdf-accent);
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 10pt 0; border: 0; border-top: 1px solid var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 8.5pt;
+  padding: 1pt 3pt;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  border-radius: 2px;
+}
+pre {
+  margin: 8pt 0;
+  padding: 7pt 9pt;
+  font-family: var(--pdf-code-family);
+  font-size: 8.5pt;
+  line-height: 1.35;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  border-left: 2pt solid var(--pdf-accent);
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+figure { margin: 9pt 0; break-inside: avoid; }
+figcaption { margin-top: 3pt; font-size: 8pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); }
+table {
+  width: 100%;
+  margin: 8pt 0 10pt;
+  border-collapse: collapse;
+  font-size: 9pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 4pt 6pt;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  letter-spacing: 0.02em;
+  border: var(--pdf-table-border);
+  border-color: #ffffff;
+  vertical-align: bottom;
+}
+td {
+  padding: 4pt 6pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 7.5pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 2pt; }
+.pdf-studio-footer { padding-top: 2pt; }
+.pdf-note { margin: 6pt 0; font-size: 8pt; color: var(--pdf-muted); }
+.pdf-total { margin: 6pt 0; font-size: 10pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 1pt 5pt;
+  border: 1pt solid var(--pdf-accent);
+  color: var(--pdf-accent);
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }`,
 	},
 	{
@@ -44,6 +168,132 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
   --pdf-heading-transform: lowercase;
   --pdf-heading-letter-spacing: 0.01em;
   --pdf-table-border: 1px solid #ddd6fe;
+  --pdf-ink: #241a34;
+  --pdf-muted: #6b5f80;
+  --pdf-rule: var(--pdf-table-border);
+  --pdf-stripe: #f3edff;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
+}
+/* Modern tables are borderless and striped; the legacy table-border token stays consumed
+   as the hairline under rules and around the header and footer blocks. */
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 10.5pt;
+  line-height: 1.65;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 20pt 0 10pt;
+  color: var(--pdf-accent);
+  font-weight: 800;
+  line-height: 1.1;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  break-after: avoid;
+}
+h1 { font-size: 26pt; }
+h2 { font-size: 16pt; padding-left: 10pt; border-left: 4pt solid var(--pdf-accent); }
+h3 { font-size: 12.5pt; }
+h4, h5, h6 { font-size: 10.5pt; color: var(--pdf-ink); }
+p { margin: 0 0 10pt; orphans: 3; widows: 3; }
+strong { font-weight: 800; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 10pt; padding-left: 18pt; }
+ul { list-style-type: square; }
+li { margin: 0 0 4pt; }
+blockquote {
+  margin: 12pt 0;
+  padding: 2pt 0 2pt 14pt;
+  border-left: 4pt solid var(--pdf-accent);
+  font-size: 11pt;
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a {
+  color: var(--pdf-accent);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1pt solid var(--pdf-accent);
+}
+hr { margin: 16pt 0; border: 0; border-top: var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  padding: 1.5pt 4pt;
+  background: var(--pdf-stripe);
+  color: #4c1d95;
+  border-radius: 3px;
+}
+pre {
+  margin: 12pt 0;
+  padding: 10pt 12pt;
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  line-height: 1.5;
+  background: var(--pdf-stripe);
+  border-left: 4pt solid var(--pdf-accent);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; background: transparent; border-radius: 0; font-size: inherit; }
+figure { margin: 14pt 0; break-inside: avoid; }
+figcaption { margin-top: 6pt; font-size: 8.5pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border-radius: 4px; }
+table {
+  width: 100%;
+  margin: 12pt 0 16pt;
+  border-collapse: collapse;
+  border: 0;
+  font-size: 9.5pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 0 12pt 8pt;
+  border: 0;
+  color: var(--pdf-accent);
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+td {
+  padding: 9pt 12pt;
+  border: 0;
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-stripe); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header {
+  padding-bottom: 4pt;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pdf-studio-footer { padding-top: 4pt; }
+.pdf-note { margin: 8pt 0; font-size: 8.5pt; color: var(--pdf-muted); }
+.pdf-total { margin: 8pt 0; font-size: 12pt; font-weight: 800; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 2pt 8pt;
+  border-radius: 999px;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }`,
 	},
 	{
@@ -55,6 +305,118 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
   --pdf-heading-transform: none;
   --pdf-table-border: 1px solid #c6d3f0;
   --pdf-table-header-background: #eaf0fb;
+  --pdf-ink: #161a22;
+  --pdf-muted: #52607a;
+  --pdf-rule: #d5deee;
+  --pdf-shade: #f4f8ff;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
+}
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 10pt;
+  line-height: 1.5;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 16pt 0 7pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: var(--pdf-heading-transform);
+  break-after: avoid;
+}
+h1 {
+  font-size: 17pt;
+  padding-bottom: 5pt;
+  border-bottom: 1px solid var(--pdf-rule);
+}
+h2 { font-size: 13pt; }
+h3 { font-size: 11pt; }
+h4, h5, h6 { font-size: 9.5pt; color: var(--pdf-muted); }
+p { margin: 0 0 7pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+li { margin: 0 0 3pt; }
+blockquote {
+  margin: 10pt 0;
+  padding: 6pt 10pt;
+  border-left: 3pt solid var(--pdf-accent);
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 12pt 0; border: 0; border-top: 1px solid var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 8.5pt;
+  padding: 1pt 3pt;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  border-radius: 2px;
+}
+pre {
+  margin: 9pt 0;
+  padding: 8pt 10pt;
+  font-family: var(--pdf-code-family);
+  font-size: 8.5pt;
+  line-height: 1.4;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  border-left: 3pt solid var(--pdf-accent);
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+figure { margin: 10pt 0; break-inside: avoid; }
+figcaption { margin-top: 4pt; font-size: 8pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); }
+table {
+  width: 100%;
+  margin: 10pt 0 12pt;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 5pt 7pt;
+  background: var(--pdf-table-header-background);
+  color: var(--pdf-accent);
+  font-weight: 700;
+  text-align: left;
+  border: var(--pdf-table-border);
+  border-bottom: 1.5pt solid var(--pdf-accent);
+  vertical-align: bottom;
+}
+td {
+  padding: 5pt 7pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 3pt; }
+.pdf-studio-footer { padding-top: 3pt; }
+.pdf-note { margin: 7pt 0; font-size: 8.5pt; color: var(--pdf-muted); }
+.pdf-total { margin: 7pt 0; font-size: 11pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 1pt 6pt;
+  background: var(--pdf-table-header-background);
+  color: var(--pdf-accent);
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }`,
 	},
 	{
@@ -65,8 +427,114 @@ export const THEME_SEEDS: readonly ThemeSeed[] = [
   --pdf-accent: #15803d;
   --pdf-heading-transform: none;
   --pdf-table-border: 1px solid #d1e7dd;
+  --pdf-ink: #16241b;
+  --pdf-muted: #5b6f60;
+  --pdf-rule: #dbeade;
+  --pdf-shade: #f1f9f2;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
-td, th { padding: 9pt 10pt; }`,
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 10.5pt;
+  line-height: 1.7;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 18pt 0 9pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: var(--pdf-heading-transform);
+  break-after: avoid;
+}
+h1 { font-size: 19pt; }
+h2 { font-size: 13.5pt; }
+h3 { font-size: 11.5pt; }
+h4, h5, h6 { font-size: 10pt; color: var(--pdf-muted); }
+p { margin: 0 0 9pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 10pt; padding-left: 18pt; }
+li { margin: 0 0 4pt; }
+blockquote {
+  margin: 12pt 0;
+  padding: 8pt 12pt;
+  border-left: 3pt solid var(--pdf-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 14pt 0; border: 0; border-top: 1px solid var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  padding: 1pt 4pt;
+  background: var(--pdf-shade);
+  border-radius: 3px;
+}
+pre {
+  margin: 10pt 0;
+  padding: 9pt 12pt;
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  line-height: 1.45;
+  background: var(--pdf-shade);
+  border-left: 3pt solid var(--pdf-accent);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; background: transparent; border-radius: 0; font-size: inherit; }
+figure { margin: 12pt 0; break-inside: avoid; }
+figcaption { margin-top: 5pt; font-size: 8.5pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border-radius: 6px; }
+table {
+  width: 100%;
+  margin: 11pt 0 14pt;
+  border-collapse: collapse;
+  font-size: 10pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 9pt 10pt;
+  background: var(--pdf-shade);
+  color: var(--pdf-accent);
+  font-weight: 700;
+  text-align: left;
+  border: var(--pdf-table-border);
+  vertical-align: bottom;
+}
+td {
+  padding: 9pt 10pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8.5pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 3pt; }
+.pdf-studio-footer { padding-top: 3pt; }
+.pdf-note { margin: 9pt 0; font-size: 9pt; color: var(--pdf-muted); }
+.pdf-total { margin: 9pt 0; font-size: 12pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 2pt 9pt;
+  border-radius: 999px;
+  background: var(--pdf-shade);
+  color: var(--pdf-accent);
+  font-size: 8pt;
+  font-weight: 700;
+}`,
 	},
 	{
 		name: 'Playful',
@@ -77,9 +545,119 @@ td, th { padding: 9pt 10pt; }`,
   --pdf-heading-transform: none;
   --pdf-heading-letter-spacing: -0.01em;
   --pdf-table-border: 1px solid #fcd9a8;
+  --pdf-ink: #2b1c0c;
+  --pdf-muted: #7a5a35;
+  --pdf-rule: #f6e2c8;
+  --pdf-shade: #fff6ea;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
-h1, h2, h3, h4, h5, h6 { font-weight: 700; }
-table { border-collapse: separate; border-spacing: 0; border-radius: 10px; overflow: hidden; }`,
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 11pt;
+  line-height: 1.6;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 18pt 0 9pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  break-after: avoid;
+}
+h1 { font-size: 22pt; }
+h2 { font-size: 15pt; }
+h3 { font-size: 12.5pt; }
+h4, h5, h6 { font-size: 11pt; color: var(--pdf-muted); }
+p { margin: 0 0 9pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 10pt; padding-left: 18pt; }
+ul { list-style-type: circle; }
+li { margin: 0 0 4pt; }
+blockquote {
+  margin: 12pt 0;
+  padding: 8pt 12pt;
+  border: 1px dashed var(--pdf-accent);
+  border-radius: 8px;
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); font-weight: 600; text-decoration: underline; }
+hr { margin: 14pt 0; border: 0; border-top: 2pt dotted var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  padding: 1.5pt 4pt;
+  background: var(--pdf-shade);
+  border-radius: 4px;
+}
+pre {
+  margin: 11pt 0;
+  padding: 10pt 12pt;
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  line-height: 1.5;
+  background: var(--pdf-shade);
+  border: 1px dashed var(--pdf-rule);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; background: transparent; border-radius: 0; font-size: inherit; }
+figure { margin: 12pt 0; break-inside: avoid; }
+figcaption { margin-top: 5pt; font-size: 8.5pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); border-radius: 8px; }
+table {
+  width: 100%;
+  margin: 12pt 0 14pt;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 10pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 6pt 9pt;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  border: var(--pdf-table-border);
+  vertical-align: bottom;
+}
+td {
+  padding: 6pt 9pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8.5pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 3pt; }
+.pdf-studio-footer { padding-top: 3pt; }
+.pdf-note { margin: 8pt 0; font-size: 9pt; color: var(--pdf-muted); }
+.pdf-total { margin: 8pt 0; font-size: 12.5pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 2pt 9pt;
+  border-radius: 999px;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-size: 8pt;
+  font-weight: 700;
+}`,
 	},
 	{
 		name: 'Editorial',
@@ -90,8 +668,120 @@ table { border-collapse: separate; border-spacing: 0; border-radius: 10px; overf
   --pdf-heading-transform: none;
   --pdf-heading-font-style: italic;
   --pdf-table-border: 1px solid #e4dbd0;
+  --pdf-ink: #2b2318;
+  --pdf-muted: #6e6154;
+  --pdf-rule: #ece5dc;
+  --pdf-shade: #faf7f2;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
-h1, h2, h3 { font-style: italic; }`,
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 10.5pt;
+  line-height: 1.55;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 15pt 0 7pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  font-style: var(--pdf-heading-font-style);
+  line-height: 1.25;
+  text-transform: var(--pdf-heading-transform);
+  break-after: avoid;
+}
+h1 {
+  font-size: 20pt;
+  padding-bottom: 4pt;
+  border-bottom: 0.5pt solid var(--pdf-rule);
+}
+h2 { font-size: 14pt; }
+h3 { font-size: 11.5pt; }
+h4, h5, h6 { font-size: 10pt; color: var(--pdf-muted); }
+p { margin: 0 0 8pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+li { margin: 0 0 3pt; }
+blockquote {
+  margin: 12pt 0;
+  padding: 0 0 0 12pt;
+  border-left: 0.5pt solid var(--pdf-accent);
+  color: var(--pdf-muted);
+  font-style: italic;
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 13pt 0; border: 0; border-top: 0.5pt solid var(--pdf-rule); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 9pt;
+  padding: 1pt 3pt;
+  background: var(--pdf-shade);
+  border-radius: 2px;
+}
+pre {
+  margin: 10pt 0;
+  padding: 9pt 11pt;
+  font-family: var(--pdf-code-family);
+  font-size: 8.5pt;
+  line-height: 1.45;
+  background: var(--pdf-shade);
+  border-left: 0.5pt solid var(--pdf-accent);
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; background: transparent; font-size: inherit; }
+figure { margin: 11pt 0; break-inside: avoid; }
+figcaption { margin-top: 4pt; font-size: 8.5pt; color: var(--pdf-muted); font-style: italic; }
+img { max-width: 100%; height: auto; border: 0.5pt solid var(--pdf-rule); }
+table {
+  width: 100%;
+  margin: 11pt 0 13pt;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 5pt 7pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  text-align: left;
+  border: 0;
+  border-top: 0.5pt solid var(--pdf-accent);
+  border-bottom: 0.5pt solid var(--pdf-accent);
+  vertical-align: bottom;
+}
+td {
+  padding: 5pt 7pt;
+  border: 0;
+  border-bottom: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8pt;
+  font-style: italic;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 3pt; }
+.pdf-studio-footer { padding-top: 3pt; }
+.pdf-note { margin: 8pt 0; font-size: 8.5pt; font-style: italic; color: var(--pdf-muted); }
+.pdf-total { margin: 8pt 0; font-size: 12pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 1pt 6pt;
+  border: 0.5pt solid var(--pdf-accent);
+  color: var(--pdf-accent);
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}`,
 	},
 	{
 		name: 'Executive',
@@ -102,8 +792,134 @@ h1, h2, h3 { font-style: italic; }`,
   --pdf-heading-transform: uppercase;
   --pdf-heading-letter-spacing: 0.1em;
   --pdf-table-border: 1px solid #ccd2e0;
+  --pdf-ink: #10141f;
+  --pdf-muted: #4d566b;
+  --pdf-rule: #c3c9d8;
+  --pdf-shade: #f0f2f7;
+  --pdf-code-family: "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
-h1, h2, h3, h4, h5, h6 { font-weight: 900; }`,
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 9.5pt;
+  line-height: 1.32;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 16pt 0 6pt;
+  color: var(--pdf-accent);
+  font-weight: 900;
+  line-height: 1.15;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  break-after: avoid;
+}
+h1 {
+  font-size: 15pt;
+  padding-bottom: 4pt;
+  border-bottom: 1.5pt solid var(--pdf-accent);
+}
+h2 { font-size: 11.5pt; }
+h3 { font-size: 10pt; }
+h4, h5, h6 { font-size: 8.5pt; color: var(--pdf-muted); }
+p { margin: 0 0 6pt; orphans: 3; widows: 3; }
+strong { font-weight: 900; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 7pt; padding-left: 14pt; }
+li { margin: 0 0 2pt; }
+blockquote {
+  margin: 9pt 0;
+  padding: 5pt 9pt;
+  border-left: 3pt solid var(--pdf-accent);
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); font-weight: 700; text-decoration: none; border-bottom: 1pt solid var(--pdf-accent); }
+hr { margin: 11pt 0; border: 0; border-top: 1.5pt solid var(--pdf-accent); }
+code {
+  font-family: var(--pdf-code-family);
+  font-size: 8pt;
+  padding: 1pt 3pt;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  border-radius: 2px;
+}
+pre {
+  margin: 9pt 0;
+  padding: 7pt 9pt;
+  font-family: var(--pdf-code-family);
+  font-size: 8pt;
+  line-height: 1.35;
+  background: var(--pdf-shade);
+  border-left: 3pt solid var(--pdf-accent);
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+figure { margin: 9pt 0; break-inside: avoid; }
+figcaption { margin-top: 3pt; font-size: 7.5pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); }
+table {
+  width: 100%;
+  margin: 8pt 0 11pt;
+  border-collapse: collapse;
+  font-size: 8.5pt;
+}
+thead { display: table-header-group; }
+tbody { border-top: 1.5pt solid var(--pdf-accent); }
+th {
+  padding: 4pt 6pt;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 7.5pt;
+  text-align: left;
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  text-transform: var(--pdf-heading-transform);
+  border: 0;
+  vertical-align: bottom;
+}
+td {
+  padding: 4pt 6pt;
+  border: 0;
+  border-bottom: var(--pdf-table-border);
+  vertical-align: top;
+}
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 2pt; }
+.pdf-studio-footer { padding-top: 2pt; }
+.pdf-note { margin: 6pt 0; font-size: 8pt; color: var(--pdf-muted); }
+.pdf-total {
+  margin: 6pt 0;
+  font-size: 11pt;
+  font-weight: 900;
+  color: var(--pdf-accent);
+  text-align: right;
+  text-transform: var(--pdf-heading-transform);
+  letter-spacing: var(--pdf-heading-letter-spacing);
+}
+.pdf-status {
+  display: inline-block;
+  padding: 1pt 6pt;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-size: 7pt;
+  font-weight: 900;
+  letter-spacing: var(--pdf-heading-letter-spacing);
+  text-transform: var(--pdf-heading-transform);
+}`,
 	},
 	{
 		name: 'Technical',
@@ -113,17 +929,115 @@ h1, h2, h3, h4, h5, h6 { font-weight: 900; }`,
   --pdf-accent: #334155;
   --pdf-heading-transform: none;
   --pdf-table-border: 1px solid #e2e8f0;
+  --pdf-ink: #0f172a;
+  --pdf-muted: #64748b;
+  --pdf-rule: #e2e8f0;
+  --pdf-shade: #f1f5f9;
 }
-table { border-collapse: collapse; font-size: 9.5pt; }
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 9pt;
+  line-height: 1.45;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 12pt 0 5pt;
+  color: var(--pdf-accent);
+  font-weight: 600;
+  line-height: 1.2;
+  text-transform: var(--pdf-heading-transform);
+  break-after: avoid;
+}
+h1 { font-size: 14pt; }
+h2 { font-size: 11pt; }
+h3 { font-size: 9.5pt; }
+h4, h5, h6 { font-size: 8.5pt; color: var(--pdf-muted); }
+p { margin: 0 0 5pt; orphans: 3; widows: 3; }
+strong { font-weight: 600; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 5pt; padding-left: 14pt; }
+li { margin: 0; }
+blockquote {
+  margin: 7pt 0;
+  padding: 4pt 8pt;
+  border-left: 2pt solid var(--pdf-accent);
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 8pt 0; border: 0; border-top: 1px solid var(--pdf-rule); }
+code {
+  font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+  font-size: 8pt;
+  padding: 1pt 3pt;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+}
+pre {
+  margin: 7pt 0;
+  padding: 6pt 8pt;
+  font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+  font-size: 8pt;
+  line-height: 1.4;
+  background: var(--pdf-shade);
+  border: 1px solid var(--pdf-rule);
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+figure { margin: 8pt 0; break-inside: avoid; }
+figcaption { margin-top: 3pt; font-size: 7.5pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); }
+table {
+  width: 100%;
+  margin: 7pt 0 9pt;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+}
+thead { display: table-header-group; }
 th {
   font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   text-align: left;
+  padding: 2.5pt 5pt;
+  background: var(--pdf-shade);
+  color: var(--pdf-accent);
+  border: var(--pdf-table-border);
+  vertical-align: bottom;
 }
-td, th { padding: 2.5pt 5pt; }
-code { font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace; }`,
+td {
+  padding: 2.5pt 5pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
+  font-size: 7pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 2pt; }
+.pdf-studio-footer { padding-top: 2pt; }
+.pdf-note { margin: 5pt 0; font-size: 7.5pt; color: var(--pdf-muted); }
+.pdf-total { margin: 5pt 0; font-size: 9.5pt; font-weight: 600; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 1pt 4pt;
+  border: 1px solid var(--pdf-accent);
+  color: var(--pdf-accent);
+  font-size: 7pt;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}`,
 	},
 	{
 		name: 'Software',
@@ -133,15 +1047,108 @@ code { font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospac
   --pdf-accent: #0f766e;
   --pdf-heading-transform: none;
   --pdf-table-border: 1px solid #ccfbf1;
+  --pdf-ink: #10201f;
+  --pdf-muted: #4b6663;
+  --pdf-rule: #ccece7;
+  --pdf-shade: #effbf9;
 }
+body {
+  margin: 0;
+  font-family: var(--pdf-font-family);
+  font-size: 9.5pt;
+  line-height: 1.62;
+  color: var(--pdf-ink);
+  background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin: 16pt 0 8pt;
+  color: var(--pdf-accent);
+  font-weight: 700;
+  line-height: 1.22;
+  text-transform: var(--pdf-heading-transform);
+  break-after: avoid;
+}
+h1 {
+  font-size: 18pt;
+  padding-bottom: 4pt;
+  border-bottom: 1px solid var(--pdf-rule);
+}
+h2 { font-size: 13pt; }
+h3 { font-size: 10.5pt; }
+h4, h5, h6 { font-size: 9.5pt; color: var(--pdf-muted); }
+p { margin: 0 0 8pt; orphans: 3; widows: 3; }
+strong { font-weight: 700; color: var(--pdf-accent); }
+em { font-style: italic; }
+ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+li { margin: 0 0 3pt; }
+blockquote {
+  margin: 10pt 0;
+  padding: 6pt 10pt;
+  border-left: 3pt solid var(--pdf-accent);
+  background: var(--pdf-shade);
+  color: var(--pdf-muted);
+  break-inside: avoid;
+}
+a { color: var(--pdf-accent); text-decoration: underline; }
+hr { margin: 12pt 0; border: 0; border-top: 1px solid var(--pdf-rule); }
 pre, code {
   font-family: var(--font-jetbrains-mono, "JetBrains Mono"), monospace;
   background: #0f172a;
   color: #e2e8f0;
+  font-size: 8.5pt;
   padding: 0.4em;
   border-radius: 4px;
 }
-pre { overflow-x: auto; }
+pre { margin: 10pt 0; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; break-inside: avoid; }
+code { padding: 0.15em 0.35em; }
+pre code { padding: 0; background: transparent; color: inherit; border-radius: 0; font-size: inherit; }
+figure { margin: 11pt 0; break-inside: avoid; }
+figcaption { margin-top: 4pt; font-size: 8pt; color: var(--pdf-muted); }
+img { max-width: 100%; height: auto; border: 1px solid var(--pdf-rule); border-radius: 4px; }
+table {
+  width: 100%;
+  margin: 10pt 0 12pt;
+  border-collapse: collapse;
+  font-size: 9pt;
+}
+thead { display: table-header-group; }
+th {
+  padding: 4pt 7pt;
+  background: var(--pdf-shade);
+  color: var(--pdf-accent);
+  font-weight: 700;
+  text-align: left;
+  border: var(--pdf-table-border);
+  vertical-align: bottom;
+}
+td {
+  padding: 4pt 7pt;
+  border: var(--pdf-table-border);
+  vertical-align: top;
+}
+tbody tr:nth-child(even) { background: var(--pdf-shade); }
+tr { break-inside: avoid; }
+.pdf-studio-header, .pdf-studio-footer {
+  font-family: var(--pdf-font-family);
+  font-size: 8pt;
+  color: var(--pdf-muted);
+}
+.pdf-studio-header { padding-bottom: 3pt; }
+.pdf-studio-footer { padding-top: 3pt; }
+.pdf-note { margin: 7pt 0; font-size: 8pt; color: var(--pdf-muted); }
+.pdf-total { margin: 7pt 0; font-size: 11pt; font-weight: 700; color: var(--pdf-accent); text-align: right; }
+.pdf-status {
+  display: inline-block;
+  padding: 1.5pt 7pt;
+  border-radius: 4px;
+  background: var(--pdf-accent);
+  color: #ffffff;
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
 /* A numeric cell that should align with its neighbours: <td class="num">. \`.num\` is the
    template's own class, so this preset leaves it alone -- add td.num { text-align: right; }
    to template.css. */`,
@@ -176,6 +1183,9 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Modo de color': 'Color mode',
 	'Optimizar PDF': 'Optimize PDF',
 	'Pases de optimización': 'Optimization passes',
+	'Plantilla PDF': 'PDF Template',
+	'Activar PDF Studio': 'Enable PDF Studio',
+	'Acciones de PDF Studio': 'PDF Studio actions',
 };
 
 function fieldTranslation(translation: string): readonly { language: string; translation: string }[] {
@@ -210,11 +1220,7 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Nombre visible de la plantilla en los selectores y en la interfaz del elemento. Es obligatorio y no cambia el contenido del PDF.',
 		'Visible template name in selectors and the item interface. Required; it does not change the PDF content.',
 	],
-	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],	'pdf_studio.field.templates.collection.note': [
-		'Colección cuyos registros usa esta plantilla.',
-		'Collection whose records this template uses.',
-	],
-	'pdf_studio.field.templates.collection.placeholder': ['Ej. invoices', 'e.g. invoices'],
+	'pdf_studio.field.templates.name.placeholder': ['Ej. Facturas', 'e.g. Invoices'],
 	'pdf_studio.field.templates.html.note': [
 		'HTML de la plantilla, con la sintaxis de PDF Studio.',
 		'Template HTML using the PDF Studio syntax.',
@@ -234,6 +1240,10 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	'pdf_studio.field.templates.footer_html.placeholder': ['HTML opcional del pie', 'Optional footer HTML'],
 	'pdf_studio.field.templates.theme.note': ['Tema aplicado a la plantilla.', 'Theme applied to the template.'],
 	'pdf_studio.field.templates.theme.placeholder': ['Selecciona un tema', 'Select a theme'],
+	'pdf_studio.field.templates.logo.note': [
+		'Logo opcional de la plantilla, elegido de Directus Files (puede reutilizar un archivo existente). Las plantillas sin logo no cambian.',
+		'Optional template logo selected from Directus Files (an existing file can be reused). Templates without a logo are unchanged.',
+	],
 	'pdf_studio.field.themes.name.placeholder': ['Ej. Tema corporativo', 'e.g. Corporate theme'],
 	'pdf_studio.field.themes.description.placeholder': [
 		'Describe cuándo usar este tema',
@@ -261,6 +1271,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Seconds a single Gotenberg conversion may take.',
 	],
 	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
+	'pdf_studio.field.settings.color_mode.color': ['Color', 'Color'],
+	'pdf_studio.field.settings.color_mode.gray': ['Blanco/Negro', 'White/Black'],
 	'pdf_studio.field.settings.color_mode.note': [
 		'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.',
 		'Color mode of generated PDFs. "gray" converts every color to grayscale; "color" keeps the original colors.',
@@ -278,6 +1290,7 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	// that left the whole settings form blank (L38). vue-i18n's literal interpolation
 	// ({'{'} / {'}'}) renders the braces as text.
 	'pdf_studio.field.settings.optimize_passes.placeholder': ["{'{'}\"dedup\": true{'}'}", "{'{'}\"dedup\": true{'}'}"],
+	'pdf_studio.field.collections.divider.title': ['Acciones de PDF Studio', 'PDF Studio actions'],
 };
 
 export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TRANSLATION_TEXT).flatMap(([key, [es, en]]) => [
@@ -364,10 +1377,11 @@ function userAuditRelations(collection: string): readonly DesiredRelation[] {
 /**
  * The schema S3 requires, and nothing more.
  *
- * Three collections, named fields only, one relation (`pdf_templates.theme` →
- * `pdf_themes`), no approval workflow, no per-user settings, no history collection.
- * A field the bundle needs later is a deliberate change to this constant, not a
- * silent extension of it.
+ * Three collections, named fields only, the theme relation (`pdf_templates.theme` →
+ * `pdf_themes`), the optional logo relation (`pdf_templates.logo` → `directus_files`,
+ * SET NULL on delete) and the user audit relations; no approval workflow, no per-user
+ * settings, no history collection. A field the bundle needs later is a deliberate
+ * change to this constant, not a silent extension of it.
  */
 export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 	{
@@ -403,17 +1417,6 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				searchable: true,
 				note: tr('pdf_studio.field.templates.name.required_note'),
 				translations: fieldTranslation('Nombre de la plantilla'),
-			},
-			{
-				field: 'collection',
-				type: 'string',
-				interface: 'input',
-				options: { iconRight: 'folder', placeholder: tr('pdf_studio.field.templates.collection.placeholder') },
-				required: true,
-				nullable: false,
-				indexed: true,
-				note: tr('pdf_studio.field.templates.collection.note'),
-				translations: fieldTranslation('Colección'),
 			},
 			{
 				field: 'html',
@@ -465,10 +1468,27 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				note: tr('pdf_studio.field.templates.theme.note'),
 				translations: fieldTranslation('Tema'),
 			},
+			{
+				field: 'logo',
+				type: 'uuid',
+				interface: 'file-image',
+				special: ['file'],
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.templates.logo.note'),
+				translations: fieldTranslation('Logo'),
+			},
 			...auditFields(),
 		],
 		relations: [
 			{ collection: 'pdf_templates', field: 'theme', relatedCollection: 'pdf_themes' },
+			{
+				collection: 'pdf_templates',
+				field: 'logo',
+				relatedCollection: 'directus_files',
+				onDelete: 'SET NULL',
+				onUpdate: 'NO ACTION',
+			},
 			...userAuditRelations('pdf_templates'),
 		],
 	},
@@ -598,8 +1618,8 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				interface: 'select-radio',
 				options: {
 					choices: [
-						{ text: 'Color', value: 'color' },
-						{ text: 'Gray', value: 'gray' },
+						{ text: tr('pdf_studio.field.settings.color_mode.color'), value: 'color' },
+						{ text: tr('pdf_studio.field.settings.color_mode.gray'), value: 'gray' },
 					],
 				},
 				defaultValue: null,
@@ -632,5 +1652,74 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			...auditFields(),
 		],
 		relations: [...userAuditRelations('pdf_settings')],
+	},
+];
+
+/**
+ * The fields Directus's own collection metadata carries (S1–S2).
+ *
+ * They live on `directus_collections` rather than in an owned collection because the
+ * toggle and assignment belong to the collection: Studio shows them in "Collection
+ * Settings" and the native Guardar button persists them with the rest of the collection
+ * meta. The divider groups the toggle and the selector under the PDF Studio icon.
+ */
+export const COLLECTION_DIVIDER_FIELD = 'pdf_studio_divider';
+export const COLLECTION_ENABLED_FIELD = 'pdf_studio_enabled';
+export const COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template';
+
+/** The one interface allowed to edit the assignment (S1). */
+export const COLLECTION_TEMPLATE_INTERFACE = 'pdf-studio-collection-template';
+
+/**
+ * The bundle's part of a collection Directus owns.
+ *
+ * A system collection is never created, recreated or described by initialization: the
+ * planner only adds the missing fields or adopts existing ones, keeping every other
+ * metadata value and the stored assignment. The selector is disabled natively while the
+ * toggle is off, which leaves the saved assignment untouched. There is no relation and
+ * no foreign key, so an assignment pointing at a deleted template is refused at
+ * generation time instead of vanishing silently (S2).
+ */
+export const SYSTEM_SCHEMA: DesiredSchema = [
+	{
+		collection: 'directus_collections',
+		system: true,
+		singleton: false,
+		fields: [
+			{
+				field: COLLECTION_DIVIDER_FIELD,
+				type: 'alias',
+				interface: 'presentation-divider',
+				special: ['alias', 'no-data'],
+				options: { icon: 'picture_as_pdf', title: tr('pdf_studio.field.collections.divider.title') },
+				translations: fieldTranslation('Acciones de PDF Studio'),
+				sort: 100,
+			},
+			{
+				field: COLLECTION_ENABLED_FIELD,
+				type: 'boolean',
+				interface: 'boolean',
+				special: ['cast-boolean'],
+				defaultValue: false,
+				nullable: false,
+				translations: fieldTranslation('Activar PDF Studio'),
+				sort: 101,
+			},
+			{
+				field: COLLECTION_TEMPLATE_FIELD,
+				type: 'integer',
+				interface: COLLECTION_TEMPLATE_INTERFACE,
+				nullable: true,
+				translations: fieldTranslation('Plantilla PDF'),
+				sort: 102,
+				conditions: [
+					{
+						name: COLLECTION_ENABLED_FIELD,
+						rule: { [COLLECTION_ENABLED_FIELD]: { _neq: true } },
+						readonly: true,
+					},
+				],
+			},
+		],
 	},
 ];

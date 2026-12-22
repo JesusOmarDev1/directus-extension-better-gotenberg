@@ -16,11 +16,13 @@ import { fakeDataPort, fakeHttp, pdfBytes, settings } from '../generate/support.
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
 
-function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE], themesById = { 3: { id: 3, name: 'Test', css: '' } }, settingsRow, transport } = {}) {
+function harness({ records = [{ id: 'r1', title: 'Uno' }], templates = [TEMPLATE], themesById = { 3: { id: 3, name: 'Test', css: '' } }, settingsRow, transport, collectionTemplate } = {}) {
 	resetReadiness();
 	markReady();
 
-	const data = fakeDataPort({ templatesForCollection: templates, records, themesById, settings: settingsRow });
+	const templatesById = Object.fromEntries(templates.map((row) => [String(row.id), row]));
+	const assignment = collectionTemplate ?? { state: 'assigned', templateId: TEMPLATE.id };
+	const data = fakeDataPort({ collectionTemplate: assignment, templatesById, records, themesById, settings: settingsRow });
 	const t = transport ?? fakeHttp();
 
 	return { data, http: t.http, httpCalls: t.calls };
@@ -51,6 +53,7 @@ test('S3: preview and generation fail closed before any read while initializatio
 	);
 
 	assert.equal(data.calls.settings, 0, 'no settings are read while the gate is closed');
+	assert.deepEqual(data.calls.collectionTemplates, [], 'no template assignment is read while the gate is closed');
 	assert.deepEqual(data.calls.templatesForCollection, [], 'no template is read while the gate is closed');
 	assert.deepEqual(data.calls.records, [], 'no record is read while the gate is closed');
 	assert.deepEqual(t.calls, [], 'the engine is not called while the gate is closed');
@@ -244,18 +247,46 @@ test('S6/S7: a record the requester cannot read is refused instead of previewing
 	);
 });
 
-test('S6: the template query option selects the template, and a blank collection or id is refused before any read', async () => {
-	const data = fakeDataPort({
-		templatesById: { 9: TEMPLATE },
-		themesById: { 3: { id: 3, name: 'Test', css: '' } },
-		records: [{ id: 'r1', title: 'Uno' }],
-	});
+test('S2: a template query value matching the assignment is accepted and a conflicting one is refused before any read', async () => {
+	const matching = harness();
 
-	const result = await previewRecord({ collection: 'invoices', id: 'r1', templateId: '9' }, data);
+	const result = await previewRecord({ collection: 'invoices', id: 'r1', templateId: '7' }, matching.data);
 
 	assert.match(result.html, /<h1>Uno<\/h1>/);
-	assert.deepEqual(data.calls.templatesById, ['9'], 'the query template id is the one that is read');
-	assert.deepEqual(data.calls.templatesForCollection, [], 'no collection lookup happens when a template is given');
+	assert.deepEqual(matching.data.calls.templatesById, ['7'], 'only the assigned template is fetched');
+
+	const conflicting = harness();
+
+	await assert.rejects(
+		() => previewRecord({ collection: 'invoices', id: 'r1', templateId: '9' }, conflicting.data),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_REQUEST_INVALID');
+			assert.equal(describeFailure(error).status, 400);
+			assert.match(error.message, /template query parameter "9" is refused/, 'the rejected caller value stays visible');
+			assert.doesNotMatch(error.message, /\b7\b/, 'the configured template id never leaves the server');
+			return true;
+		},
+	);
+
+	assert.deepEqual(conflicting.data.calls.templatesById, [], 'the conflicting template is never fetched');
+	assert.deepEqual(conflicting.data.calls.records, [], 'nothing is read for a refused preview');
+});
+
+test('S2: preview refuses a collection without an explicit template assignment, even with one template', async () => {
+	const { data } = harness({ collectionTemplate: { state: 'unassigned' } });
+
+	await assert.rejects(() => previewRecord({ collection: 'invoices', id: 'r1' }, data), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
+		assert.match(error.message, /Collection "invoices" has no PDF Studio template assigned/);
+		return true;
+	});
+
+	assert.deepEqual(data.calls.templatesById, [], 'no template is fetched without an assignment');
+	assert.deepEqual(data.calls.records, [], 'no record is read without an assignment');
+});
+
+test('S6: a blank collection or id is refused before any read', async () => {
+	const { data } = harness();
 
 	await assert.rejects(
 		() => previewRecord({ collection: '  ', id: 'r1' }, data),
@@ -274,6 +305,8 @@ test('S6: the template query option selects the template, and a blank collection
 			return true;
 		},
 	);
+
+	assert.deepEqual(data.calls.collectionTemplates, [], 'a blank request reads nothing');
 });
 
 test('S6: one record becomes one PDF with the filename the naming module builds', async () => {
@@ -377,6 +410,7 @@ test('S23: the endpoint accepts 100 records and refuses 101 with 413 before temp
 		},
 	);
 
+	assert.deepEqual(refused.data.calls.collectionTemplates, [], 'no template assignment is read above the hard ceiling');
 	assert.deepEqual(refused.data.calls.templatesForCollection, [], 'no template is read above the hard ceiling');
 	assert.deepEqual(refused.data.calls.records, [], 'no record is read above the hard ceiling');
 	assert.deepEqual(refused.httpCalls, [], 'nothing reaches the engine');

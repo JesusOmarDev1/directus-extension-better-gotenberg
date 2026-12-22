@@ -75,6 +75,7 @@ test('S3: a clean install plans the three collections, the theme relation and th
 		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}->${relation.relatedCollection}`),
 		[
 			'pdf_templates.theme->pdf_themes',
+			'pdf_templates.logo->directus_files',
 			'pdf_templates.user_created->directus_users',
 			'pdf_templates.user_updated->directus_users',
 			'pdf_themes.user_created->directus_users',
@@ -125,7 +126,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	);
 
 	assert.deepEqual(fields.pdf_templates, [
-		'id', 'name', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme',
+		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'theme', 'logo',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_themes, [
@@ -159,6 +160,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.equal(plan.skip.fields.length, 35, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
+		'pdf_templates.logo',
 		'pdf_templates.user_created',
 		'pdf_templates.user_updated',
 		'pdf_themes.user_created',
@@ -276,6 +278,7 @@ test('S3: a missing relation on an existing theme field is created on its own', 
 		plan.createRelations.map((relation) => `${relation.collection}.${relation.field}`),
 		[
 			'pdf_templates.theme',
+			'pdf_templates.logo',
 			'pdf_templates.user_created',
 			'pdf_templates.user_updated',
 			'pdf_themes.user_created',
@@ -348,7 +351,6 @@ test('S16: every owned collection and field carries es-MX labels, icons/placehol
 	assert.equal(html.searchable, false);
 	assert.equal(html.options?.placeholder, '$t:pdf_studio.field.templates.html.placeholder');
 	assert.equal(html.options?.iconRight, 'code');
-	assert.equal(templates.fields.find((field) => field.field === 'collection').indexed, true);
 	assert.equal(theme.indexed, true);
 	assert.equal(theme.nullable, true);
 	assert.equal(name.unique, true);
@@ -363,10 +365,6 @@ test('S16: every owned collection and field carries es-MX labels, icons/placehol
 	assert.equal(
 		theme.translations.find((entry) => entry.language === 'en-US')?.translation,
 		'Theme',
-	);
-	assert.equal(
-		templates.fields.find((field) => field.field === 'collection').translations.find((entry) => entry.language === 'en-US')?.translation,
-		'Collection',
 	);
 });
 
@@ -394,6 +392,13 @@ test('S19: every $t: key used by owned schema notes/placeholders is seeded in es
 
 	assert.equal(new Set(TRANSLATION_STRINGS.map((row) => `${row.language}:${row.key}`)).size, TRANSLATION_STRINGS.length);
 	assert.ok(TRANSLATION_STRINGS.length >= keys.size * 2);
+});
+
+test('S3: the removed pdf_templates.collection field leaves no translation seeds', () => {
+	const keys = new Set(TRANSLATION_STRINGS.map((row) => row.key));
+
+	assert.equal(keys.has('pdf_studio.field.templates.collection.note'), false);
+	assert.equal(keys.has('pdf_studio.field.templates.collection.placeholder'), false);
 });
 
 test('S16: a legacy owned schema plans additive metadata, index/unique and audit-field updates', () => {
@@ -437,7 +442,6 @@ test('S16: a legacy owned schema plans additive metadata, index/unique and audit
 	]);
 	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_templates' && update.definition.field === 'html'));
 	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_themes' && update.definition.field === 'name' && update.schema === true));
-	assert.ok(plan.updateFields.some((update) => update.collection === 'pdf_templates' && update.definition.field === 'collection' && update.schema === true));
 });
 
 test('S3: describeConflicts feeds notReady with the exact location and reason', () => {
@@ -472,8 +476,66 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'name', 'collection', 'html', 'css', 'header_html', 'footer_html', 'theme', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'theme', 'logo', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
+});
+
+test('S1: pdf_templates.logo is an optional native file-image UUID with bilingual label and seeded note', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
+	const logo = templates.fields.find((field) => field.field === 'logo');
+
+	assert.ok(logo, 'pdf_templates has a logo field');
+	assert.equal(logo.type, 'uuid');
+	assert.equal(logo.interface, 'file-image');
+	assert.deepEqual(logo.special, ['file']);
+	assert.equal(logo.nullable, true);
+	assert.notEqual(logo.required, true);
+	assert.equal(logo.searchable, false);
+	assert.equal(logo.note, '$t:pdf_studio.field.templates.logo.note');
+	assert.equal(logo.translations.find((entry) => entry.language === 'es-MX')?.translation, 'Logo');
+	assert.equal(logo.translations.find((entry) => entry.language === 'en-US')?.translation, 'Logo');
+
+	for (const language of ['es-MX', 'en-US']) {
+		const row = TRANSLATION_STRINGS.find((entry) => entry.key === 'pdf_studio.field.templates.logo.note' && entry.language === language);
+
+		assert.ok(row, `pdf_studio.field.templates.logo.note has a ${language} translation seed`);
+		assert.ok(row.value.trim().length > 0, `pdf_studio.field.templates.logo.note has non-empty ${language} text`);
+	}
+});
+
+test('S1: pdf_templates.logo relates to directus_files with SET NULL and upgrades additively', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_templates');
+	const relation = (templates.relations ?? []).find((entry) => entry.field === 'logo');
+
+	assert.ok(relation, 'pdf_templates declares a logo relation');
+	assert.equal(relation.relatedCollection, 'directus_files');
+	assert.equal(relation.onDelete, 'SET NULL');
+	assert.equal(relation.onUpdate, 'NO ACTION');
+
+	const installed = installedSnapshot();
+
+	delete installed.collections.pdf_templates.fields.logo;
+	installed.relations = installed.relations.filter((entry) => !(entry.collection === 'pdf_templates' && entry.field === 'logo'));
+
+	const plan = planSchema(installed, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.createCollections, [], 'the collection is not recreated');
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(plan.updateCollections, []);
+	assert.deepEqual(
+		plan.addFields.map((addition) => `${addition.collection}.${addition.definition.field}`),
+		['pdf_templates.logo'],
+	);
+	assert.deepEqual(
+		plan.createRelations.map((entry) => `${entry.collection}.${entry.field}->${entry.relatedCollection}`),
+		['pdf_templates.logo->directus_files'],
+	);
+
+	const second = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(second.addFields, [], 'a matching schema plans no further field additions');
+	assert.deepEqual(second.createRelations, [], 'a matching schema plans no further relations');
 });
 
 test('S10: an installation without the two blocks plans exactly those two additive fields', () => {
@@ -624,7 +686,7 @@ test('S14: Minimal and Elegant are gone, and no preset depends on a family fonts
 test('S14: Executive sets its heading weight on the headings themselves', () => {
 	const executive = THEME_SEEDS.find((theme) => theme.name === 'Executive');
 
-	assert.match(executive.css, /h1, h2, h3, h4, h5, h6 \{ font-weight: 900; \}/);
+	assert.match(executive.css, /h1, h2, h3, h4, h5, h6 \{[^}]*font-weight: 900;/);
 });
 
 test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bilingual labels and seeded notes', () => {
@@ -641,8 +703,8 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 	assert.equal(colorMode.searchable, false);
 	assert.equal(colorMode.defaultValue, null);
 	assert.deepEqual(colorMode.options?.choices, [
-		{ text: 'Color', value: 'color' },
-		{ text: 'Gray', value: 'gray' },
+		{ text: '$t:pdf_studio.field.settings.color_mode.color', value: 'color' },
+		{ text: '$t:pdf_studio.field.settings.color_mode.gray', value: 'gray' },
 	]);
 	assert.equal(colorMode.note, '$t:pdf_studio.field.settings.color_mode.note');
 
@@ -676,6 +738,8 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 	}
 
 	const keys = [
+		'pdf_studio.field.settings.color_mode.color',
+		'pdf_studio.field.settings.color_mode.gray',
 		'pdf_studio.field.settings.color_mode.note',
 		'pdf_studio.field.settings.optimize.note',
 		'pdf_studio.field.settings.optimize_passes.note',
@@ -690,6 +754,9 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 			assert.ok(row.value.trim().length > 0, `${key} has non-empty ${language} text`);
 		}
 	}
+
+	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'es-MX')?.value, 'Blanco/Negro');
+	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'en-US')?.value, 'White/Black');
 });
 
 test('S33: an existing pdf_settings without the quality fields plans exactly those additive fields and is idempotent', () => {
@@ -724,4 +791,38 @@ test('S14: Technical labels and Software code blocks carry the element rules the
 
 	assert.match(byName.Software, /pre, code \{[^}]*font-family: var\(--font-jetbrains-mono, "JetBrains Mono"\), monospace;/);
 	assert.match(byName.Software, /pre, code \{[^}]*background: #0f172a;/);
+});
+
+test('S1–S2: all nine presets ship complete stylesheets and keep their seeded names and descriptions', () => {
+	const byName = Object.fromEntries(THEME_SEEDS.map((theme) => [theme.name, theme]));
+	const descriptions = {
+		Professional: 'Sans serif sobria, azul marino y titulares en mayúsculas.',
+		Modern: 'Sans geométrica, acento violeta y titulares en minúsculas.',
+		Corporate: 'Azul corporativo, filas alternas y encabezado de tabla destacado.',
+		Welcoming: 'Roboto, verde cálido y filas amplias para un tono cercano.',
+		Playful: 'Poppins geométrica, titulares en negrita y ámbar cálido.',
+		Editorial: 'Lato humanista, bronce y líneas finas con titulares en cursiva.',
+		Executive: 'Lato Black, azul marino profundo y titulares espaciados en mayúsculas.',
+		Technical: 'Geist y Geist Mono, pizarra fría y bordes de un solo trazo para listas densas.',
+		Software: 'Inter con bloques de código en JetBrains Mono y acento verde azulado.',
+	};
+
+	assert.deepEqual(Object.keys(byName).sort(), Object.keys(descriptions).sort(), 'the nine presets keep their names');
+
+	for (const [name, description] of Object.entries(descriptions)) {
+		assert.equal(byName[name].description, description, `${name} keeps its seeded description`);
+		assert.match(byName[name].css, /\nbody \{/, `${name} ships a complete stylesheet`);
+	}
+
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+
+	assert.equal(plan.seedItems.length, 1, 'the same single seed batch is planned');
+	assert.deepEqual(
+		plan.seedItems[0].rows.map((row) => row.name),
+		THEME_SEEDS.map((theme) => theme.name),
+	);
+	assert.deepEqual(
+		plan.seedItems[0].rows.map((row) => row.css),
+		THEME_SEEDS.map((theme) => theme.css),
+	);
 });

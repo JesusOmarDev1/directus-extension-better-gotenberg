@@ -9,7 +9,7 @@ const ROUTES = ['/preview/:collection/:id', '/document/:collection/:id', '/docum
 
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 
-const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
+const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
 
 /** A router that keeps the registered handlers instead of matching requests. */
 function fakeRouter() {
@@ -62,6 +62,7 @@ function fakeResponse() {
 function fakeHost(config = {}) {
 	const created = [];
 	const readOneCalls = [];
+	const collectionReads = [];
 	const logged = [];
 
 	class ItemsService {
@@ -91,7 +92,7 @@ function fakeHost(config = {}) {
 			}
 
 			if (this.collection === 'pdf_templates') {
-				return (config.templates ?? []).filter((row) => row.collection === query?.filter?.collection?._eq);
+				return config.templates ?? [];
 			}
 
 			return [];
@@ -100,7 +101,12 @@ function fakeHost(config = {}) {
 		async readOne(key) {
 			readOneCalls.push(`${this.collection}:${String(key)}`);
 
-			if (this.collection === 'pdf_templates') return (config.templatesById ?? {})[String(key)] ?? null;
+			if (this.collection === 'pdf_templates') {
+				const listed = (config.templates ?? []).find((row) => String(row.id) === String(key));
+
+				return (config.templatesById ?? {})[String(key)] ?? listed ?? null;
+			}
+
 			if (this.collection === 'pdf_themes') return (config.themesById ?? { 3: { id: 3, name: 'Professional', css: '' } })[String(key)] ?? null;
 
 			return null;
@@ -113,12 +119,45 @@ function fakeHost(config = {}) {
 		}
 	}
 
+	/** The native collection configuration: `meta.pdf_studio_template` is read here (S1, S2). */
+	class CollectionsService {
+		constructor(options) {
+			this.options = options;
+			created.push({ collection: 'directus_collections', options });
+		}
+
+		async readOne(collection) {
+			collectionReads.push(collection);
+
+			// A stock instance grants `directus_collections` to app-access roles only, so a
+			// caller-scoped read is refused exactly as Directus refuses it.
+			if (config.collectionConfigRequiresSystem === true && this.options.accountability !== null) {
+				throw new Error('You don\'t have permission to access collection "directus_collections" or it does not exist.');
+			}
+
+			if (config.collectionConfigUnreadable === true) {
+				throw new Error('You don\'t have permission to access this collection.');
+			}
+
+			const note = 'Internal collection note';
+
+			if (config.assignedTemplate !== undefined) {
+				return { collection, meta: { pdf_studio_template: config.assignedTemplate, note } };
+			}
+
+			const first = (config.templates ?? [])[0];
+
+			return { collection, meta: { pdf_studio_template: first === undefined ? null : first.id, note } };
+		}
+	}
+
 	return {
 		created,
 		readOneCalls,
+		collectionReads,
 		logged,
 		context: {
-			services: { ItemsService },
+			services: { ItemsService, CollectionsService },
 			database: { client: 'pg' },
 			getSchema: async () => ({ collections: { invoices: { primary: 'id' } } }),
 			logger: {
@@ -240,8 +279,16 @@ test('S6/S7: the preview answers text/html, reads with the request accountabilit
 
 	assert.ok(host.created.length > 0);
 	assert.ok(
-		host.created.every((entry) => entry.options.accountability === ACCOUNTABILITY),
-		'every read carries the authenticated request accountability',
+		host.created
+			.filter((entry) => entry.collection !== 'directus_collections')
+			.every((entry) => entry.options.accountability === ACCOUNTABILITY),
+		'every user data read carries the authenticated request accountability',
+	);
+	assert.ok(
+		host.created
+			.filter((entry) => entry.collection === 'directus_collections')
+			.every((entry) => entry.options.accountability === null),
+		'the assignment lookup is system-scoped configuration',
 	);
 	assert.ok(
 		host.created.every((entry) => entry.collection !== 'directus_files'),
@@ -303,7 +350,7 @@ test('S7: an editor without pdf_settings access can still generate and stream a 
 	assert.equal(transport.calls.length, 1);
 });
 
-test('S7: settings are read as system while every user data read keeps the request accountability', async () => {
+test('S7: settings and the assignment are read as system while every user data read keeps the request accountability', async () => {
 	resetReadiness();
 	markReady();
 
@@ -322,10 +369,14 @@ test('S7: settings are read as system while every user data read keeps the reque
 	const created = (collection) => host.created.filter((entry) => entry.collection === collection);
 
 	assert.ok(created('pdf_settings').length > 0, 'the settings singleton is read once');
-	assert.ok(
-		created('pdf_settings').every((entry) => entry.options.accountability === null),
-		'pdf_settings is the one privileged read: operational configuration, not user data',
-	);
+
+	for (const system of ['pdf_settings', 'directus_collections']) {
+		assert.ok(created(system).length > 0, `${system} is read`);
+		assert.ok(
+			created(system).every((entry) => entry.options.accountability === null),
+			`${system} is read as system configuration`,
+		);
+	}
 
 	for (const collection of ['pdf_templates', 'pdf_themes', 'invoices']) {
 		assert.ok(created(collection).length > 0, `${collection} is read`);
@@ -391,23 +442,247 @@ test('S6: a selection streams one ZIP, from a repeated id and from a comma separ
 	}
 });
 
-test('S2/S6: the template query parameter selects the template and reads its required theme', async () => {
+test('S7/S2: an API-only editor without directus_collections access still previews and downloads', async () => {
 	resetReadiness();
 	markReady();
 
-	const host = fakeHost({ templatesById: { 9: TEMPLATE } });
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		assignedTemplate: 7,
+		collectionConfigRequiresSystem: true,
+		settingsRequiresSystem: true,
+	});
 	const transport = fakeHttp();
 	const router = fakeRouter();
 
 	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
 
-	await call(
-		router,
-		'/document/:collection/:id',
-		request({ params: { collection: 'invoices', id: 'r1' }, query: { template: '9' } }),
+	const preview = await call(router, '/preview/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(preview.statusCode, 200, 'the assignment is system-scoped like pdf_settings');
+	assert.match(preview.body, /<h1>Uno<\/h1>/);
+	assert.equal(preview.body.includes('Internal collection note'), false, 'no collection metadata reaches the caller');
+
+	const document_ = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(document_.statusCode, 200);
+	assert.deepEqual([...document_.body], [...pdfBytes('out')]);
+
+	assert.ok(
+		host.created
+			.filter((entry) => entry.collection === 'directus_collections')
+			.every((entry) => entry.options.accountability === null),
+		'the assignment lookup is system-scoped',
 	);
 
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:9', 'pdf_themes:3']);
+	for (const collection of ['pdf_templates', 'pdf_themes', 'invoices']) {
+		assert.ok(
+			host.created
+				.filter((entry) => entry.collection === collection)
+				.every((entry) => entry.options.accountability === ACCOUNTABILITY),
+			`${collection} keeps the request accountability`,
+		);
+	}
+});
+
+test('S7: an API-only editor who cannot read the record gets 403 on every route', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		assignedTemplate: 7,
+		collectionConfigRequiresSystem: true,
+		records: {},
+	});
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+	const routes = [
+		{ path: '/preview/:collection/:id', params: { collection: 'invoices', id: 'r1' }, query: {} },
+		{ path: '/document/:collection/:id', params: { collection: 'invoices', id: 'r1' }, query: {} },
+		{ path: '/document/:collection', params: { collection: 'invoices' }, query: { id: 'r1' } },
+	];
+
+	for (const { path, params, query } of routes) {
+		const res = await call(router, path, request({ params, query }));
+
+		assert.equal(res.statusCode, 403, path);
+		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_RECORD_UNREADABLE', path);
+		assert.doesNotMatch(res.body, /Internal collection note/, `${path} leaks no metadata`);
+	}
+});
+
+test('S2: malformed, repeated, structured or non-integer template parameters are refused as 400 before any read on every route', async () => {
+	resetReadiness();
+	markReady();
+
+	const routes = [
+		{ path: '/preview/:collection/:id', params: { collection: 'invoices', id: 'r1' }, query: {} },
+		{ path: '/document/:collection/:id', params: { collection: 'invoices', id: 'r1' }, query: {} },
+		{ path: '/document/:collection', params: { collection: 'invoices' }, query: { id: 'r1' } },
+	];
+	const malformed = [
+		{ template: ['7', '7'] },
+		{ template: ['7', '9'] },
+		{ template: { id: '7' } },
+		{ template: 'abc' },
+		{ template: '' },
+		{ template: '   ' },
+		{ template: '7.5' },
+		{ template: '0' },
+		{ template: '-1' },
+		{ template: '7abc' },
+		{ template: 7 },
+		{ template: null },
+	];
+
+	for (const { path, params, query } of routes) {
+		for (const override of malformed) {
+			const host = fakeHost({ templates: [TEMPLATE], assignedTemplate: 7 });
+			const router = fakeRouter();
+
+			mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+			const res = await call(router, path, request({ params, query: { ...query, ...override } }));
+			const label = `${path} ${JSON.stringify(override)}`;
+
+			assert.equal(res.statusCode, 400, label);
+			assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_REQUEST_INVALID', label);
+			assert.deepEqual(host.created, [], `${label} builds no service and reads nothing`);
+			assert.deepEqual(host.readOneCalls, [], `${label} fetches no template`);
+		}
+	}
+});
+
+test('S2/S6: the collection assignment selects the template and reads its required theme', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE], assignedTemplate: 7 });
+	const transport = fakeHttp();
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: transport.http, fonts: emptyFonts() });
+
+	const res = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 200);
+	assert.deepEqual(host.collectionReads, ['invoices'], 'the collection configuration is read with its accountability');
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+});
+
+test('S2: a template query value that matches the assignment is accepted', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE], assignedTemplate: 7 });
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+	const res = await call(
+		router,
+		'/document/:collection/:id',
+		request({ params: { collection: 'invoices', id: 'r1' }, query: { template: '7' } }),
+	);
+
+	assert.equal(res.statusCode, 200);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+});
+
+test('S2: every route refuses a conflicting template parameter before fetching any template', async () => {
+	resetReadiness();
+	markReady();
+
+	const requests = [
+		{ path: '/preview/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection', params: { collection: 'invoices' }, query: { id: 'r1' } },
+	];
+
+	for (const { path, params, query } of requests) {
+		const host = fakeHost({
+			templates: [TEMPLATE, { ...TEMPLATE, id: 9 }],
+			assignedTemplate: 7,
+		});
+		const router = fakeRouter();
+
+		mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		const res = await call(router, path, request({ params, query: { ...query, template: '9' } }));
+
+		assert.equal(res.statusCode, 400, path);
+		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_REQUEST_INVALID', path);
+		assert.match(JSON.parse(res.body).errors[0].message, /template query parameter "9" is refused/, path);
+		assert.doesNotMatch(res.body, /\b7\b/, `${path} never reveals the configured template id`);
+		assert.deepEqual(host.readOneCalls, [], `${path} fetches no template or theme`);
+	}
+});
+
+test('S2: every route refuses a collection without an assignment, even with exactly one template', async () => {
+	resetReadiness();
+	markReady();
+
+	const requests = [
+		{ path: '/preview/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection', params: { collection: 'invoices' }, query: { id: 'r1' } },
+	];
+
+	for (const { path, params, query } of requests) {
+		const host = fakeHost({ templates: [TEMPLATE], assignedTemplate: null });
+		const router = fakeRouter();
+
+		mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		const res = await call(router, path, request({ params, query }));
+
+		assert.equal(res.statusCode, 500, path);
+		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_INVALID_CONFIGURATION', path);
+		assert.match(JSON.parse(res.body).errors[0].message, /Collection "invoices" has no PDF Studio template assigned/, path);
+		assert.match(JSON.parse(res.body).errors[0].message, /\(PDF Template\)/, `${path} names the field in English`);
+		assert.doesNotMatch(res.body, /Plantilla PDF/, `${path} keeps the Spanish field label out of the English message`);
+		assert.deepEqual(host.readOneCalls, [], `${path} never selects the single template implicitly`);
+	}
+});
+
+test('S2: every route fails closed when the assignment or the assigned template cannot be read', async () => {
+	resetReadiness();
+	markReady();
+
+	const routes = [
+		{ path: '/preview/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection/:id', params: { collection: 'invoices', id: 'r1' } },
+		{ path: '/document/:collection', params: { collection: 'invoices' }, query: { id: 'r1' } },
+	];
+
+	for (const { path, params, query } of routes) {
+		const unreadable = fakeHost({ templates: [TEMPLATE], collectionConfigUnreadable: true });
+		const router = fakeRouter();
+
+		mountEndpoint(router, unreadable.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		const refused = await call(router, path, request({ params, query }));
+
+		assert.equal(refused.statusCode, 500, `${path} fails closed on an unreadable configuration`);
+		assert.match(JSON.parse(refused.body).errors[0].message, /could not be read/, path);
+		assert.doesNotMatch(refused.body, /permissions/, `${path} does not blame the caller for a system-scoped read`);
+		assert.deepEqual(unreadable.readOneCalls, [], `${path} fetches no template`);
+
+		const stale = fakeHost({ templates: [], assignedTemplate: 11 });
+		const staleRouter = fakeRouter();
+
+		mountEndpoint(staleRouter, stale.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		const missing = await call(staleRouter, path, request({ params, query }));
+
+		assert.equal(missing.statusCode, 500, `${path} fails closed on a deleted template`);
+		assert.match(JSON.parse(missing.body).errors[0].message, /The PDF Studio template assigned to collection "invoices" was not found or is not readable/, path);
+		assert.doesNotMatch(missing.body, /\b11\b/, `${path} never reveals the configured template id`);
+		assert.deepEqual(stale.readOneCalls, ['pdf_templates:11'], `${path} fetches only the assigned template`);
+	}
 });
 
 test('S6: a generation failure answers a neutral error and never a half written document', async () => {

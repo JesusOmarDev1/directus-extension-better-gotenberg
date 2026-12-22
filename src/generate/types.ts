@@ -10,7 +10,6 @@
 /** One `pdf_templates` row, narrowed to what generation uses. */
 export type TemplateRow = {
 	id: string | number;
-	collection: string;
 	html: string | null;
 	/** Optional header markup with the same syntax as the body (S10). */
 	header_html: string | null;
@@ -18,6 +17,8 @@ export type TemplateRow = {
 	footer_html: string | null;
 	css: string | null;
 	theme: string | number | null;
+	/** Optional template logo, a native Directus Files UUID (S1, S2). */
+	logo: string | null;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */
@@ -54,16 +55,51 @@ export type OptimizePasses = {
 export type RecordRow = Record<string, unknown>;
 
 /**
- * Everything the pipeline reads. Every method is answered with the requesting user's
+ * The explicit template assignment a collection carries in its configuration (S1, S2).
+ *
+ * `unassigned` is a collection that was never given a template; `unreadable` is one
+ * whose configuration could not be read with this request's accountability. The two
+ * are kept apart because only the first one an administrator can fix by choosing a
+ * template, and neither ever falls back to a template of the collection.
+ */
+export type TemplateAssignment =
+	| { state: 'assigned'; templateId: string | number }
+	| { state: 'unassigned' }
+	| { state: 'unreadable' };
+
+/**
+ * One template logo file read under the requester's accountability (S2).
+ *
+ * The adapter enforces the hard byte bound while streaming and always closes the
+ * stream; validation of the declared type and image signature happens in the logo
+ * loader. `unreadable` covers a missing file and a read the requester may not make.
+ */
+export type LogoAsset =
+	| { state: 'ok'; bytes: Uint8Array; type: string | null }
+	| { state: 'unreadable' }
+	| { state: 'too-large' };
+
+/**
+ * Everything the pipeline reads. User data goes through the requesting user's
  * accountability, so "not readable" is expressed as `null` and never as a system read
- * or a silently empty field.
+ * or a silently empty field. The two configuration reads are the exception and are
+ * named as such: `readSettings` (`pdf_settings`) and `readCollectionTemplate` (the
+ * collection's assigned template id, nothing else).
  */
 export type DataPort = {
 	readSettings(): Promise<SettingsRow | null>;
+	/**
+	 * The collection's explicit template assignment, read as administrator-owned
+	 * configuration: the assigned id is returned, never the rest of the metadata.
+	 */
+	readCollectionTemplate(collection: string): Promise<TemplateAssignment>;
 	readTemplateById(id: string | number): Promise<TemplateRow | null>;
-	/** At most two candidates: enough to tell one from more than one (S4). */
-	readTemplatesForCollection(collection: string): Promise<TemplateRow[]>;
 	readThemeById(id: string | number): Promise<ThemeRow | null>;
+	/**
+	 * The template logo, always under the requester's accountability (S2, S7). A system
+	 * or null-accountability read is refused, never used as a fallback.
+	 */
+	readLogoById(id: string | number): Promise<LogoAsset>;
 	/** One entry per id, in the same order, `null` where the record is not readable. */
 	readRecords(collection: string, ids: readonly string[]): Promise<readonly (RecordRow | null)[]>;
 };

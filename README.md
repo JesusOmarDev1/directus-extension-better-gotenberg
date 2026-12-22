@@ -29,10 +29,11 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` selects a template. Nothing is persisted. |
-| `initialize` | hook | Creates the three collections on startup, gates readiness and guards referenced themes from deletion. |
-| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview and PDF download actions, and the collection's readable templates listed by name. |
-| `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records, with the collection's template selector. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
+| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js canvas and selectable text, paged toolbar) and PDF download actions; the template comes from the collection configuration. |
+| `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
+| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): lists all templates the administrator can read by name and saves one id as `directus_collections.pdf_studio_template`. |
 
 ## Collections
 
@@ -40,9 +41,15 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, and CSS of one template, bound to one collection | `name` (required, non-null, searchable), `collection`, `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, plus hidden audit fields |
-| `pdf_themes` | Reusable CSS; nine presets are seeded on first install, one per delivered font family | `name`, `description`, `css`, plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
+
+In **Settings → Data Model → [collection] → Collection Configuration**, open **PDF Studio actions**,
+turn on **Enable PDF Studio**, choose a readable template, and save. Studio is off by default,
+including after upgrade; existing assignments are retained. This does not disable the API.
+See [Configuration](docs/configuration.md#enable-pdf-studio-for-a-collection) for raw ID editing
+and setup details.
 
 All three collections carry hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created` and `user_updated` are relations to `directus_users` with `SET NULL` on delete, and `sort` is configured as each collection's sort field. Collections and fields include es-MX and en-US labels, Spanish placeholders and input icons. Field notes and placeholders use Directus Translation Strings (`$t:pdf_studio.…`) seeded in `directus_translations` for both languages; existing operator translations are preserved.
 
@@ -86,19 +93,25 @@ On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` u
 
 ### In the Studio
 
-Two app entries add authenticated actions to Directus Studio; every read they trigger uses the
-signed-in user's permissions:
+Two app entries add authenticated actions to Directus Studio, and a third interface — the
+`collection-template` selector — assigns the collection's template in its native configuration
+(**Settings → Data Model → [collection] → Collection Configuration → PDF Template**). Every read
+they trigger uses the signed-in user's permissions. Both record entries use the assigned template
+and show no template picker; the assignment applies to every user, respecting permissions. They
+offer their actions only for a collection an administrator turned on (`pdf_studio_enabled`) and
+that has a valid template assignment; otherwise the buttons are disabled with a localized
+explanation of what an administrator has to change:
 
 - **Item actions** — add the optional **PDF Studio actions** alias presentation field to a
-  record page for **Preview** and **Download PDF**. The interface lists the readable templates
-  of the record's collection by name (`pdf_templates.name`, falling back to `Template {id}`),
-  and a selection made while editing is stored as the field default when the user is permitted
-  to write field configuration. Setup and removal are documented in [Item actions](docs/item-actions.md).
+  record page for **Preview** and **Download PDF**. Preview renders the generated PDF in the
+  dialog with a local PDF.js viewer (page navigation, zoom, fit page and width, 90-degree
+  rotation, download and new tab over the same blob, selectable text); the server HTML
+  preview route stays available to API clients. The interface declares no field options and
+  writes nothing. Setup and removal are documented in [Item actions](docs/item-actions.md).
 - **Collection sidebar** — the **PDF** section of the native collection sidebar downloads the
-  selected records as one merged PDF or as a ZIP. It fetches the collection's readable templates,
-  uses the only one automatically, asks you to choose when several are readable, and passes the
-  choice as `?template=<id>`. It shows the selection count and what each action produces, and
-  disables downloads above the hard ceiling of 100 records.
+  selected records as one merged PDF or as a ZIP, using the collection's assigned template. It
+  shows the selection count and what each action produces, and disables downloads above the hard
+  ceiling of 100 records.
 
 Both entries send `Directus-Locale` from the resolved Studio language and show the endpoint's
 own localized message (`errors[0].message`) when a request fails, including a failed download.
@@ -127,13 +140,15 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices?id=42&id=43&output=merged"
 
-# Select a template for one request
+# Restate the collection's assigned template id (any other value is refused)
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices/42?template=7"
 ```
 
-`?template=<id>` selects a template; without it the template is resolved from the record's
-collection. `output=merged` combines a multi-record selection into one PDF; the default is a ZIP
+Every route renders with the template assigned to the collection in its configuration.
+`?template=<id>` only restates that assignment: a matching id behaves like omitting it, and any
+other value is `PDF_STUDIO_REQUEST_INVALID` (400). `output=merged` combines a multi-record
+selection into one PDF; the default is a ZIP
 of one PDF per record. The effective batch limit is `pdf_settings.batch_size` when set, otherwise
 the hard ceiling of 100 (`MAX_BATCH_RECORDS`); `batch_size` can only lower that ceiling. A
 larger selection is refused before any template or record is read with
@@ -174,6 +189,7 @@ This is a complete template, and the exact fixture the tests render:
 | --- | --- |
 | `{{ $number }}` | A field of the selected record; a dot walks into nested values. |
 | `{{ $customer.name }}` | Nested value, same scope. |
+| `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
 | `<tbody>{{#each $lines padTo=4}}<tr>{{ @item.n }}</tr>{{blank}}<tr>-</tr>{{/each}}</tbody>` | Pads the loop: the `{{blank}}` branch renders `4 − items` times after the real rows. |
@@ -202,13 +218,15 @@ Details: [docs/configuration.md](docs/configuration.md).
 
 | Who | Path | Needs |
 | --- | --- | --- |
-| Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates` and `pdf_themes` |
-| Nobody | `pdf_settings` | never granted: generation reads it as system |
+| Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
+| Operators who manage PDF settings | `pdf_settings` | read/update for the optional Advanced panel only; generation needs no grant |
+| Nobody | `directus_collections` template assignment | never granted: generation reads `directus_collections.pdf_studio_template` as system; only an administrator edits it |
 
-No content role is granted `directus_flows`, `directus_files` or `directus_folders`: there is no
-Flow operation and nothing is uploaded, so none of those grants are needed. Permission filters
-are license-gated, so granting read on `directus_flows` exposes every flow on the instance, and a
-user who can read flows can trigger them.
+No content role is granted `directus_flows`, `directus_folders`, or any write grant on
+`directus_files`: there is no Flow operation and nothing is uploaded. A template with a logo
+needs read access to that `directus_files` file, because the logo is read under the requester's
+accountability. Permission filters are license-gated, so granting read on `directus_flows`
+exposes every flow on the instance, and a user who can read flows can trigger them.
 
 Details: [docs/permissions.md](docs/permissions.md).
 
@@ -222,7 +240,8 @@ exists because there is nothing to clean up. Save the downloaded file yourself.
 
 Not in this cycle:
 
-- **No image markers.** There is no syntax for images of a record; a template can only embed a
+- **No record image markers.** There is no syntax for images of a record; the only image marker
+  is the template-level `{{logo}}` (a PNG or JPEG up to 512 KiB). A template can still embed a
   literal `data:` image.
 - **No generation history.** Nothing is stored: a download is built on request and returned.
 
@@ -248,9 +267,7 @@ npm run test:e2e                # Playwright E2E against a disposable host
 ```
 
 `src/` and `test/` are the source of truth. `npm run dev` rebuilds on change; `npm run add`
-scaffolds a new bundle entry. The Playwright suite covers multi-record merged and ZIP downloads,
-template selection, localized copy, endpoint error surfacing, and zero `directus_files` or
-`directus_folders` mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
+scaffolds a new bundle entry. The Playwright suite covers native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
 `PDF_STUDIO_E2E_PASSWORD` before running it. `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
 `http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
 [CONTRIBUTING.md](CONTRIBUTING.md).

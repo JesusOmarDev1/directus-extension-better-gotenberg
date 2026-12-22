@@ -1,8 +1,7 @@
 import { resolveLocale } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { fetchTemplatesForCollection, suggestedFilename } from '../interface/actions.ts';
-import type { TemplateRow } from '../interface/actions.ts';
+import { suggestedFilename } from '../interface/actions.ts';
 
 /**
  * The sidebar extension reuses the tabular layout id to join the native sidebar.
@@ -38,43 +37,25 @@ export type CollectionApiClient = {	get(url: string, config?: Record<string, unk
 	patch?(url: string, body?: unknown): Promise<unknown>;
 };
 
-/** Builds the authenticated collection endpoint URL for the selected records. */
+/**
+ * Builds the authenticated collection endpoint URL for the selected records (S3).
+ *
+ * No template query is sent: the server resolves the template configured on the
+ * collection and answers a localized error when it is missing.
+ */
 export function collectionDocumentUrl(
 	collection: string,
 	ids: readonly (string | number)[],
 	output: CollectionDocumentOutput,
-	templateId?: string | number | null,
 ): string {
 	const selection = ids.map((id) => encodeURIComponent(String(id))).join(',');
-	let query = `id=${selection}&output=${encodeURIComponent(output)}`;
-	const template = templateId === null || templateId === undefined ? '' : String(templateId).trim();
 
-	if (template !== '') query += `&template=${encodeURIComponent(template)}`;
-
-	return `/pdf-studio/document/${encodeURIComponent(collection)}?${query}`;
-}
-
-/** The template option the sidebar opens with: the only template, or a still-readable choice. */
-export function collectionTemplateSelection(
-	rows: readonly Pick<TemplateRow, 'id'>[],
-	selectedId: string | number | null | undefined,
-): string {
-	if (rows.length === 1) return String(rows[0]!.id);
-	if (rows.length === 0) return '';
-
-	const normalized = selectedId === null || selectedId === undefined ? '' : String(selectedId);
-
-	return rows.some((row) => String(row.id) === normalized) ? normalized : '';
+	return `/pdf-studio/document/${encodeURIComponent(collection)}?id=${selection}&output=${encodeURIComponent(output)}`;
 }
 
 /** Whether a selection is above the hard batch ceiling (S23). */
 export function exceedsBatchCeiling(count: number, ceiling = MAX_BATCH_RECORDS): boolean {
 	return count > ceiling;
-}
-
-/** Fetches the readable templates for one collection, paginated and filtered client-side (S21). */
-export async function fetchCollectionTemplates(api: CollectionApiClient, collection: string): Promise<TemplateRow[]> {
-	return fetchTemplatesForCollection(api, collection);
 }
 
 /** A failed collection document request, keeping both the status and the localized cause (S22). */
@@ -90,18 +71,17 @@ export class CollectionDocumentError extends Error {
 	}
 }
 
-/** Requests a batch document as a Blob and keeps the server-provided filename. */
+/** Requests a batch document as a Blob and keeps the server-provided filename (S3). */
 export async function requestCollectionDocument(
 	api: CollectionApiClient,
 	input: {
 		collection: string;
 		ids: readonly (string | number)[];
 		output: CollectionDocumentOutput;
-		templateId?: string | number | null;
 		locale?: string | null;
 	},
 ): Promise<{ blob: Blob; filename: string }> {
-	const url = collectionDocumentUrl(input.collection, input.ids, input.output, input.templateId);
+	const url = collectionDocumentUrl(input.collection, input.ids, input.output);
 	const locale = resolveLocale(input.locale);
 	let response: { data: unknown; headers?: Record<string, string> };
 
@@ -315,10 +295,10 @@ export const ADVANCED_COPY = {
 	},
 	'layout.pdf.advanced.color_mode': { 'en-US': 'Color mode', 'es-MX': 'Modo de color' },
 	'layout.pdf.advanced.color': { 'en-US': 'Color', 'es-MX': 'Color' },
-	'layout.pdf.advanced.gray': { 'en-US': 'Black and white', 'es-MX': 'Blanco y negro' },
+	'layout.pdf.advanced.gray': { 'en-US': 'White/Black', 'es-MX': 'Blanco/Negro' },
 	'layout.pdf.advanced.color_hint': {
-		'en-US': 'Black and white converts every color of the PDF to grayscale.',
-		'es-MX': 'Blanco y negro convierte todos los colores del PDF a escala de grises.',
+		'en-US': 'White/Black converts every color of the PDF to grayscale.',
+		'es-MX': 'Blanco/Negro convierte todos los colores del PDF a escala de grises.',
 	},
 	'layout.pdf.advanced.optimize': { 'en-US': 'Optimize the PDF', 'es-MX': 'Optimizar el PDF' },
 	'layout.pdf.advanced.optimize_hint': {

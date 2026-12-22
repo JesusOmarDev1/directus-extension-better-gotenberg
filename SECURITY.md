@@ -41,12 +41,12 @@ contents of user records.
 
 - The HTTP endpoint mounted at `/pdf-studio` — authentication and authorization of every
   request, the record and template it resolves, the batch limit, the response.
-- The item interface and collection sidebar layout — the requests they build, the template
-  selector, and how they surface endpoint errors.
+- The collection template selector, item interface and collection sidebar layout — the requests they build, their use of the
+  collection's template assignment, and how they surface endpoint errors.
 - The initialization hook and the readiness gate, including the theme-deletion guard.
 - Template rendering and document composition: escaping, marker parsing, the removal of
-  `<script>` and inline handlers, and the resolution of every reference to an asset the request
-  sends.
+  `<script>` and inline handlers, the template logo read and validation, and the resolution of
+  every reference to an asset the request sends.
 - The Gotenberg request path: URL construction from `pdf_settings.gotenberg_url`, the multipart
   body, the merge stage, timeouts, and the handling of an engine answer.
 
@@ -63,31 +63,41 @@ contents of user records.
   remote references are refused, scripts are stripped, and only validated `data:` images are
   embedded. A template that renders a value an operator granted read on is doing what it was
   asked to do.
-- **Data stored by the operator** in `pdf_templates`, `pdf_themes` and `pdf_settings`.
+- **Data stored by the operator** in `pdf_templates`, `pdf_themes`, `pdf_settings` and the
+  collection template assignment (`directus_collections.pdf_studio_template`).
 
 ## Documented security properties
 
 These are the guarantees the code is written to keep. A report that breaks one of them is a
 vulnerability; a report that asks for a different design is a feature request.
 
-- **Reads are accountability-scoped.** The endpoint uses the identity Directus resolved for the
-  request and never falls back to a system read: no identity is `401`, an id that comes back
-  empty is `403`, and a field the requester cannot read fails the generation instead of rendering
-  as empty.
+- **Record, template, theme and template logo reads are accountability-scoped.** The endpoint
+  uses the caller's identity and never retries those reads as system: no identity is `401`, a
+  record id that comes back empty is `403`, a field the requester cannot read fails the generation
+  instead of rendering as empty, and a template logo is read through Directus `AssetsService` with
+  the request accountability (never a null/system fallback or an HTTP `/assets` request).
+- **The template logo is bounded and validated.** `pdf_templates.logo` is optional; when set, its
+  Directus Files asset is read once per request with a 512 KiB cap while streaming, the stream is
+  closed on every exit, the declared MIME must be PNG or JPEG and match the image signature, and
+  the bytes are embedded only as a validated `data:` URI in the fixed decorative
+  `<img class="pdf-logo" … alt="">` element. The logo is validated even when the markup has no
+  `{{logo}}` marker; a missing, unreadable or invalid asset fails with a localized diagnostic.
 - **Nothing is written to Directus Files.** No code path creates files in `directus_files` or
   folders in `directus_folders`; every deliverable is built in memory and returned in the
   response. There is no Flow operation to configure or grant.
-- **System reads are limited to three places:** `pdf_settings` (operational configuration, never
-  granted to a role), the schema-initialization pass, and the theme-deletion guard's check of
+- **System reads are limited to four places:** `pdf_settings` and the assigned template identifier
+  (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
   `pdf_templates` — the last one on purpose, so refusing a delete does not depend on the caller's
   grants. None of them reads user content into a response.
 - **No template-controlled network destination.** Every reference in the markup or in a
   stylesheet resolves to an asset the request sends, a fragment, or a validated `data:` image
-  (PNG, JPEG, GIF, WEBP, AVIF). A remote URL, `url()`, `@import` or a filename that is not sent
-  fails the generation before anything leaves the server.
+  (PNG, JPEG, GIF, WEBP, AVIF). A template logo is subject to the same validated data image
+  rule (PNG or JPEG only) and never yields a public asset URL. A remote URL, `url()`, `@import`
+  or a filename that is not sent fails the generation before anything leaves the server.
 - **No scripts in a document.** `<script>` elements and inline `on*` handlers are removed from
-  the body, the header and the footer; field values are escaped. The preview also answers with a
-  Content-Security-Policy that allows no scripts and no forms.
+  the body, the header and the footer; field values are escaped. The HTML preview endpoint
+  answers with a Content-Security-Policy that allows no scripts and no forms. The record dialog
+  renders authenticated PDF bytes with a locally bundled PDF.js worker, not template HTML.
 - **Diagnostics do not leak content.** Messages name the record, field or setting to fix and never
   print a field value, a record body or part of the engine payload; the schema conflict detail
   reaches only an administrator, and is always logged.

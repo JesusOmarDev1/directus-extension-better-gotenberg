@@ -2,10 +2,12 @@
  * The CSS a preset seed may contain (S14).
  *
  * A preset began as "custom properties on `:root` and nothing else". Some of the
- * family-matched presets need an element rule — `pre`/`code` for a code block, `th` for a
- * data label, `h1`… `h6` for a heading weight — so the contract now allows `:root` plus a
- * closed set of element selectors, and this module is what enforces it: no `!important`,
- * no `@page`, no id, and no class except the two wrapper classes the bundle itself emits.
+ * family-matched presets needed an element rule — `pre`/`code` for a code block, `th` for a
+ * data label, `h1`… `h6` for a heading weight — and now every preset carries a complete
+ * print stylesheet over the common HTML elements (S1–S2), so the contract allows `:root`
+ * plus a closed set of element selectors and five bundle-owned classes,
+ * and this module is what enforces it: no `!important`, no `@page`, no id, and no class
+ * other than those.
  *
  * Only preset seeds pass through here. They are CSS this bundle ships, so a violation is a
  * developer bug caught by the test suite and by the assertion at module load, not user
@@ -16,10 +18,14 @@
 
 /** Elements a preset may style, each optionally narrowed by a pseudo-class. */
 const ALLOWED_ELEMENT =
-	/^(?:body|h[1-6]|p|table|thead|th|td|tr|pre|code|ol|ul|li|blockquote|hr|a|img)(?::[a-z-]+(?:\([^)]*\))?)*$/i;
+	/^(?:body|h[1-6]|p|strong|em|table|thead|tbody|th|td|tr|pre|code|ol|ul|li|blockquote|hr|a|figure|figcaption|img)(?::[a-z-]+(?:\([^)]*\))?)*$/i;
 
-/** The two wrapper classes the bundle emits; a template's own classes are never selectable. */
-const ALLOWED_CLASS = /^\.(?:pdf-studio-header|pdf-studio-footer)(?::[a-z-]+(?:\([^)]*\))?)*$/i;
+/**
+ * The two wrapper classes the bundle emits plus the optional English content classes a
+ * curated print design styles (`.pdf-note`, `.pdf-total`, `.pdf-status`); a template's
+ * own classes are never selectable.
+ */
+const ALLOWED_CLASS = /^\.(?:pdf-studio-header|pdf-studio-footer|pdf-note|pdf-total|pdf-status)(?::[a-z-]+(?:\([^)]*\))?)*$/i;
 
 /** The custom-property block every preset starts with. */
 const ROOT = /^:root$/i;

@@ -180,6 +180,28 @@ test('S4: an assigned image as validated bytes is accepted', () => {
 	);
 });
 
+test('S2: the template logo stays a validated data image under the existing sanitizer and validator', () => {
+	const document = composeDocument({
+		renderedHtml: `<p><img class="pdf-logo" src="${PNG_DATA_URI}" alt=""></p>`,
+	});
+
+	assert.ok(document.html.includes(`<img class="pdf-logo" src="${PNG_DATA_URI}" alt="">`), 'the fixed logo markup is preserved');
+
+	for (const html of [
+		'<img class="pdf-logo" src="https://cdn.example/logo.png" alt="">',
+		'<img class="pdf-logo" src="logo.png" alt="">',
+		'<img class="pdf-logo" src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="">',
+	]) {
+		assert.throws(() => composeDocument({ renderedHtml: html }), (error) => {
+			assert.ok(
+				error.code === 'PDF_STUDIO_REMOTE_RESOURCE' || error.code === 'PDF_STUDIO_ASSET_MISSING' || error.code === 'PDF_STUDIO_ASSET_INVALID',
+				`${html} reported ${error.code}`,
+			);
+			return true;
+		});
+	}
+});
+
 test('S4: a missing, unreadable or invalid image fails the whole document', () => {
 	const cases = [
 		'<img src="data:image/png;base64,not base64 !!!">',
