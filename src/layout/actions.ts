@@ -269,6 +269,11 @@ export function advancedSettingsDirty(baseline: AdvancedSettings, form: Advanced
 	return ADVANCED_PASSES.some(([field]) => baseline.passes[field] !== form.passes[field]);
 }
 
+/** How many of the five optimizer passes are active (S2). */
+export function activeAdvancedPasses(passes: AdvancedPasses): number {
+	return ADVANCED_PASSES.filter(([field]) => passes[field]).length;
+}
+
 /** Whether the save action is usable: loaded, editable, changed and not busy (S35). */
 export function canSaveAdvancedSettings(state: {
 	loading: boolean;
@@ -295,10 +300,10 @@ export const ADVANCED_COPY = {
 	},
 	'layout.pdf.advanced.color_mode': { 'en-US': 'Color mode', 'es-MX': 'Modo de color' },
 	'layout.pdf.advanced.color': { 'en-US': 'Color', 'es-MX': 'Color' },
-	'layout.pdf.advanced.gray': { 'en-US': 'White/Black', 'es-MX': 'Blanco/Negro' },
+	'layout.pdf.advanced.gray': { 'en-US': 'Grayscale', 'es-MX': 'Escala de grises' },
 	'layout.pdf.advanced.color_hint': {
-		'en-US': 'White/Black converts every color of the PDF to grayscale.',
-		'es-MX': 'Blanco/Negro convierte todos los colores del PDF a escala de grises.',
+		'en-US': 'Grayscale converts every color in the PDF to a shade of gray.',
+		'es-MX': 'Escala de grises convierte los colores del PDF en tonos de gris.',
 	},
 	'layout.pdf.advanced.optimize': { 'en-US': 'Optimize the PDF', 'es-MX': 'Optimizar el PDF' },
 	'layout.pdf.advanced.optimize_hint': {
@@ -306,6 +311,7 @@ export const ADVANCED_COPY = {
 		'es-MX': 'La optimización no pierde calidad: el archivo baja de tamaño sin ajustar la calidad.',
 	},
 	'layout.pdf.advanced.passes': { 'en-US': 'Optimization passes', 'es-MX': 'Pasadas de optimización' },
+	'layout.pdf.advanced.passes_summary': { 'en-US': '{active} of {total} active', 'es-MX': '{active} de {total} activas' },
 	'layout.pdf.advanced.pass_object_streams': { 'en-US': 'Object streams', 'es-MX': 'Flujos de objetos' },
 	'layout.pdf.advanced.pass_dedup': { 'en-US': 'Remove duplicate objects', 'es-MX': 'Quitar objetos duplicados' },
 	'layout.pdf.advanced.pass_recompress_images': { 'en-US': 'Recompress images', 'es-MX': 'Recomprimir imágenes' },
@@ -325,8 +331,25 @@ export const ADVANCED_COPY = {
 export type AdvancedCopyKey = keyof typeof ADVANCED_COPY;
 
 /** One advanced-panel message in the resolved locale, falling back to English. */
-export function advancedCopy(locale: unknown, key: AdvancedCopyKey): string {
+export function advancedCopy(
+	locale: unknown,
+	key: AdvancedCopyKey,
+	params: Record<string, string | number> = {},
+): string {
 	const pair = ADVANCED_COPY[key];
+	const template = resolveLocale(locale) === 'es-MX' ? pair['es-MX'] : pair['en-US'];
 
-	return resolveLocale(locale) === 'es-MX' ? pair['es-MX'] : pair['en-US'];
+	return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+		const value = params[name];
+
+		return value === undefined ? match : String(value);
+	});
+}
+
+/** The live "N of 5 active" summary for the collapsible passes group (S2). */
+export function advancedPassesSummary(locale: unknown, passes: AdvancedPasses): string {
+	return advancedCopy(locale, 'layout.pdf.advanced.passes_summary', {
+		active: activeAdvancedPasses(passes),
+		total: ADVANCED_PASSES.length,
+	});
 }

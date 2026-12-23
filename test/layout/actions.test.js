@@ -5,7 +5,9 @@ import { readFile } from 'node:fs/promises';
 import {
 	ADVANCED_COPY,
 	AdvancedSettingsError,
+	activeAdvancedPasses,
 	advancedCopy,
+	advancedPassesSummary,
 	advancedSettingsDirty,
 	advancedSettingsForm,
 	canSaveAdvancedSettings,
@@ -356,13 +358,58 @@ test('S35: the advanced panel copy is pinned in both locales', () => {
 
 	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['en-US'], 'Advanced');
 	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['es-MX'], 'Avanzado');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['en-US'], 'White/Black');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['es-MX'], 'Blanco/Negro');
+	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['en-US'], 'Grayscale');
+	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['es-MX'], 'Escala de grises');
 	assert.equal(advancedCopy('en-US', 'layout.pdf.advanced.save'), 'Save');
 	assert.equal(advancedCopy('es-MX', 'layout.pdf.advanced.save'), 'Guardar');
 	assert.equal(advancedCopy('es_mx', 'layout.pdf.advanced.saved'), 'Configuración de generación guardada.');
 	assert.equal(advancedCopy('fr-FR', 'layout.pdf.advanced.saved'), 'Generation settings saved.');
 	assert.equal(advancedCopy(null, 'layout.pdf.advanced.loading'), 'Loading generation settings…');
+});
+
+test('S2: the advanced panel summarizes active passes with the live localized count', () => {
+	const allTrue = { objectStreams: true, dedup: true, recompressImages: true, compressStreams: true, subsetFonts: true };
+	const threeTrue = { ...allTrue, dedup: false, subsetFonts: false };
+
+	assert.equal(activeAdvancedPasses(allTrue), 5);
+	assert.equal(activeAdvancedPasses(threeTrue), 3);
+	assert.equal(activeAdvancedPasses(FULL_PASSES), 2);
+	assert.equal(advancedPassesSummary('es-MX', threeTrue), '3 de 5 activas');
+	assert.equal(advancedPassesSummary('en-US', threeTrue), '3 of 5 active');
+	assert.equal(advancedPassesSummary('fr-FR', FULL_PASSES), '2 of 5 active');
+});
+
+test('S2: the form is dirty only relative to the baseline from the last load or saved write', () => {
+	const loaded = advancedSettingsForm({
+		colorMode: 'gray',
+		optimize: true,
+		passes: { objectStreams: true, dedup: true, recompressImages: false, compressStreams: true, subsetFonts: false },
+	});
+	const edited = { ...loaded, passes: { ...loaded.passes, subsetFonts: true } };
+
+	assert.equal(advancedSettingsDirty(loaded, loaded), false);
+	assert.equal(advancedSettingsDirty(loaded, { colorMode: 'gray', optimize: true, passes: { ...loaded.passes } }), false);
+	assert.equal(advancedSettingsDirty(loaded, { ...loaded, optimize: false }), true);
+	assert.equal(advancedSettingsDirty(loaded, { ...loaded, optimize: true }), false);
+	assert.equal(advancedSettingsDirty(loaded, edited), true);
+	assert.equal(advancedSettingsDirty(loaded, { ...loaded, passes: { ...loaded.passes } }), false);
+	assert.equal(advancedSettingsDirty(edited, { ...edited, passes: { ...edited.passes } }), false);
+	assert.equal(advancedSettingsDirty(edited, loaded), true);
+});
+
+test('S2: the advanced panel renders a compact two-option color selector, an accessible switch and a collapsed passes summary', async () => {
+	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
+
+	assert.match(source, /class="pdf-color-options"/);
+	assert.equal((source.match(/class="pdf-color-input"/g) ?? []).length, 2, 'the color selector offers exactly two radio options');
+	assert.match(source, /type="checkbox"[\s\S]{0,160}role="switch"/);
+	assert.match(source, /:aria-checked="advancedSettings\.optimize \? 'true' : 'false'"/);
+	assert.match(source, /<details v-if="advancedSettings\.optimize" class="pdf-advanced-passes">/);
+	assert.doesNotMatch(source, /<details[^>]*class="pdf-advanced-passes"[^>]*\bopen\b/, 'the passes group starts collapsed');
+	assert.match(source, /advancedPassesSummary\(locale, advancedSettings\.value\.passes\)/);
+	assert.match(source, /aria-live="polite"/);
+	assert.match(source, /advancedBaseline\.value = advancedSettingsForm\(loaded\);/);
+	assert.match(source, /advancedBaseline\.value = \{ colorMode: sent\.colorMode, optimize: sent\.optimize, passes: \{ \.\.\.sent\.passes \} \};/);
 });
 
 test('S35: the sidebar component wires the always-visible advanced panel and its states', async () => {

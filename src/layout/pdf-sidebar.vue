@@ -45,28 +45,50 @@
 			<template v-else>
 				<fieldset class="pdf-advanced-group">
 					<legend>{{ advanced('layout.pdf.advanced.color_mode') }}</legend>
-					<label class="pdf-advanced-option">
-						<input v-model="advancedSettings.colorMode" type="radio" :name="`${instanceId}-color-mode`" value="color" :disabled="advancedPending" />
-						<span>{{ advanced('layout.pdf.advanced.color') }}</span>
-					</label>
-					<label class="pdf-advanced-option">
-						<input v-model="advancedSettings.colorMode" type="radio" :name="`${instanceId}-color-mode`" value="gray" :disabled="advancedPending" />
-						<span>{{ advanced('layout.pdf.advanced.gray') }}</span>
-					</label>
+					<div class="pdf-color-options">
+						<label class="pdf-color-option">
+							<input v-model="advancedSettings.colorMode" class="pdf-color-input" type="radio" :name="`${instanceId}-color-mode`" value="color" :disabled="advancedPending" />
+							<span class="pdf-color-label">{{ advanced('layout.pdf.advanced.color') }}</span>
+						</label>
+						<label class="pdf-color-option">
+							<input v-model="advancedSettings.colorMode" class="pdf-color-input" type="radio" :name="`${instanceId}-color-mode`" value="gray" :disabled="advancedPending" />
+							<span class="pdf-color-label">{{ advanced('layout.pdf.advanced.gray') }}</span>
+						</label>
+					</div>
 					<p class="pdf-hint">{{ advanced('layout.pdf.advanced.color_hint') }}</p>
 				</fieldset>
-				<label class="pdf-advanced-option">
-					<input v-model="advancedSettings.optimize" type="checkbox" :disabled="advancedPending" />
-					<span>{{ advanced('layout.pdf.advanced.optimize') }}</span>
+				<label class="pdf-switch-row">
+					<span class="pdf-switch-copy">
+						<span :id="`${instanceId}-optimize-label`" class="pdf-advanced-label">{{ advanced('layout.pdf.advanced.optimize') }}</span>
+						<span :id="`${instanceId}-optimize-hint`" class="pdf-hint">{{ advanced('layout.pdf.advanced.optimize_hint') }}</span>
+					</span>
+					<span class="pdf-switch-control">
+						<input
+							v-model="advancedSettings.optimize"
+							class="pdf-switch-input"
+							type="checkbox"
+							role="switch"
+							:aria-checked="advancedSettings.optimize ? 'true' : 'false'"
+							:aria-labelledby="`${instanceId}-optimize-label`"
+							:aria-describedby="`${instanceId}-optimize-hint`"
+							:disabled="advancedPending"
+						/>
+						<span class="pdf-switch-track" aria-hidden="true"><span class="pdf-switch-thumb"></span></span>
+					</span>
 				</label>
-				<p class="pdf-hint">{{ advanced('layout.pdf.advanced.optimize_hint') }}</p>
-				<fieldset v-if="advancedSettings.optimize" class="pdf-advanced-group">
-					<legend>{{ advanced('layout.pdf.advanced.passes') }}</legend>
-					<label v-for="pass in ADVANCED_PASSES" :key="pass.field" class="pdf-advanced-option">
-						<input v-model="advancedSettings.passes[pass.field]" type="checkbox" :disabled="advancedPending" />
-						<span>{{ advanced(pass.key) }}</span>
-					</label>
-				</fieldset>
+				<details v-if="advancedSettings.optimize" class="pdf-advanced-passes">
+					<summary class="pdf-passes-summary">
+						<span class="pdf-passes-title">{{ advanced('layout.pdf.advanced.passes') }}</span>
+						<span class="pdf-passes-count" aria-live="polite">{{ activePassesSummary }}</span>
+						<svg class="pdf-passes-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+					</summary>
+					<div class="pdf-passes-body">
+						<label v-for="pass in ADVANCED_PASSES" :key="pass.field" class="pdf-advanced-option">
+							<input v-model="advancedSettings.passes[pass.field]" type="checkbox" :disabled="advancedPending" />
+							<span>{{ advanced(pass.key) }}</span>
+						</label>
+					</div>
+				</details>
 				<p v-if="advancedError" role="alert">{{ advancedError }}</p>
 				<p v-else-if="advancedSaved" role="status">{{ advanced('layout.pdf.advanced.saved') }}</p>
 				<button type="button" :disabled="!advancedSaveAllowed" @click="saveAdvanced">
@@ -92,6 +114,7 @@ import type { StoresLike } from '../interface/actions.ts';
 import {
 	AdvancedSettingsError,
 	advancedCopy,
+	advancedPassesSummary,
 	advancedSettingsDirty,
 	advancedSettingsForm,
 	canSaveAdvancedSettings,
@@ -195,6 +218,7 @@ export default defineComponent({
 		});
 
 		const advancedDirty = computed(() => advancedSettingsDirty(advancedBaseline.value, advancedSettings.value));
+		const activePassesSummary = computed(() => advancedPassesSummary(locale, advancedSettings.value.passes));
 		const advancedSaveAllowed = computed(() => canSaveAdvancedSettings({
 			loading: advancedLoading.value,
 			available: advancedAvailable.value,
@@ -361,6 +385,7 @@ export default defineComponent({
 			ADVANCED_PASSES,
 			advanced,
 			advancedSettings,
+			activePassesSummary,
 			advancedLoading,
 			advancedAvailable,
 			advancedPending,
@@ -414,6 +439,213 @@ export default defineComponent({
 	inline-size: 1rem;
 	block-size: 1rem;
 	margin: 0;
+}
+
+.pdf-color-options {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.25rem;
+	padding: 0.25rem;
+	border: 1px solid var(--theme--border-color, #e4e7ec);
+	border-radius: var(--theme--border-radius, 6px);
+	background: var(--theme--background-subdued, #f3f5f8);
+}
+
+.pdf-color-option {
+	position: relative;
+	display: block;
+	min-inline-size: 0;
+	color: var(--theme--foreground-subdued, #596579);
+	font-size: 0.875rem;
+	cursor: pointer;
+}
+
+.pdf-color-input {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	inline-size: 100%;
+	block-size: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.pdf-color-label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-block-size: 2rem;
+	padding: 0.25rem 0.5rem;
+	border: 1px solid transparent;
+	border-radius: var(--theme--border-radius, 6px);
+	color: inherit;
+	font-weight: 500;
+	text-align: center;
+	overflow-wrap: anywhere;
+	transition: background var(--fast, 125ms) var(--transition, ease), border-color var(--fast, 125ms) var(--transition, ease), color var(--fast, 125ms) var(--transition, ease);
+}
+
+.pdf-color-input:not(:disabled):hover + .pdf-color-label {
+	color: var(--theme--foreground, #18202a);
+}
+
+.pdf-color-input:checked + .pdf-color-label {
+	border-color: var(--theme--primary, #6644ff);
+	background: var(--theme--primary, #6644ff);
+	color: var(--theme--primary-foreground, #fff);
+	font-weight: 600;
+}
+
+.pdf-color-input:focus-visible + .pdf-color-label {
+	outline: 3px solid var(--theme--primary, #6644ff);
+	outline-offset: 2px;
+}
+
+.pdf-color-input:disabled {
+	cursor: not-allowed;
+}
+
+.pdf-color-input:disabled + .pdf-color-label {
+	opacity: 0.58;
+}
+
+.pdf-switch-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-block-size: 2.75rem;
+	cursor: pointer;
+}
+
+.pdf-switch-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.pdf-advanced-label {
+	color: var(--theme--foreground, #18202a);
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.pdf-switch-control {
+	position: relative;
+	display: block;
+	flex: 0 0 auto;
+	inline-size: 2.5rem;
+	block-size: 1.5rem;
+}
+
+.pdf-switch-input {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	inline-size: 100%;
+	block-size: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.pdf-switch-track {
+	position: absolute;
+	inset: 0;
+	display: block;
+	border-radius: 999px;
+	background: var(--theme--border-color, #c5ccd6);
+	transition: background var(--fast, 125ms) var(--transition, ease);
+}
+
+.pdf-switch-thumb {
+	position: absolute;
+	inset-block-start: 3px;
+	inset-inline-start: 3px;
+	display: block;
+	inline-size: calc(1.5rem - 6px);
+	block-size: calc(1.5rem - 6px);
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+	transition: transform var(--fast, 125ms) var(--transition, ease);
+}
+
+.pdf-switch-input:checked + .pdf-switch-track {
+	background: var(--theme--primary, #6644ff);
+}
+
+.pdf-switch-input:checked + .pdf-switch-track .pdf-switch-thumb {
+	transform: translateX(1rem);
+}
+
+.pdf-switch-input:focus-visible + .pdf-switch-track {
+	outline: 3px solid var(--theme--primary, #6644ff);
+	outline-offset: 2px;
+}
+
+.pdf-switch-input:disabled {
+	cursor: not-allowed;
+}
+
+.pdf-switch-input:disabled + .pdf-switch-track {
+	opacity: 0.58;
+}
+
+.pdf-advanced-passes {
+	border: 1px solid var(--theme--border-color, #e4e7ec);
+	border-radius: var(--theme--border-radius, 6px);
+	background: var(--theme--background-subdued, #f3f5f8);
+}
+
+.pdf-advanced .pdf-passes-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 2.25rem;
+	padding: 0.375rem 0.625rem;
+	cursor: pointer;
+	list-style: none;
+	color: var(--theme--foreground, #18202a);
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.pdf-passes-title {
+	flex: 1 1 8rem;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.pdf-passes-count {
+	flex: 0 0 auto;
+	color: var(--theme--foreground-subdued, #596579);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.pdf-passes-chevron {
+	flex: 0 0 auto;
+	inline-size: 1rem;
+	block-size: 1rem;
+	transition: transform var(--fast, 125ms) var(--transition, ease);
+}
+
+.pdf-advanced-passes[open] .pdf-passes-chevron {
+	transform: rotate(-90deg);
+}
+
+.pdf-passes-body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	padding: 0.5rem 0.625rem 0.625rem;
+	border-block-start: 1px solid var(--theme--border-color, #e4e7ec);
 }
 
 summary {
@@ -554,5 +786,14 @@ summary:focus-visible,
 .pdf-advanced-option input:focus-visible {
 	outline: 3px solid var(--theme--primary, #6644ff);
 	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pdf-color-label,
+	.pdf-switch-track,
+	.pdf-switch-thumb,
+	.pdf-passes-chevron {
+		transition: none;
+	}
 }
 </style>
