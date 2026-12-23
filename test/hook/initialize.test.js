@@ -163,7 +163,7 @@ function installedState() {
 			translations: definition.translations ?? null,
 			sortField: definition.sortField ?? null,
 		};
-		items[definition.collection] = [];
+		items[definition.collection] = definition.seeds ? definition.seeds.map((row) => structuredClone(row)) : [];
 	}
 
 	items.pdf_themes = THEME_SEEDS.map((theme) => ({ ...theme, css: `${theme.css}\n/* edited */` }));
@@ -178,6 +178,22 @@ function installedState() {
 
 	return { collections, relations, items, translations: structuredClone(TRANSLATION_STRINGS) };
 }
+
+const SETTINGS_DEFAULTS = {
+	gotenberg_url: 'http://gotenberg:3000',
+	filename_prefix: '',
+	batch_size: 10,
+	timeout_seconds: 30,
+	color_mode: 'color',
+	optimize: true,
+	optimize_passes: {
+		object_streams: true,
+		dedup: true,
+		recompress_images: false,
+		compress_streams: true,
+		subset_fonts: false,
+	},
+};
 
 function captureLogger() {
 	const entries = [];
@@ -214,6 +230,7 @@ test('S3: a clean install creates the schema, seeds the nine presets and opens t
 			'createRelation:pdf_settings.user_created',
 			'createRelation:pdf_settings.user_updated',
 			'seedItems:pdf_themes',
+			'seedItems:pdf_settings',
 			'ensureTranslations:directus_translations',
 		],
 	);
@@ -516,6 +533,114 @@ test('S21: an existing pdf_templates gains name additively without touching rows
 
 	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
 	assert.deepEqual(directus.state.items.pdf_templates, before);
+});
+
+test('S1: a clean install seeds the default pdf_settings row and a restart does not duplicate it', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(directus.state.items.pdf_settings, [SETTINGS_DEFAULTS]);
+	assert.ok(
+		writes.some((write) => write.kind === 'seedItems' && write.collection === 'pdf_settings' && write.count === 1),
+		'pdf_settings is seeded once with one row',
+	);
+	assert.equal(directus.state.items.pdf_themes.length, 9, 'the nine presets are still seeded');
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, []);
+	assert.deepEqual(directus.state.items.pdf_settings, [SETTINGS_DEFAULTS], 'the default row is not duplicated');
+	assert.equal(directus.state.items.pdf_themes.length, 9, 'the presets are not duplicated');
+});
+
+test('S1: an existing empty pdf_settings collection is seeded with the defaults', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	state.items.pdf_settings = [];
+
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}`),
+		['seedItems:pdf_settings'],
+	);
+	assert.deepEqual(directus.state.items.pdf_settings, [SETTINGS_DEFAULTS]);
+	assert.equal(isReady(), true);
+});
+
+test('S1: an existing saved pdf_settings row is preserved on every boot and never replaced', async () => {
+	resetReadiness();
+
+	const state = installedState();
+	const saved = {
+		id: 1,
+		gotenberg_url: 'http://gotenberg.internal:3000',
+		filename_prefix: 'acme-',
+		batch_size: 25,
+		timeout_seconds: 120,
+		color_mode: 'gray',
+		optimize: false,
+		optimize_passes: {
+			object_streams: false,
+			dedup: true,
+			recompress_images: true,
+			compress_streams: false,
+			subset_fonts: true,
+		},
+	};
+
+	state.items.pdf_settings = [structuredClone(saved)];
+
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(writes, []);
+	assert.deepEqual(directus.state.items.pdf_settings, [saved], 'the saved row is untouched');
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, []);
+	assert.deepEqual(directus.state.items.pdf_settings, [saved], 'no default is inserted on later boots');
+});
+
+test('S1: seed reporting names each seeded collection with its own row count', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+	const { entries, logger } = captureLogger();
+
+	await runInitialization(directus.port(), { logger });
+
+	const ready = entries.find((entry) => entry.message.includes('schema ready'));
+
+	assert.ok(ready);
+	assert.match(ready.message, /seeded 9 row\(s\) in pdf_themes, 1 row\(s\) in pdf_settings/);
+	assert.doesNotMatch(ready.message, /preset theme/);
+
+	const second = captureLogger();
+
+	await runInitialization(directus.port(), { logger: second.logger });
+
+	const secondReady = second.entries.find((entry) => entry.message.includes('schema ready'));
+
+	assert.ok(secondReady);
+	assert.match(secondReady.message, /seeded 0 row\(s\)/);
 });
 
 test('S33: an existing pdf_settings gains the quality fields additively and the upgrade is idempotent', async () => {

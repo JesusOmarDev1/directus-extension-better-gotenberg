@@ -1,5 +1,6 @@
+import { parsePdfSettings } from '../validation.ts';
 import { assertPresetSeeds } from './preset-css.ts';
-import type { DesiredField, DesiredRelation, DesiredSchema, ThemeSeed, TranslationSeed } from './types.ts';
+import type { DesiredField, DesiredRelation, DesiredSchema, SeedRow, ThemeSeed, TranslationSeed } from './types.ts';
 
 /**
  * The nine preset themes, matched to the families `fonts/` ships.
@@ -1157,6 +1158,33 @@ tr { break-inside: avoid; }
 
 assertPresetSeeds(THEME_SEEDS);
 
+/**
+ * The defaults `pdf_settings` is seeded with on installation (S1).
+ *
+ * Seeds reach only a collection with no rows: an existing row, edited or partial, is
+ * never replaced on a later boot. The literal is parsed through the settings boundary
+ * at module load so a malformed seed fails the suite, the build and the hook. These are
+ * installation defaults, not generator fallbacks: generation keeps its own fallback
+ * for a row that leaves an optional value empty.
+ */
+export const SETTINGS_SEED: SeedRow = {
+	gotenberg_url: 'http://gotenberg:3000',
+	filename_prefix: '',
+	batch_size: 10,
+	timeout_seconds: 30,
+	color_mode: 'color',
+	optimize: true,
+	optimize_passes: {
+		object_streams: true,
+		dedup: true,
+		recompress_images: false,
+		compress_streams: true,
+		subset_fonts: false,
+	},
+};
+
+parsePdfSettings(SETTINGS_SEED);
+
 const ES_MX = 'es-MX';
 const EN_US = 'en-US';
 
@@ -1652,6 +1680,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			...auditFields(),
 		],
 		relations: [...userAuditRelations('pdf_settings')],
+		seeds: [SETTINGS_SEED],
 	},
 ];
 

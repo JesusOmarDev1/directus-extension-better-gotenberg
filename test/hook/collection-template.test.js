@@ -6,7 +6,6 @@ import { applyPlan } from '../../src/shared/schema/apply.ts';
 import {
 	PDF_STUDIO_SCHEMA,
 	SYSTEM_SCHEMA,
-	THEME_SEEDS,
 	TRANSLATION_STRINGS,
 } from '../../src/shared/schema/definition.ts';
 import { runInitialization } from '../../src/shared/schema/initialize.ts';
@@ -360,7 +359,7 @@ function installedState(systemFields) {
 			translations: definition.translations ?? null,
 			sortField: definition.sortField ?? null,
 		};
-		items[definition.collection] = definition.seeds ? THEME_SEEDS.map((theme) => ({ ...theme })) : [];
+		items[definition.collection] = definition.seeds ? definition.seeds.map((row) => structuredClone(row)) : [];
 	}
 
 	collections[COLLECTION] = { singleton: false, fields: systemFields };

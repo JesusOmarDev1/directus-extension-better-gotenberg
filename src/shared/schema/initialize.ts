@@ -70,6 +70,15 @@ export async function runInitialization(port: SchemaPort, options: Initializatio
 	}
 }
 
+/** Names each seeded collection with its own row count; no seed is mislabeled as a theme. */
+function seedSummary(plan: SchemaPlan): string {
+	if (plan.seedItems.length === 0) return '0 row(s)';
+
+	return plan.seedItems
+		.map((batch) => `${batch.rows.length} row(s) in ${batch.collection}`)
+		.join(', ');
+}
+
 /** A plan with anything to do is logged, so a start that created nothing is obvious. */
 function summarize(plan: SchemaPlan): string {
 	const parts = [
@@ -78,7 +87,7 @@ function summarize(plan: SchemaPlan): string {
 		`updated ${plan.updateFields.length} field(s)`,
 		`updated ${plan.updateCollections.length} collection(s)`,
 		`created ${plan.createRelations.length} relation(s)`,
-		`seeded ${plan.seedItems.reduce((total, batch) => total + batch.rows.length, 0)} preset theme(s)`,
+		`seeded ${seedSummary(plan)}`,
 		`skipped ${plan.skip.collections.length} existing collection(s)`,
 	];
 

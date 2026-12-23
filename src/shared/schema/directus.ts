@@ -10,7 +10,7 @@ import type {
 	FieldSnapshot,
 	FieldUpdate,
 	SchemaSnapshot,
-	ThemeSeed,
+	SeedRow,
 	TranslationSeed,
 } from './types.ts';
 
@@ -265,7 +265,7 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			await refresh();
 		},
 
-		async seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void> {
+		async seedItems(collection: string, rows: readonly SeedRow[]): Promise<void> {
 			await itemsService(collection).createMany(rows.map((row) => ({ ...row })));
 		},
 

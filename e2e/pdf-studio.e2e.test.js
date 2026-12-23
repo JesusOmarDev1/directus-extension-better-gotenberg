@@ -1191,6 +1191,118 @@ test('S21/S25: sidebar switches between Spanish and English localized copy', asy
 	await setLanguage(api, 'es-MX');
 });
 
+test('S2: the Advanced panel edits color, optimize and passes with dirty Save gating and API restore', async () => {
+	const readSettings = async () => {
+		const response = await api.get('/items/pdf_settings');
+		const row = Array.isArray(response?.data) ? response.data[0] : response?.data;
+
+		return {
+			color_mode: row?.color_mode ?? null,
+			optimize: row?.optimize ?? null,
+			optimize_passes: row?.optimize_passes ?? null,
+		};
+	};
+	const originalSettings = await readSettings();
+	const originalTemplate = await getCollectionTemplate(api, 'pdf_templates');
+	const baselineSettings = {
+		color_mode: 'color',
+		optimize: true,
+		optimize_passes: {
+			object_streams: true,
+			dedup: true,
+			recompress_images: true,
+			compress_streams: true,
+			subset_fonts: true,
+		},
+	};
+
+	try {
+		await api.patch('/items/pdf_settings', baselineSettings);
+		await setCollectionTemplate(api, 'pdf_templates', e2eTemplates.a);
+		await setLanguage(api, 'es-MX');
+		await openTemplateCollection();
+		await openSidebar();
+
+		const advanced = page.locator('.pdf-collection-sidebar .pdf-advanced');
+		if (!(await advanced.getAttribute('open'))) await page.locator('.pdf-advanced > summary').click();
+		await advanced.locator('.pdf-section-body[aria-busy="false"]').waitFor({ timeout: 15000 });
+
+		const colorOptions = advanced.locator('.pdf-color-options');
+		await colorOptions.waitFor({ state: 'visible', timeout: 10000 });
+		assert.equal(await colorOptions.getByRole('radio').count(), 2, 'S2: the color control offers exactly two options');
+		const colorOption = advanced.getByRole('radio', { name: 'Color', exact: true });
+		const grayOption = advanced.getByRole('radio', { name: 'Escala de grises', exact: true });
+		assert.equal(await colorOption.isChecked(), true, 'S2: the loaded color mode is selected');
+
+		const optimizeSwitch = advanced.getByRole('switch', { name: 'Optimizar el PDF', exact: true });
+		assert.equal(await optimizeSwitch.getAttribute('aria-checked'), 'true', 'S2: optimize renders as an accessible checked switch');
+		assert.equal(await optimizeSwitch.isChecked(), true, 'S2: the switch reflects the loaded optimize value');
+
+		const passes = advanced.locator('.pdf-advanced-passes');
+		assert.equal(await passes.count(), 1, 'S2: the passes live in their own collapsible group');
+		assert.equal(await passes.evaluate((element) => element.open), false, 'S2: the passes group starts collapsed');
+		const passesSummary = advanced.locator('.pdf-advanced-passes > summary');
+		assert.match(
+			(await passesSummary.innerText()).replace(/\s+/g, ' ').trim(),
+			/5 de 5 activas/,
+			'S2: the collapsed summary shows the localized active count',
+		);
+
+		const saveButton = advanced.getByRole('button', { name: 'Guardar', exact: true });
+		assert.equal(await saveButton.isDisabled(), true, 'S2: Save starts disabled while the form is pristine');
+
+		await grayOption.check({ timeout: 10000 });
+		assert.equal(await grayOption.isChecked(), true, 'S2: selecting the second color option updates the selector');
+		assert.equal(await saveButton.isDisabled(), false, 'S2: changing color enables Save');
+
+		await passesSummary.click({ timeout: 10000 });
+		await passes.locator('.pdf-passes-body').waitFor({ state: 'visible', timeout: 10000 });
+		const subsetFonts = passes.getByRole('checkbox', { name: 'Subconjunto de fuentes', exact: true });
+		await subsetFonts.uncheck({ timeout: 10000 });
+		assert.match(
+			(await passesSummary.innerText()).replace(/\s+/g, ' ').trim(),
+			/4 de 5 activas/,
+			'S2: the live summary follows the individual pass toggles',
+		);
+
+		const savedResponse = page.waitForResponse(
+			(response) => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/items/pdf_settings',
+			{ timeout: 15000 },
+		);
+		await saveButton.click({ timeout: 10000 });
+		assert.equal((await savedResponse).status(), 200, 'S2: Save writes the settings singleton');
+		await advanced.getByText('Configuración de generación guardada.', { exact: true }).waitFor({ timeout: 10000 });
+		assert.equal(await saveButton.isDisabled(), true, 'S2: Save disables again relative to the successful write');
+
+		const saved = await readSettings();
+		assert.equal(saved.color_mode, 'gray', 'S2: the saved row carries the selected color mode');
+		assert.equal(saved.optimize, true, 'S2: the saved row keeps optimize enabled');
+		assert.deepEqual(
+			saved.optimize_passes,
+			{ ...baselineSettings.optimize_passes, subset_fonts: false },
+			'S2: the saved row carries the edited pass toggle',
+		);
+
+		await optimizeSwitch.click({ timeout: 10000 });
+		assert.equal(await optimizeSwitch.getAttribute('aria-checked'), 'false', 'S2: the switch reports the off state');
+		await advanced.locator('.pdf-advanced-passes').waitFor({ state: 'detached', timeout: 10000 });
+		await optimizeSwitch.click({ timeout: 10000 });
+		assert.equal(await optimizeSwitch.getAttribute('aria-checked'), 'true', 'S2: the switch reports the on state');
+		const restoredPasses = advanced.locator('.pdf-advanced-passes');
+		await restoredPasses.waitFor({ state: 'visible', timeout: 10000 });
+		assert.equal(await restoredPasses.evaluate((element) => element.open), false, 'S2: the passes group collapses again after re-enabling optimize');
+		assert.match(
+			(await advanced.locator('.pdf-advanced-passes > summary').innerText()).replace(/\s+/g, ' ').trim(),
+			/4 de 5 activas/,
+			'S2: the pass summary survives the optimize toggle',
+		);
+		assert.equal(await saveButton.isDisabled(), true, 'S2: returning to the saved values disables Save again');
+	} finally {
+		await api.patch('/items/pdf_settings', originalSettings);
+		await setCollectionTemplate(api, 'pdf_templates', originalTemplate);
+	}
+});
+
 test('S25: interactive downloads never mutate Directus Files or Folders', async () => {
 	const afterCounts = await countFilesAndFolders(api);
 	assert.deepEqual(afterCounts, baseline, 'directus_files/directus_folders counts stay unchanged');
@@ -2676,8 +2788,9 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 		await page.reload();
 		await ensureStudioReady(page);
 		await enabledCheckbox.waitFor({ state: 'visible', timeout: 20000 });
-		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'true', 'S2: reload keeps PDF Studio enabled');
+		// The checkbox can render its default before the collection form has loaded.
 		await waitForAssignedName();
+		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'true', 'S2: reload keeps PDF Studio enabled');
 		assert.equal(await selectorInput.isDisabled(), false, 'S2: the selector is enabled once PDF Studio is on');
 		await page.locator('[data-field="pdf_studio_template"] .v-select .input').first().click();
 		await page.locator('.v-menu-popper.active .v-menu-content').first().waitFor({ state: 'visible', timeout: 10000 });
@@ -2693,8 +2806,8 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 		await page.reload();
 		await ensureStudioReady(page);
 		await enabledCheckbox.waitFor({ state: 'visible', timeout: 20000 });
-		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'false', 'S2: reload keeps PDF Studio off');
 		await waitForAssignedName();
+		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'false', 'S2: reload keeps PDF Studio off');
 		assert.equal(await selectorInput.isDisabled(), true, 'S2: the selector is disabled again after reload');
 		assert.equal(await selectorInput.inputValue(), previewTemplates.short.name, 'S2: reload still shows the preserved assignment');
 	} finally {

@@ -81,13 +81,23 @@ deliberately.
 - The API log shows the initialization line a few seconds after start:
 
   ```
-  [pdf-studio] schema ready: created 3 collection(s), added 0 field(s), updated 0 field(s), updated 0 collection(s), created 7 relation(s), seeded 9 preset theme(s), skipped 0 existing collection(s)
+  [pdf-studio] schema ready: created 3 collection(s), added 3 field(s), updated 0 field(s), updated 0 collection(s), created 8 relation(s), seeded 9 row(s) in pdf_themes, 1 row(s) in pdf_settings, skipped 1 existing collection(s)
   ```
 
-  A second start reports `created 0 … skipped 3 existing collection(s)`: initialization is
-  idempotent and never duplicates the preset themes or seeds example templates.
-- `pdf_settings` has exactly one row. Set `gotenberg_url` to your service (for example
-  `http://gotenberg:3000`); it is required before any generation can run.
+  A second start reports `created 0 …, seeded 0 row(s), skipped 4 existing collection(s)`: initialization is
+  idempotent and never duplicates the preset themes or settings default row, and never seeds example templates.
+- `pdf_settings` has exactly one row. Installation seeds it only while the collection has no row,
+  with `gotenberg_url` `http://gotenberg:3000`, an empty `filename_prefix`, `batch_size` `10`,
+  `timeout_seconds` `30`, `color_mode` `color`, `optimize` `true` and `optimize_passes`
+  `{"object_streams":true,"dedup":true,"recompress_images":false,"compress_streams":true,"subset_fonts":false}`.
+  An existing row is never replaced on a later start, so saved values survive every boot. The
+  full defaults table is in [Configuration](configuration.md#pdf_settings-singleton).
+- **Gotenberg outside Compose.** The default URL uses the compose service name `gotenberg`, which
+  resolves only inside the compose network. When Gotenberg runs elsewhere, edit `gotenberg_url` in
+  the **PDF Settings** singleton to an absolute `http`/`https` URL reachable from the Directus API
+  (another service name, the host address, or a public hostname such as
+  `https://gotenberg.example.com`). The next generation reads the saved row; no restart or
+  environment change is needed.
 - In each collection that needs Studio actions, an administrator must [enable PDF Studio and
   assign a template](configuration.md#enable-pdf-studio-for-a-collection). The hook does not enable
   collections or guess an assignment. Existing assignments are retained on upgrade.

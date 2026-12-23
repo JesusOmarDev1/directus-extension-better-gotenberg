@@ -107,6 +107,9 @@ export type DesiredRelation = {
 	onUpdate?: string;
 };
 
+/** One row a collection seed inserts; each collection defines its own fields. */
+export type SeedRow = Record<string, unknown>;
+
 /** A preset theme row, seeded when the theme collection is created. */
 export type ThemeSeed = {
 	name: string;
@@ -128,7 +131,7 @@ export type DesiredCollection = {
 	sortField?: string;
 	fields: readonly DesiredField[];
 	relations?: readonly DesiredRelation[];
-	seeds?: readonly ThemeSeed[];
+	seeds?: readonly SeedRow[];
 };
 
 export type DesiredSchema = readonly DesiredCollection[];
@@ -169,7 +172,7 @@ export type TranslationSeed = {
 
 export type SeedBatch = {
 	collection: string;
-	rows: readonly ThemeSeed[];
+	rows: readonly SeedRow[];
 };
 
 /** What initialization decided to do, without touching anything yet. */

@@ -1,4 +1,4 @@
-import type { CollectionUpdate, DesiredCollection, DesiredField, DesiredRelation, DesiredSchema, FieldUpdate, SchemaPlan, SchemaSnapshot, ThemeSeed, TranslationSeed } from './types.ts';
+import type { CollectionUpdate, DesiredCollection, DesiredField, DesiredRelation, DesiredSchema, FieldUpdate, SchemaPlan, SchemaSnapshot, SeedRow, TranslationSeed } from './types.ts';
 
 /**
  * Everything the executor needs from the host. The Directus adapter implements it;
@@ -12,7 +12,7 @@ export type SchemaPort = {
 	updateField(update: FieldUpdate): Promise<void>;
 	updateCollection(update: CollectionUpdate): Promise<void>;
 	createRelation(relation: DesiredRelation): Promise<void>;
-	seedItems(collection: string, rows: readonly ThemeSeed[]): Promise<void>;
+	seedItems(collection: string, rows: readonly SeedRow[]): Promise<void>;
 	ensureTranslations(rows: readonly TranslationSeed[]): Promise<void>;
 	ensureThemeDeleteRestricted(): Promise<void>;
 };
@@ -22,7 +22,7 @@ export type SchemaPort = {
  * "never replace existing configuration" both depend on that single guard.
  *
  * Order matters: collections first, then the fields added to existing collections,
- * then the relations those fields need, then preset rows.
+ * then the relations those fields need, then seed rows.
  */
 export async function applyPlan(plan: SchemaPlan, port: SchemaPort): Promise<void> {
 	if (plan.conflicts.length > 0) return;
