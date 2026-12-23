@@ -4,6 +4,23 @@ import assert from 'node:assert/strict';
 import { describeConflicts, planSchema } from '../../src/shared/schema/plan.ts';
 import { PDF_STUDIO_SCHEMA, THEME_SEEDS, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
 import { notReady } from '../../src/shared/errors.ts';
+import { parsePdfSettings } from '../../src/shared/validation.ts';
+
+const SETTINGS_DEFAULTS = {
+	gotenberg_url: 'http://gotenberg:3000',
+	filename_prefix: '',
+	batch_size: 10,
+	timeout_seconds: 30,
+	color_mode: 'color',
+	optimize: true,
+	optimize_passes: {
+		object_streams: true,
+		dedup: true,
+		recompress_images: false,
+		compress_streams: true,
+		subset_fonts: false,
+	},
+};
 
 /**
  * The snapshot a correctly installed instance produces: every collection and field
@@ -86,9 +103,10 @@ test('S3: a clean install plans the three collections, the theme relation and th
 	);
 	assert.deepEqual(
 		plan.seedItems.map((seed) => seed.collection),
-		['pdf_themes'],
+		['pdf_themes', 'pdf_settings'],
 	);
 	assert.equal(plan.seedItems[0].rows.length, 9);
+	assert.equal(plan.seedItems[1].rows.length, 1);
 	assert.deepEqual(plan.skip, { collections: [], fields: [], relations: [] });
 });
 
@@ -759,6 +777,57 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'en-US')?.value, 'White/Black');
 });
 
+test('S1: a clean install seeds the default pdf_settings row alongside the nine presets', () => {
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+	const settingsBatch = plan.seedItems.find((seed) => seed.collection === 'pdf_settings');
+
+	assert.ok(settingsBatch, 'pdf_settings is seeded on install');
+	assert.equal(settingsBatch.rows.length, 1);
+	assert.deepEqual(settingsBatch.rows, [SETTINGS_DEFAULTS]);
+
+	const themeBatch = plan.seedItems.find((seed) => seed.collection === 'pdf_themes');
+
+	assert.ok(themeBatch, 'the theme presets are still seeded');
+	assert.equal(themeBatch.rows.length, 9);
+	assert.deepEqual(
+		themeBatch.rows.map((row) => row.name),
+		THEME_SEEDS.map((theme) => theme.name),
+	);
+});
+
+test('S1: the pdf_settings seed is accepted by the settings boundary and matches the documented defaults', () => {
+	const settings = PDF_STUDIO_SCHEMA.find((collection) => collection.collection === 'pdf_settings');
+
+	assert.ok(settings?.seeds, 'the definition declares a pdf_settings seed');
+	assert.equal(settings.seeds.length, 1);
+	assert.deepEqual(settings.seeds[0], SETTINGS_DEFAULTS);
+	assert.deepEqual(parsePdfSettings(settings.seeds[0]), SETTINGS_DEFAULTS);
+});
+
+test('S1: an existing empty pdf_settings collection is seeded with the defaults', () => {
+	const snapshot = installedSnapshot();
+	snapshot.collections.pdf_settings.hasItems = false;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+	const settingsBatch = plan.seedItems.find((seed) => seed.collection === 'pdf_settings');
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.ok(settingsBatch, 'an empty pdf_settings collection is seeded');
+	assert.deepEqual(settingsBatch.rows, [SETTINGS_DEFAULTS]);
+	assert.equal(
+		plan.seedItems.some((seed) => seed.collection === 'pdf_themes'),
+		false,
+		'a non-empty theme collection is left untouched',
+	);
+});
+
+test('S1: an existing saved pdf_settings row is never replaced or re-seeded', () => {
+	const plan = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.seedItems, []);
+	assert.ok(!exportedPlanKeys(plan).some((key) => /replace|overwrite/i.test(key)), 'a plan carries no overwrite step');
+});
+
 test('S33: an existing pdf_settings without the quality fields plans exactly those additive fields and is idempotent', () => {
 	const installed = installedSnapshot();
 
@@ -815,14 +884,15 @@ test('S1–S2: all nine presets ship complete stylesheets and keep their seeded 
 	}
 
 	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+	const themeBatches = plan.seedItems.filter((seed) => seed.collection === 'pdf_themes');
 
-	assert.equal(plan.seedItems.length, 1, 'the same single seed batch is planned');
+	assert.equal(themeBatches.length, 1, 'the same single theme seed batch is planned');
 	assert.deepEqual(
-		plan.seedItems[0].rows.map((row) => row.name),
+		themeBatches[0].rows.map((row) => row.name),
 		THEME_SEEDS.map((theme) => theme.name),
 	);
 	assert.deepEqual(
-		plan.seedItems[0].rows.map((row) => row.css),
+		themeBatches[0].rows.map((row) => row.css),
 		THEME_SEEDS.map((theme) => theme.css),
 	);
 });

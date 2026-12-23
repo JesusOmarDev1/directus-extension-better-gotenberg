@@ -82,6 +82,29 @@ both saved with the native **Save** button in the collection configuration:
 One row. Generation reads it as system, so no role needs a permission on it. It is read on
 every run: a changed value applies to the next generation, with no restart.
 
+Installation seeds the row only when `pdf_settings` has no row (a fresh collection or an
+existing empty one). A collection that already holds a row is never replaced or re-seeded, so
+operator changes survive every restart. The seeded defaults are:
+
+| Field | Seeded default |
+| --- | --- |
+| `gotenberg_url` | `http://gotenberg:3000` |
+| `filename_prefix` | empty |
+| `batch_size` | `10` |
+| `timeout_seconds` | `30` |
+| `color_mode` | `color` |
+| `optimize` | `true` |
+| `optimize_passes` | `{"object_streams":true,"dedup":true,"recompress_images":false,"compress_streams":true,"subset_fonts":false}` |
+
+These are installation defaults, not generator fallbacks: a row that leaves an optional field
+empty keeps the generation fallback described in the table below (for example, empty `batch_size`
+keeps the hard ceiling of 100, and an absent `optimize_passes` key runs that pass).
+
+**Gotenberg not running in Compose.** The seeded `http://gotenberg:3000` uses the compose service
+name and resolves only inside that network. On any other host, edit `gotenberg_url` in the row to
+the absolute `http`/`https` URL the Directus API can reach (a hostname, IP, or shared container
+network address). Saving it applies to the next generation with no restart.
+
 | Field | Type | Behavior |
 | --- | --- | --- |
 | `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |

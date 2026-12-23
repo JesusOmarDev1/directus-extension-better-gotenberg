@@ -123,8 +123,8 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 			skip.relations.push(location(relation.collection, relation.field));
 		}
 
-		// Presets are only inserted into a theme collection that holds no rows at all.
-		// A collection with rows is left untouched, so an edited or deleted preset is
+		// Seeds are only inserted into a collection that holds no rows at all.
+		// A collection with rows is left untouched, so an edited or deleted row is
 		// the operator's decision and never the bundle's.
 		if (definition.seeds && !existing.hasItems) {
 			seedItems.push({ collection: definition.collection, rows: definition.seeds });
