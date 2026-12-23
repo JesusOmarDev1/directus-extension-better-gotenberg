@@ -28,14 +28,14 @@ All gates must pass before a change is proposed. Run them in this order; the fir
 | Gate | Command | What it proves |
 | --- | --- | --- |
 | Tests | `node --test test/` | Behavior, through the public entry points of each entry. |
-| Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`; no emit. |
+| Types | `npx tsc --noEmit` | Strict checking of TypeScript modules; no emit. This does not type-check Vue SFCs or JavaScript tests. |
 | Build | `npm run build` | The bundle produces `dist/app.js` and `dist/api.js`. |
 | Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: five entries (endpoint, hook, interface, layout, interface) and `host: ^12.2.0`. |
 | E2E | `npm run test:e2e` | The Playwright suite against a disposable host: native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations. |
 
 `npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
 commands without `npx`. The E2E suite needs the disposable compose host and its credentials in
-`PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
+`PDF_STUDIO_E2E_URL` (fallback `http://127.0.0.1:8066`; set `http://127.0.0.1:8055` for the default Compose port), `PDF_STUDIO_E2E_EMAIL` and
 `PDF_STUDIO_E2E_PASSWORD`; run `npx playwright install chromium` once per machine. On a fresh host
 with no `pdf_settings` row the suite creates the minimal row using `PDF_STUDIO_E2E_GOTENBERG_URL`
 (default `http://gotenberg:3000`); it never overwrites an existing row. See

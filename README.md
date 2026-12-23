@@ -267,7 +267,7 @@ npm run test:e2e                # Playwright E2E against a disposable host
 ```
 
 `src/` and `test/` are the source of truth. `npm run dev` rebuilds on change; `npm run add`
-scaffolds a new bundle entry. The Playwright suite covers native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (default `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
+scaffolds a new bundle entry. The Playwright suite covers native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (use `http://127.0.0.1:8055` for default Compose; an omitted URL falls back to `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
 `PDF_STUDIO_E2E_PASSWORD` before running it. `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
 `http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
 [CONTRIBUTING.md](CONTRIBUTING.md).

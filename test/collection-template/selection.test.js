@@ -128,6 +128,76 @@ test('S1: the selector lists every readable template across pages regardless of 
 	]);
 });
 
+test('S1: pagination follows filter_count past a capped short page and keeps response order', async () => {
+	const calls = [];
+	const pages = [
+		{ data: [{ id: 9, name: 'Nueve' }, { id: 2, name: null }], meta: { filter_count: 4 } },
+		{ data: [{ id: 7, name: 'Siete' }], meta: { filter_count: 4 } },
+		{ data: [{ id: 4, name: 'Cuatro' }], meta: { filter_count: 4 } },
+	];
+	const api = {
+		async get(url, config) {
+			calls.push({ url, config });
+
+			return { data: pages[calls.length - 1] };
+		},
+	};
+
+	const rows = await fetchCollectionTemplates(api, 5);
+
+	assert.deepEqual(calls.map((call) => call.config.params.offset), [0, 2, 3]);
+	assert.deepEqual(calls.map((call) => call.config.params.limit), [5, 5, 5]);
+	assert.deepEqual(rows, [
+		{ id: 9, name: 'Nueve' },
+		{ id: 2, name: null },
+		{ id: 7, name: 'Siete' },
+		{ id: 4, name: 'Cuatro' },
+	]);
+});
+
+test('S1: pagination stops on an empty page even when filter_count reports more rows', async () => {
+	const calls = [];
+	const pages = [
+		{ data: [{ id: 1, name: 'Uno' }, { id: 2, name: null }], meta: { filter_count: 5 } },
+		{ data: [], meta: { filter_count: 5 } },
+	];
+	const api = {
+		async get(url, config) {
+			calls.push({ url, config });
+
+			return { data: pages[calls.length - 1] };
+		},
+	};
+
+	const rows = await fetchCollectionTemplates(api, 2);
+
+	assert.deepEqual(calls.map((call) => call.config.params.offset), [0, 2]);
+	assert.deepEqual(rows, [
+		{ id: 1, name: 'Uno' },
+		{ id: 2, name: null },
+	]);
+});
+
+test('S1: pagination stops when a page contributes no new template ids', async () => {
+	const calls = [];
+	const page = { data: [{ id: 1, name: 'Uno' }, { id: 2, name: null }], meta: { filter_count: 10 } };
+	const api = {
+		async get(url, config) {
+			calls.push({ url, config });
+
+			return { data: page };
+		},
+	};
+
+	const rows = await fetchCollectionTemplates(api, 2);
+
+	assert.deepEqual(calls.map((call) => call.config.params.offset), [0, 2]);
+	assert.deepEqual(rows, [
+		{ id: 1, name: 'Uno' },
+		{ id: 2, name: null },
+	]);
+});
+
 test('S1: an unreadable template list fails instead of pretending the collection has none', async () => {
 	const api = { async get() { return { data: { errors: [] } }; } };
 

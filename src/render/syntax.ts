@@ -72,6 +72,9 @@ const SEGMENT = /^[^.#/@${}=<>"'\s]+$/;
 
 const PAD_TO = /^padTo=(\d+)$/;
 
+/** The largest padding a template may request, inclusive. */
+const MAX_PAD_TO = 1000;
+
 const ITEM = '@item';
 
 export function parseTemplate(source: string): TemplateNode[] {
@@ -126,7 +129,13 @@ export function parseTemplate(source: string): TemplateNode[] {
 				if (!match) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown option in the each block', position);
 				if (padTo !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate padTo', position);
 
-				padTo = Number(match[1]);
+				const parsed = Number(match[1]);
+
+				if (!Number.isInteger(parsed) || parsed > MAX_PAD_TO) {
+					throw new TemplateError(TEMPLATE_SYNTAX, 'padTo cannot exceed 1000', position);
+				}
+
+				padTo = parsed;
 			}
 
 			blockCount += 1;

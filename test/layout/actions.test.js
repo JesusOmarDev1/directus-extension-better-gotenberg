@@ -254,7 +254,7 @@ test('S35: an unreadable settings row yields null so the panel can disable itsel
 	assert.equal(await loadAdvancedSettings(empty({ data: 'nope' })), null);
 });
 
-test('S35: saving the advanced settings patches exactly the three snake_case fields', async () => {
+test('S35 follow-up: saving patches only the edited Advanced columns in snake_case', async () => {
 	const calls = [];
 	const api = {
 		async get() { throw new Error('the save never reads'); },
@@ -263,31 +263,73 @@ test('S35: saving the advanced settings patches exactly the three snake_case fie
 			return { data: { data: {} } };
 		},
 	};
+	const baseline = advancedSettingsForm({
+		colorMode: 'gray',
+		optimize: true,
+		passes: { objectStreams: true, dedup: false, recompressImages: true, compressStreams: true, subsetFonts: true },
+	});
 
-	const saved = await saveAdvancedSettings(api, { colorMode: 'gray', optimize: true, passes: FULL_PASSES });
+	const saved = await saveAdvancedSettings(api, { ...baseline, colorMode: 'color' }, baseline);
 
 	assert.equal(saved, true);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].url, '/items/pdf_settings');
-	assert.deepEqual(Object.keys(calls[0].body).sort(), ['color_mode', 'optimize', 'optimize_passes']);
-	assert.deepEqual(calls[0].body, {
-		color_mode: 'gray',
-		optimize: true,
-		optimize_passes: {
-			object_streams: false,
-			dedup: true,
-			recompress_images: false,
-			compress_streams: true,
-			subset_fonts: false,
+	assert.deepEqual(calls[0].body, { color_mode: 'color' });
+	assert.deepEqual(Object.keys(calls[0].body), ['color_mode'], 'untouched columns are not sent');
+});
+
+test('S35 follow-up: conditionally omitted Advanced columns stay untouched when another column is edited', async () => {
+	const calls = [];
+	const api = {
+		async patch(url, body) {
+			calls.push({ url, body });
+			return { data: { data: {} } };
 		},
-	});
-	assert.deepEqual(Object.keys(calls[0].body.optimize_passes), [
+	};
+	const loaded = advancedSettingsForm({ colorMode: null, optimize: null, passes: EMPTY_PASSES });
+
+	await saveAdvancedSettings(api, { ...loaded, optimize: false }, loaded);
+	await saveAdvancedSettings(api, { ...loaded, passes: { ...loaded.passes, subsetFonts: false } }, loaded);
+	await saveAdvancedSettings(api, { colorMode: 'gray', optimize: false, passes: FULL_PASSES }, loaded);
+
+	assert.deepEqual(calls.map((call) => call.body), [
+		{ optimize: false },
+		{
+			optimize_passes: {
+				object_streams: true,
+				dedup: true,
+				recompress_images: true,
+				compress_streams: true,
+				subset_fonts: false,
+			},
+		},
+		{
+			color_mode: 'gray',
+			optimize: false,
+			optimize_passes: {
+				object_streams: false,
+				dedup: true,
+				recompress_images: false,
+				compress_streams: true,
+				subset_fonts: false,
+			},
+		},
+	]);
+	assert.deepEqual(Object.keys(calls[1].body.optimize_passes), [
 		'object_streams',
 		'dedup',
 		'recompress_images',
 		'compress_streams',
 		'subset_fonts',
 	]);
+	assert.deepEqual(Object.keys(calls[2].body), ['color_mode', 'optimize', 'optimize_passes']);
+});
+
+test('S35 follow-up: saving requires the loaded baseline explicitly', async () => {
+	const source = await readFile(new URL('../../src/layout/actions.ts', import.meta.url), 'utf8');
+
+	assert.match(source, /export async function saveAdvancedSettings\([\s\S]*?baseline: AdvancedSettings,\s*\): Promise<true> \{/, 'the baseline is a required argument');
+	assert.doesNotMatch(source, /baseline: AdvancedSettings\s*=/, 'the baseline is not defaulted from empty settings');
 });
 
 test('S35: a refused save keeps the API status and localized cause in a typed failure', async () => {
@@ -303,7 +345,7 @@ test('S35: a refused save keeps the API status and localized cause in a typed fa
 	};
 
 	await assert.rejects(
-		() => saveAdvancedSettings(forbidden, { colorMode: 'color', optimize: true, passes: FULL_PASSES }),
+		() => saveAdvancedSettings(forbidden, { colorMode: 'color', optimize: true, passes: FULL_PASSES }, advancedSettingsForm(null)),
 		(error) => error instanceof AdvancedSettingsError
 			&& error.status === 403
 			&& error.serverMessage === 'You don\'t have permission to access collection "pdf_settings".',
@@ -312,14 +354,14 @@ test('S35: a refused save keeps the API status and localized cause in a typed fa
 	const clientWithoutPatch = { async get() { return { data: {} }; } };
 
 	await assert.rejects(
-		() => saveAdvancedSettings(clientWithoutPatch, { colorMode: 'color', optimize: true, passes: FULL_PASSES }),
+		() => saveAdvancedSettings(clientWithoutPatch, { colorMode: 'color', optimize: true, passes: FULL_PASSES }, advancedSettingsForm(null)),
 		(error) => error instanceof AdvancedSettingsError && error.status === null && error.serverMessage === null,
 	);
 
 	const networkFailure = { async patch() { throw new Error('Network Error'); } };
 
 	await assert.rejects(
-		() => saveAdvancedSettings(networkFailure, { colorMode: 'color', optimize: true, passes: FULL_PASSES }),
+		() => saveAdvancedSettings(networkFailure, { colorMode: 'color', optimize: true, passes: FULL_PASSES }, advancedSettingsForm(null)),
 		(error) => error instanceof AdvancedSettingsError && error.status === null && error.serverMessage === null,
 	);
 });
@@ -437,4 +479,45 @@ test('S35: the sidebar component wires the always-visible advanced panel and its
 	assert.match(source, /layout\.pdf\.advanced\.pass_subset_fonts/);
 	assert.match(source, /:disabled="!advancedSaveAllowed"/);
 	assert.match(source, /advancedSettings\.colorMode/);
+});
+
+test('S35 follow-up: Advanced can be reopened after a failed first load', async () => {
+	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
+
+	assert.match(
+		source,
+		/function onAdvancedToggle\(event: Event\): void \{\s*if \(!\(event\.target as HTMLDetailsElement\)\.open \|\| advancedLoadedOnce\.value\) return;\s*void loadAdvanced\(\);/,
+		'opening starts a load without permanently marking it loaded first',
+	);
+	assert.match(
+		source,
+		/if \(loaded !== null\) advancedLoadedOnce\.value = true;/,
+		'only a successful first load prevents another attempt',
+	);
+	assert.doesNotMatch(
+		source,
+		/advancedLoadedOnce\.value = true;[\s\S]{0,80}void loadAdvanced\(\);/,
+		'a failed first load is retried when Advanced is reopened',
+	);
+});
+
+test('S51 follow-up: stale sidebar outcomes and an old finally never overwrite a newer download', async () => {
+	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
+
+	assert.match(
+		source,
+		/watch\(\s*\(\) => \[visible\.value, props\.collection\] as const,[\s\S]*?runRequestId \+= 1;[\s\S]*?busy\.value = null;/,
+		'a collection change invalidates and clears the in-flight download',
+	);
+	assert.match(
+		source,
+		/watch\(selectedIds, \(\) => \{[\s\S]*?runRequestId \+= 1;[\s\S]*?busy\.value = null;/,
+		'a selection change invalidates and clears the in-flight download',
+	);
+	assert.match(source, /const requestId = \+\+runRequestId;/, 'each download owns a request identity');
+	assert.match(source, /const result = await requestCollectionDocument\([\s\S]*?if \(requestId !== runRequestId\) return;/, 'a late success is ignored');
+	assert.match(source, /catch \(cause\) \{[\s\S]*?if \(requestId !== runRequestId\) return;/, 'a late failure is ignored');
+	assert.match(source, /await extractApiErrorMessage\(cause\);\s*if \(requestId !== runRequestId\) return;/, 'identity is re-checked after awaited error parsing');
+	assert.match(source, /finally \{[\s\S]*?if \(requestId === runRequestId\) busy\.value = null;/, 'a late finally never resets a newer request busy state');
+	assert.match(source, /onBeforeUnmount\(\(\) => \{[\s\S]*?runRequestId \+= 1;/, 'unmount invalidates the in-flight download');
 });

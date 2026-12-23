@@ -77,8 +77,8 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the spec before al
 
 ## Dependencies
 
-`valibot` is the only runtime dependency. It is a `dependency` rather than a `devDependency` on
-purpose, so it is bundled into `dist/api.js`.
+`valibot` validates inputs, `parse5` parses HTML, and `css-tree` parses CSS. They are runtime
+`dependencies` so that the API build bundles them into `dist/api.js`.
 
 - **No new runtime dependency without a stated reason** in the feature document's log — not just
   in a commit message — and **a bundle-size check** of the built `dist/api.js` before and after.

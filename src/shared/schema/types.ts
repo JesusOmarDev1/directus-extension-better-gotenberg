@@ -81,7 +81,8 @@ export type DesiredField = {
 	interface?: string;
 	options?: Record<string, unknown>;
 	special?: readonly string[];
-	note?: string;
+	/** Seeded note for a new field; an existing field keeps the operator's note. */
+	note?: string | null;
 	translations?: readonly FieldTranslation[];
 	conditions?: readonly FieldCondition[];
 	required?: boolean;
@@ -94,7 +95,7 @@ export type DesiredField = {
 	primaryKey?: boolean;
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
-	width?: string;
+	width?: string | null;
 	/** Explicit Directus field order, used to place managed fields deterministically. */
 	sort?: number;
 };

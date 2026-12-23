@@ -221,25 +221,43 @@ export class AdvancedSettingsError extends Error {
 	}
 }
 
-/** The patch body: exactly the three `pdf_settings` columns the panel owns (S33/S35). */
-function advancedSettingsBody(settings: AdvancedSettings): {
-	color_mode: AdvancedColorMode;
-	optimize: boolean;
-	optimize_passes: Record<string, boolean>;
-} {
-	const optimize_passes: Record<string, boolean> = {};
+type AdvancedSettingsBody = {
+	color_mode?: AdvancedColorMode;
+	optimize?: boolean;
+	optimize_passes?: Record<string, boolean>;
+};
 
-	for (const [field, column] of ADVANCED_PASSES) optimize_passes[column] = settings.passes[field];
+/**
+ * The patch body: only the `pdf_settings` columns whose value changed from the loaded
+ * baseline (S33/S35). Columns the row omitted or left untouched are not overwritten;
+ * two editors changing the same column still last-write as before.
+ */
+function advancedSettingsBody(baseline: AdvancedSettings, settings: AdvancedSettings): AdvancedSettingsBody {
+	const body: AdvancedSettingsBody = {};
 
-	return { color_mode: settings.colorMode, optimize: settings.optimize, optimize_passes };
+	if (settings.colorMode !== baseline.colorMode) body.color_mode = settings.colorMode;
+	if (settings.optimize !== baseline.optimize) body.optimize = settings.optimize;
+
+	if (ADVANCED_PASSES.some(([field]) => settings.passes[field] !== baseline.passes[field])) {
+		const optimize_passes: Record<string, boolean> = {};
+
+		for (const [field, column] of ADVANCED_PASSES) optimize_passes[column] = settings.passes[field];
+		body.optimize_passes = optimize_passes;
+	}
+
+	return body;
 }
 
-/** Writes the three advanced settings columns to the singleton row (S35). */
-export async function saveAdvancedSettings(api: CollectionApiClient, settings: AdvancedSettings): Promise<true> {
+/** Writes only the changed advanced settings columns to the singleton row (S35). */
+export async function saveAdvancedSettings(
+	api: CollectionApiClient,
+	settings: AdvancedSettings,
+	baseline: AdvancedSettings,
+): Promise<true> {
 	if (typeof api.patch !== 'function') throw new AdvancedSettingsError(null, null);
 
 	try {
-		await api.patch('/items/pdf_settings', advancedSettingsBody(settings));
+		await api.patch('/items/pdf_settings', advancedSettingsBody(baseline, settings));
 	} catch (cause) {
 		throw new AdvancedSettingsError(apiFailureStatus(cause), await extractApiErrorMessage(cause));
 	}

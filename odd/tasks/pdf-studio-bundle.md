@@ -1236,3 +1236,29 @@ Removed only the default header and footer borders from all nine bundled themes 
 Themes and print-media coverage: `6aa9754`. Collection configuration and opt-in, reusable template assignment, PDF.js preview, template logo, focused tests and public documentation: `606d268`. The final test commit carries the integrated Directus/Playwright coverage.
 
 The accumulated slices exceed the ordinary review budget; the integrated schema, services and Studio interfaces already share multiple features. Publish the feature branch only, without changing `main`. Local tooling output and generated files are outside the delivery.
+
+### L67 — Defensive security hardening
+
+The security follow-up is tracked in [pdf-studio-security-hardening.md](pdf-studio-security-hardening.md). The assigned template is checked under the requester before restatement comparison. Assignment failures have one public response; the private cause remains in logs. The theme guard refuses deletes while initialization has not verified the restrictive foreign key, and ordinary field patches preserve operator notes and width and unspecified constraints.
+
+The API now validates HTML with `parse5@8.1.1` and CSS with `css-tree@3.2.1`. Separate parsers are needed to interpret template markup and embedded or linked stylesheet tokens before Chromium runs them; raw regexes do not reliably recognize those constructs. `@types/css-tree@3.2.0` is typecheck-only. The server bundle was 215,176 bytes at `fdb88b8` and 507,119 bytes after the change (+291,943 bytes); measured with `npm run build` against the same installed toolchain. Gotenberg replies stream with a 64 MiB PDF ceiling and a 1 KiB error-input cap.
+
+Focused RED and GREEN were observed for each unit. The integrated `node --test test/` run passed 522 tests; `npx tsc --noEmit`, `npm run build`, `npx directus-extension validate` and `git diff --check` passed. Build emitted the same Zod/Rollup annotation warnings on baseline and candidate.
+
+Live Directus/Playwright was not run: the session lacked the disposable fixture E2E settings. Directus partial-field update semantics remain unverified on the host. No change was made to Docker or to the upstream development-only Axios chain.
+
+### L68 — Security hardening verification and language metadata
+
+Independent verification passed 184 focused tests for schema and assignment privacy. A separate 92-test check and bounded response probes confirmed the HTTP caps, but found that the HTML parser rejected ordinary `xml:lang` metadata. The added preservation test failed before the narrow `xml:lang` allowance; the independent recheck then passed 30/30. No other namespace or foreign-content rule was relaxed.
+
+The rerun passed 523 Node tests, types, build, manifest validation and diff check. Final `dist/api.js` is 507,137 bytes (+291,961 from the baseline). E2E still awaits disposable fixture settings. Native review stopped at `managed_assets_outdated`; no tooling sync or review approval occurred.
+
+### L69 — API request diagnostics and public contract
+
+> Bueno ya que tienes todo claro dale inicia
+
+Checked the [Directus error contract](https://directus.com/docs/api/errors) and [limits](https://directus.com/docs/configuration/security-limits) using Directus Docs, and the [Gotenberg request limits](https://gotenberg.dev/docs/configuration) and [engine errors](https://gotenberg.dev/docs/reference/errors) using Context7. PDF Studio now uses its locale catalog for request validation and missing identity, retaining the exact English defaults, HTTP statuses, error codes, and response shape. Documentation distinguishes public endpoint errors from host, pipeline and hook errors, URL limits from selection limits, and upload limits from per-PDF response limits. No route, parameter normalization, or aggregate limit changed.
+
+The endpoint suite first failed on the untranslated Spanish diagnostic (20 passed, 1 failed). The focused endpoint and catalog suite then passed 59/59, and the full suite passed 524/524. TypeScript, build, manifest validation and diff check passed. No live Directus check was run for this follow-up.
+
+Independent API verification passed 59/59 in an isolated copy. Comparison with the baseline confirmed unchanged route order, selection normalization, English errors, statuses, and headers; Spanish request diagnostics were the intended change.

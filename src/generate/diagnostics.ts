@@ -1,5 +1,6 @@
-import { PdfStudioError } from '../shared/errors.ts';
+import { invalidConfiguration, PdfStudioError } from '../shared/errors.ts';
 import { t } from '../shared/i18n/index.ts';
+import { MAX_BATCH_PDF_MIB } from '../shared/limits.ts';
 
 /**
  * The generation diagnostics.
@@ -21,13 +22,34 @@ export function templateInvalid(detail: string): PdfStudioError {
 }
 
 /**
+ * The assignment cannot be resolved for the requester (S1, S2).
+ *
+ * An absent assignment, an unreadable assignment and an assigned template the caller
+ * cannot read share this one public configuration diagnostic, so assignment state is
+ * not disclosed before the caller-scoped template read. `cause` is kept only in the
+ * error name, which the endpoint logs server-side and never sends in the response.
+ */
+export function templateAssignmentUnavailable(
+	collection: string,
+	cause: 'unassigned' | 'assignment-unreadable' | 'assigned-template-unreadable',
+	locale?: string | null,
+): PdfStudioError {
+	const error = invalidConfiguration(t(locale, 'template.assignment_unavailable', { collection }));
+
+	error.name = `PdfStudioError [assignment:${cause}]`;
+
+	return error;
+}
+
+/**
  * A client supplied `template` value that contradicts the collection's assignment (S2).
  *
  * Templates are configured once on the collection; a request may restate the assigned
- * id, never choose another one. This is a request error, not a configuration one. The
- * diagnostic names the rejected caller value and the collection, never the configured
- * template id: a caller learns nothing about what the collection is assigned before it
- * holds permission to read that template.
+ * id, never choose another one. The restatement is compared only after the assigned
+ * template was read with the caller's permissions, so a caller who cannot read that
+ * template learns nothing about whether a value matched. This is a request error, not
+ * a configuration one. The diagnostic names the rejected caller value and the
+ * collection, never the configured template id.
  */
 export function templateOverrideRefused(
 	requested: string,
@@ -111,6 +133,14 @@ export function engineTimeout(seconds: number, label: string, locale?: string | 
 /** The selection is larger than the effective batch limit (S23). */
 export function batchTooLarge(selected: number, maximum: number, locale?: string | null): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_BATCH_TOO_LARGE', t(locale, 'batch.too.large', { selected, maximum }));
+}
+
+/** A multi-record run converted more PDF bytes than the fixed cumulative budget (S1). */
+export function batchTooLargePdf(locale?: string | null): PdfStudioError {
+	return new PdfStudioError(
+		'PDF_STUDIO_BATCH_TOO_LARGE',
+		t(locale, 'batch.too.large.output', { maximum: MAX_BATCH_PDF_MIB }),
+	);
 }
 
 /** Nothing was selected, so there is nothing to generate. */

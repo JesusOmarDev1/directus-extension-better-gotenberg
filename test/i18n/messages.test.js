@@ -63,22 +63,10 @@ test('S11: an unknown locale renders the English message, and an unknown paramet
  */
 const S14_MESSAGES = [
 	{
-		key: 'template.unassigned_for_collection',
+		key: 'template.assignment_unavailable',
 		params: { collection: 'invoices' },
-		english: /^Collection "invoices" has no PDF Studio template assigned\. An administrator must choose a template in the collection configuration \(PDF Template\)/,
-		spanish: /^La colección "invoices" no tiene ninguna plantilla de PDF Studio asignada\. Un administrador debe elegir una plantilla en la configuración de la colección \(Plantilla PDF\)/,
-	},
-	{
-		key: 'template.assignment_unreadable',
-		params: { collection: 'invoices' },
-		english: /^The PDF Studio template assignment of collection "invoices" could not be read/,
-		spanish: /^No se pudo leer la asignación de plantilla de PDF Studio de la colección "invoices"/,
-	},
-	{
-		key: 'template.assigned_unreadable',
-		params: { collection: 'invoices' },
-		english: /^The PDF Studio template assigned to collection "invoices" was not found or is not readable/,
-		spanish: /^La plantilla de PDF Studio asignada a la colección "invoices" no se encontró o no es legible/,
+		english: /^Collection "invoices" has no readable PDF Studio template assigned\. An administrator must assign a readable template in the collection configuration \(PDF Template\)/,
+		spanish: /^La colección "invoices" no tiene ninguna plantilla de PDF Studio legible asignada\. Un administrador debe asignar una plantilla legible en la configuración de la colección \(Plantilla PDF\)/,
 	},
 	{
 		key: 'template.override_refused',
@@ -174,26 +162,25 @@ test('S2: the assignment diagnostics never carry the configured template id and 
 		assert.doesNotMatch(message, /template 7|plantilla 7/, 'no configured template id is interpolated');
 	}
 
-	for (const locale of ['en-US', 'es-MX']) {
-		const stale = t(locale, 'template.assigned_unreadable', { collection: 'invoices' });
+	const unavailableEnglish = t('en-US', 'template.assignment_unavailable', { collection: 'invoices' });
+	const unavailableSpanish = t('es-MX', 'template.assignment_unavailable', { collection: 'invoices' });
 
-		assert.match(stale, /invoices/, locale);
-		assert.doesNotMatch(stale, /\{id\}/, `${locale}: the configured template id is never interpolated`);
-		assert.doesNotMatch(stale, /\b7\b/, `${locale}: no assigned id appears`);
+	assert.match(unavailableEnglish, /\(PDF Template\)/, 'the English message names the field in English');
+	assert.doesNotMatch(unavailableEnglish, /Plantilla PDF/, 'the Spanish field label never leaks into the English message');
+	assert.match(unavailableSpanish, /\(Plantilla PDF\)/);
+
+	for (const locale of ['en-US', 'es-MX']) {
+		const unavailable = t(locale, 'template.assignment_unavailable', { collection: 'invoices' });
+
+		assert.match(unavailable, /invoices/, locale);
+		assert.doesNotMatch(unavailable, /\{id\}/, `${locale}: the configured template id is never interpolated`);
+		assert.doesNotMatch(unavailable, /\b7\b/, `${locale}: no assigned id appears`);
+		assert.match(unavailable, /permissions|permisos/i, `${locale}: the guidance covers inaccessible templates too`);
 	}
 
-	const unassignedEnglish = t('en-US', 'template.unassigned_for_collection', { collection: 'invoices' });
-	const unassignedSpanish = t('es-MX', 'template.unassigned_for_collection', { collection: 'invoices' });
-
-	assert.match(unassignedEnglish, /\(PDF Template\)/, 'the English message names the field in English');
-	assert.doesNotMatch(unassignedEnglish, /Plantilla PDF/, 'the Spanish field label never leaks into the English message');
-	assert.match(unassignedSpanish, /\(Plantilla PDF\)/);
-
-	for (const locale of ['en-US', 'es-MX']) {
-		const unreadable = t(locale, 'template.assignment_unreadable', { collection: 'invoices' });
-
-		assert.match(unreadable, /invoices/, locale);
-		assert.doesNotMatch(unreadable, /permissions|permisos/i, `${locale}: the assignment read is system-scoped, not a caller permission fault`);
+	for (const removed of ['template.unassigned_for_collection', 'template.assignment_unreadable', 'template.assigned_unreadable']) {
+		assert.equal(removed in enUS, false, `${removed} is removed from en-US`);
+		assert.equal(removed in esMX, false, `${removed} is removed from es-MX`);
 	}
 });
 
@@ -381,6 +368,22 @@ test('S2: the template logo diagnostics are catalogued in both locales without e
 	assert.match(t('es-MX', 'logo.unsupported_type'), /PNG o JPEG/);
 	assert.match(t('en-US', 'logo.invalid'), /not a usable PNG or JPEG image/);
 	assert.match(t('es-MX', 'logo.invalid'), /no es una imagen PNG o JPEG válida/);
+});
+
+test('S1: the cumulative PDF budget diagnostic is localized and actionable', () => {
+	const english = t('en-US', 'batch.too.large.output', { maximum: 128 });
+	const spanish = t('es-MX', 'batch.too.large.output', { maximum: 128 });
+
+	assert.match(english, /128 MiB/);
+	assert.match(english, /Reduce the selection|smaller batches/);
+	assert.match(english, /nothing was delivered/i);
+	assert.match(spanish, /128 MiB/);
+	assert.match(spanish, /Reduce la selección|lotes más pequeños/);
+	assert.match(spanish, /no se entregó nada/i);
+	assert.notEqual(spanish, english, 'the diagnostic is translated');
+	assert.equal(t('fr-FR', 'batch.too.large.output', { maximum: 128 }), english, 'unknown locales fall back to en-US');
+	assert.ok('batch.too.large.output' in enUS);
+	assert.ok('batch.too.large.output' in esMX);
 });
 
 test('S3: the collection template selector keeps the shared template-list copy in both catalogs', () => {

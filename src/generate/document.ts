@@ -1,5 +1,7 @@
 import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './diagnostics.ts';
+import { assertStylesheetSafe, sanitizeHtmlFragment, stylesheetDefinesPageRule } from './document-security.ts';
 import { FONTS_STYLESHEET, fontsStylesheet } from './fonts.ts';
+import type { ReferenceValidator } from './document-security.ts';
 import type { FontFile } from './fonts.ts';
 
 /**
@@ -154,22 +156,6 @@ const DEFAULT_HEAD_METAS = [
 /** Image types Chromium can rasterize and that cannot carry script. */
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 
-/** Attributes that make the engine fetch or open something. */
-const REFERENCE_ATTRIBUTE =
-	/\b(src|href|poster|data|action|formaction|background|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-
-/** `url(...)` inside a stylesheet. */
-const STYLESHEET_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\n]*?))\s*\)/gi;
-
-/** `@import "…"`, including the `url()` form. */
-const STYLESHEET_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)')/gi;
-
-/**
- * One `srcset` candidate URL. A `data:` candidate is matched first because its media
- * type separator is a comma, which the candidate separator would otherwise split.
- */
-const SRCSET_CANDIDATE = /(?:^|,)\s*(data:[^\s]+|[^\s,]+)/g;
-
 export type DocumentAsset = {
 	name: string;
 	contentType: 'text/css';
@@ -185,13 +171,7 @@ export type ComposedDocument = {
 	fonts: readonly FontFile[];
 };
 
-export type ComposeInput = {
-	/** The rendered template body. */
-	renderedHtml: string;
-	/** The rendered header markup; `null`, empty or blank means no header. */
-	headerHtml?: string | null;
-	/** The rendered footer markup; `null`, empty or blank means no footer. */
-	footerHtml?: string | null;
+export type SharedDocumentStyles = {
 	templateCss?: string | null;
 	themeCss?: string | null;
 	/**
@@ -204,43 +184,97 @@ export type ComposeInput = {
 	locale?: string | null;
 };
 
-export function composeDocument(input: ComposeInput): ComposedDocument {
-	const fonts = input.fonts ?? [];
-	const assets = buildAssets(input, fonts);
-	// A font is addressed by its bare file name, the one the converter writes the part
-	// under, so a stylesheet may `url()` it directly and `fonts.css` resolves against the
-	// same set.
-	const names = new Set([...assets.map((asset) => asset.name), ...fonts.map((font) => font.name)]);
-	// Scripts are removed first, so a script element neither runs nor produces a
-	// confusing "remote resource" diagnostic for the file it wanted to load.
-	const header = composeSection(input.headerHtml, 'pdf-studio-header');
-	const body = stripExecutable(input.renderedHtml);
-	const footer = composeSection(input.footerHtml, 'pdf-studio-footer');
-	const content = [header, body, footer].filter((part): part is string => part !== null).join('\n');
+export type DocumentBody = {
+	/** The rendered template body. */
+	renderedHtml: string;
+	/** The rendered header markup; `null`, empty or blank means no header. */
+	headerHtml?: string | null;
+	/** The rendered footer markup; `null`, empty or blank means no footer. */
+	footerHtml?: string | null;
+};
 
-	assertReferences(content, names, 'an attribute of the template', input.locale);
+export type ComposeInput = SharedDocumentStyles & DocumentBody;
 
-	for (const asset of assets) assertStylesheetReferences(asset.text, names, asset.name, input.locale);
+export type DocumentComposer = (body: DocumentBody) => ComposedDocument;
 
-	const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
+type PreparedStyles = {
+	assets: DocumentAsset[];
+	fonts: readonly FontFile[];
+	validateReference: ReferenceValidator;
+};
 
-	return {
-		html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
-			.concat([content, '</body>', '</html>', ''])
-			.join('\n'),
-		assets,
-		fonts,
+/**
+ * Builds one generation's shared stylesheet inventory once and reuses it for every
+ * record, while still validating each record's own markup and inline styles against
+ * that exact asset inventory.
+ *
+ * Preparation stays lazy so the first record's markup order matches a single
+ * composition: fields are rendered, then the shared assets are built beside the first
+ * document, then its markup is sanitized and the shared stylesheets are validated once.
+ */
+export function createDocumentComposer(styles: SharedDocumentStyles): DocumentComposer {
+	let prepared: PreparedStyles | null = null;
+	let assetsValidated = false;
+
+	const prepare = (): PreparedStyles => {
+		if (prepared !== null) return prepared;
+
+		const fonts = styles.fonts ?? [];
+		const assets = buildAssets(styles, fonts);
+		// A font is addressed by its bare file name, the one the converter writes the part
+		// under, so a stylesheet may `url()` it directly and `fonts.css` resolves against the
+		// same set.
+		const names = new Set([...assets.map((asset) => asset.name), ...fonts.map((font) => font.name)]);
+		const validateReference: ReferenceValidator = (raw, where) =>
+			resolveReference(raw, names, where, styles.locale);
+
+		prepared = { assets, fonts, validateReference };
+
+		return prepared;
+	};
+
+	return (body: DocumentBody): ComposedDocument => {
+		const { assets, fonts, validateReference } = prepare();
+		// Scripts are removed first, so a script element neither runs nor produces a
+		// confusing "remote resource" diagnostic for the file it wanted to load.
+		const header = composeSection(body.headerHtml, 'pdf-studio-header', validateReference);
+		const rendered = sanitizeHtmlFragment(body.renderedHtml, validateReference);
+		const footer = composeSection(body.footerHtml, 'pdf-studio-footer', validateReference);
+		const content = [header, rendered, footer].filter((part): part is string => part !== null).join('\n');
+
+		if (!assetsValidated) {
+			for (const asset of assets) assertStylesheetSafe(asset.text, asset.name, validateReference);
+			assetsValidated = true;
+		}
+
+		const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
+
+		return {
+			html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
+				.concat([content, '</body>', '</html>', ''])
+				.join('\n'),
+			assets: assets.map((asset) => ({ ...asset })),
+			fonts,
+		};
 	};
 }
 
-/** One optional fixed block, or `null` when the template supplies nothing. */
-function composeSection(html: string | null | undefined, className: string): string | null {
-	if (typeof html !== 'string' || html.trim() === '') return null;
-
-	return `<div class="${className}">\n${stripExecutable(html)}\n</div>`;
+export function composeDocument(input: ComposeInput): ComposedDocument {
+	return createDocumentComposer(input)(input);
 }
 
-function buildAssets(input: ComposeInput, fonts: readonly FontFile[]): DocumentAsset[] {
+/** One optional fixed block, or `null` when the template supplies nothing. */
+function composeSection(
+	html: string | null | undefined,
+	className: string,
+	validateReference: ReferenceValidator,
+): string | null {
+	if (typeof html !== 'string' || html.trim() === '') return null;
+
+	return `<div class="${className}">\n${sanitizeHtmlFragment(html, validateReference)}\n</div>`;
+}
+
+function buildAssets(input: SharedDocumentStyles, fonts: readonly FontFile[]): DocumentAsset[] {
 	const assets: DocumentAsset[] = [
 		{ name: GLOBAL_STYLESHEET, contentType: 'text/css', text: PRINT_DEFAULTS },
 	];
@@ -248,7 +282,7 @@ function buildAssets(input: ComposeInput, fonts: readonly FontFile[]): DocumentA
 	const themeCss = asStylesheet(input.themeCss);
 
 	if (themeCss !== null) {
-		if (containsPageAtRule(themeCss)) {
+		if (stylesheetDefinesPageRule(themeCss)) {
 			throw templateInvalid('Theme CSS cannot define @page; set print page rules in template CSS.');
 		}
 
@@ -264,20 +298,6 @@ function buildAssets(input: ComposeInput, fonts: readonly FontFile[]): DocumentA
 	}
 
 	return assets;
-}
-
-function containsPageAtRule(css: string): boolean {
-	const identifiers = maskCssCommentsAndStrings(css).matchAll(/@((?:\\[0-9a-f]{1,6}\s?|\\[^\r\n]|[-_a-z0-9])+)/gi);
-
-	for (const [, identifier] of identifiers) {
-		const decoded = (identifier ?? '').replace(/\\([0-9a-f]{1,6})\s?|\\([^\r\n])/gi, (_match, hexadecimal: string | undefined, escaped: string | undefined) =>
-			hexadecimal === undefined ? escaped ?? '' : String.fromCodePoint(Number.parseInt(hexadecimal, 16)),
-		);
-
-		if (decoded.toLowerCase() === 'page') return true;
-	}
-
-	return false;
 }
 
 function maskCssCommentsAndStrings(css: string): string {
@@ -334,43 +354,6 @@ function asStylesheet(value: string | null | undefined): string | null {
 	return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-function assertReferences(
-	html: string,
-	names: ReadonlySet<string>,
-	origin: string,
-	locale?: string | null,
-): void {
-	for (const match of html.matchAll(REFERENCE_ATTRIBUTE)) {
-		const attribute = match[1].toLowerCase();
-		const value = match[2] ?? match[3] ?? match[4] ?? '';
-
-		if (attribute === 'srcset') {
-			for (const candidate of value.matchAll(SRCSET_CANDIDATE)) {
-				resolveReference(candidate[1] ?? '', names, `<${attribute}> ${origin}`, locale);
-			}
-
-			continue;
-		}
-
-		resolveReference(value, names, `<${attribute}> ${origin}`, locale);
-	}
-}
-
-function assertStylesheetReferences(
-	css: string,
-	names: ReadonlySet<string>,
-	origin: string,
-	locale?: string | null,
-): void {
-	for (const match of css.matchAll(STYLESHEET_URL)) {
-		resolveReference(match[1] ?? match[2] ?? match[3] ?? '', names, `url() in ${origin}`, locale);
-	}
-
-	for (const match of css.matchAll(STYLESHEET_IMPORT)) {
-		resolveReference(match[1] ?? match[2] ?? '', names, `@import in ${origin}`, locale);
-	}
-}
-
 /** Classifies one reference: local, embedded, remote or missing. */
 function resolveReference(raw: string, names: ReadonlySet<string>, where: string, locale?: string | null): void {
 	const reference = raw.trim();
@@ -421,12 +404,4 @@ function assertEmbeddedImage(uri: string, locale?: string | null): void {
 	}
 
 	if (decoded === '') throw assetInvalid('its base64 payload is empty.', locale);
-}
-
-/** Removes script elements and inline handlers; the body is otherwise untouched. */
-function stripExecutable(html: string): string {
-	return html
-		.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-		.replace(/<script\b[^>]*>/gi, '')
-		.replace(/<[^>]*>/g, (tag) => tag.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi, ''));
 }

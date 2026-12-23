@@ -62,19 +62,20 @@
 	},
 	"devDependencies": {
 		"@directus/extensions-sdk": "18.1.2",
+		"@types/css-tree": "3.2.0",
 		"@types/node": "^22.10.2",
 		"pdfjs-dist": "6.4.299",
 		"playwright": "^1.66.0",
 		"typescript": "^5.7.2"
 	},
 	"dependencies": {
+		"css-tree": "3.2.1",
+		"parse5": "8.1.1",
 		"valibot": "^1.6.0"
 	},
 	"overrides": {
 		"vite": "8.4.4",
 		"semver": "7.8.6",
-		"css-what": "8.1.0",
-		"cssnano": "10.1.1",
-		"postcss-svgo": "9.1.0"
+		"cssnano": "10.1.1"
 	}
 }

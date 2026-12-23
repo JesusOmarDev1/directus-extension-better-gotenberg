@@ -31,20 +31,20 @@ caller's accountability; there is no system or null-accountability fallback and 
   `PDF_STUDIO_FIELD_UNAVAILABLE`. A hidden field is never rendered as empty.
 - A template without a readable theme fails with `PDF_STUDIO_THEME_UNAVAILABLE` (403).
   Select a readable theme or grant access to the existing one.
-- A collection with no template assigned in its configuration fails with
-  `PDF_STUDIO_INVALID_CONFIGURATION` (500); nothing is generated.
-- A template the editor cannot read is treated as missing:
-  `PDF_STUDIO_INVALID_CONFIGURATION` (500). An unreadable template never becomes "use another
-  one".
+- An absent or unreadable template assignment, or a template the editor cannot read, fails with
+  one uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message and nothing is generated. The
+  assignment state is not disclosed before the assigned template is authorized, and an unreadable
+  template never becomes "use another one".
 - A template logo (`pdf_templates.logo`) the editor cannot read, or that is missing, over
   512 KiB, not PNG/JPEG, or whose signature does not match its declared type, fails with
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record is read. Grant read on the
   `directus_files` file or select a readable PNG/JPEG file.
 - The template of a collection is saved once in the collection configuration
   (`directus_collections.pdf_studio_template`) and applies to every user. Content editors cannot
-  change it and cannot override it through the API: `?template=<id>` is accepted only when it
-  matches the assignment, and any other value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
-  before a template is read.
+  change it and cannot override it through the API: `?template=<id>` is compared only after the
+  assigned template is read with the caller's permissions, is accepted only when it matches the
+  assignment, and any other well-formed value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
+  without fetching the requested id. Malformed or repeated values are refused before any read.
 
 Editors need **no** write permission on `directus_files`, and no permission on `directus_folders`
 or `directus_flows`: the endpoint builds the document in memory and returns it, never writes to
@@ -96,18 +96,31 @@ interface and collection sidebar surface that same message.
 - every other requester gets a neutral unavailable message that names no part of the schema;
 - the conflict is always logged, so hiding it never loses it.
 
+Existing operator metadata is preserved on upgrade. A collection keeps its existing note,
+including an explicitly empty or null note: the seeded note applies only when the collection is
+created. Managed collection labels and sort field still reconcile through a partial metadata
+patch that omits the note, so Directus leaves the unmentioned value untouched. Existing field
+notes and widths are preserved by the same ownership rule: seeded values apply only when the
+field is created.
+
 ## Theme references and deletion
 
 A template must reference a readable theme to generate. Saving an incomplete template remains
 allowed, but generation with an empty, missing, or unreadable theme fails with
 `PDF_STUDIO_THEME_UNAVAILABLE`.
 
-The database FK from `pdf_templates.theme` to `pdf_themes.id` uses `RESTRICT` (or the equivalent
-non-deferred `NO ACTION`). Directus 12.2.0's ItemsService delete path deletes selected keys
-without nullifying related fields, so deleting a referenced theme through the data API fails
-and leaves the template reference intact. Unreferenced themes remain deletable subject to the
-caller’s Directus permissions. The FK is the concurrency-safe guard; it does not depend on
-permissions bypasses or a preflight query.
+The database FK from `pdf_templates.theme` to `pdf_themes.id` uses `RESTRICT` before and after
+schema application: fresh creation declares it, and initialization migrates the legacy
+`SET NULL` action to `RESTRICT` and verifies the result. Because Directus's PostgreSQL schema
+inspector reports the delete rule but not constraint deferrability, a reported `NO ACTION` is
+accepted only after one narrowly scoped, parameterized `pg_constraint` read confirms the exact
+owned constraint on `pdf_templates` targeting `pdf_themes` through `theme`/`id` is
+non-deferrable. A proven non-deferrable `NO ACTION` needs no DDL; a deferrable, missing or
+mismatched constraint keeps schema readiness closed. Directus 12.2.0's ItemsService delete
+path deletes selected keys without nullifying related fields, so deleting a referenced theme
+through the data API fails and leaves the template reference intact. Unreferenced themes remain
+deletable subject to the caller’s Directus permissions. The FK is the concurrency-safe guard;
+it does not depend on permissions bypasses or a preflight query.
 
 The hook adds the message layer on top of that invariant, never a replacement for it. It
 registers a `pdf_themes.items.delete` filter that, before the delete reaches the database,
@@ -121,15 +134,17 @@ the whole request is refused with `PDF_STUDIO_THEME_IN_USE` (409):
   refuse it; keys nobody references delete normally on their own.
 - The read is system-accountability on purpose: refusing the delete must not depend on whether
   the caller can read `pdf_templates`, and the message carries no template body or user data.
-- While the readiness gate is closed the filter reads nothing and lets the delete through,
-  because initialization has not vouched for the collections yet. The FK still refuses it.
+- While the readiness gate is closed, the filter refuses a non-empty delete without reading.
+  Initialization has not verified the restrictive foreign key yet; an older installation may
+  still have a foreign key that clears template references on delete.
 - A gap the filter cannot close is intentional: a concurrent delete, raw SQL, or an internal
   path that does not emit `items.delete` meets `RESTRICT` and answers the raw database error.
   That is why `RESTRICT`, not the filter, is the invariant.
 
 On startup, PDF Studio upgrades its exact owned `pdf_templates.theme` FK from the older `SET NULL` behavior in a transaction. The transition changes only the FK action, not template rows;
-unknown relation/constraint state or a failed verification keeps schema readiness closed. The
-transition is idempotent. To roll back the behavior, first stop generation/startup of the
-extension, then restore that same FK to `SET NULL` using the database's schema tooling. Do not
-clear or rewrite `pdf_templates.theme` values as part of rollback. Re-enabling the extension
-will restore `RESTRICT`.
+any other action, a deferrable or unverified `NO ACTION` constraint, unknown relation/constraint
+state or a failed verification keeps schema readiness closed. The transition is idempotent. To
+roll back the behavior, first stop generation/startup of the extension, then restore that same
+FK to `SET NULL` using the database's schema tooling. Do not clear or rewrite
+`pdf_templates.theme` values as part of rollback. Re-enabling the extension will restore
+`RESTRICT`.

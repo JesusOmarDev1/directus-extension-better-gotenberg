@@ -247,7 +247,7 @@ test('S6/S7: a record the requester cannot read is refused instead of previewing
 	);
 });
 
-test('S2: a template query value matching the assignment is accepted and a conflicting one is refused before any read', async () => {
+test('S2: a template query value matching the assignment is accepted and a conflicting one is refused after the assigned template is read', async () => {
 	const matching = harness();
 
 	const result = await previewRecord({ collection: 'invoices', id: 'r1', templateId: '7' }, matching.data);
@@ -268,7 +268,7 @@ test('S2: a template query value matching the assignment is accepted and a confl
 		},
 	);
 
-	assert.deepEqual(conflicting.data.calls.templatesById, [], 'the conflicting template is never fetched');
+	assert.deepEqual(conflicting.data.calls.templatesById, ['7'], 'the assigned template is authorized before the comparison; the conflicting id is never fetched');
 	assert.deepEqual(conflicting.data.calls.records, [], 'nothing is read for a refused preview');
 });
 
@@ -277,7 +277,7 @@ test('S2: preview refuses a collection without an explicit template assignment, 
 
 	await assert.rejects(() => previewRecord({ collection: 'invoices', id: 'r1' }, data), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
-		assert.match(error.message, /Collection "invoices" has no PDF Studio template assigned/);
+		assert.match(error.message, /Collection "invoices" has no readable PDF Studio template assigned/);
 		return true;
 	});
 

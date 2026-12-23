@@ -19,13 +19,16 @@ read-only without clearing the saved assignment.
   it explicitly where needed, even when there is only one template.
 - **Every path uses the assignment.** HTML preview, PDF, merged PDF and ZIP resolve the one
   assigned template for all users, respecting permissions; no path picks a template implicitly.
-- **No API override.** `?template=<id>` is accepted only when it restates the assigned id; any
-  other value is refused with `PDF_STUDIO_REQUEST_INVALID` (400) before a template is read.
-- **Unassigned or unusable assignment.** A collection with no assignment, or an assigned template
-  that is missing or unreadable for the requester, fails with
-  `PDF_STUDIO_INVALID_CONFIGURATION` (500). The server reads the assignment and `pdf_settings` as
-  instance configuration; the caller's permissions still decide which records, templates and
-  themes are readable.
+- **No API override.** `?template=<id>` is accepted only when it restates the assigned id. A
+  malformed or repeated value is refused with `PDF_STUDIO_REQUEST_INVALID` (400) before any read;
+  a well-formed value is compared only after the assigned template is read with the caller's
+  permissions, and a mismatch is refused with the same code without fetching the requested id.
+- **Unassigned or unusable assignment.** A collection with no assignment, an unreadable
+  assignment, or an assigned template that is missing or unreadable for the requester answers one
+  uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message, so the assignment state is not
+  disclosed before the assigned template is authorized. The server reads the assignment and
+  `pdf_settings` as instance configuration; the caller's permissions still decide which records,
+  templates and themes are readable.
 
 ## Template logo
 

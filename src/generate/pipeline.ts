@@ -1,10 +1,10 @@
 import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
-import { MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
+import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
 import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
-import { batchTooLarge, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
-import { composeDocument } from './document.ts';
+import { batchTooLarge, batchTooLargePdf, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
+import { createDocumentComposer } from './document.ts';
 import { loadFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
@@ -49,6 +49,8 @@ export type GenerateDependencies = {
 	 * fonts": the preview path and a test that does not exercise fonts send none.
 	 */
 	fonts?: FontsDependencies | null;
+	/** Cancels any conversion still in flight when the caller disconnects. */
+	signal?: AbortSignal;
 };
 
 /** The font tree the pipeline scans once per run. */
@@ -114,6 +116,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const logo = template.logo?.dataUri ?? null;
 
+	let compose: ReturnType<typeof createDocumentComposer> | null = null;
+
 	const documents = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
 		const label = `record ${recordIdentifier}`;
@@ -124,35 +128,61 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
 			}
 		};
+		const renderedHtml = render(compiled.body);
+		// A header or footer is optional and never blocks a run when it is empty (S10).
+		const headerHtml = compiled.header === null ? null : render(compiled.header);
+		const footerHtml = compiled.footer === null ? null : render(compiled.footer);
+
+		compose ??= createDocumentComposer({
+			templateCss: template.css,
+			themeCss: theme?.css ?? null,
+			fonts,
+			locale,
+		});
 
 		return {
 			label,
 			name: internalName(index + 1, records.length),
-			...composeDocument({
-				renderedHtml: render(compiled.body),
-				// A header or footer is optional and never blocks a run when it is empty (S10).
-				headerHtml: compiled.header === null ? null : render(compiled.header),
-				footerHtml: compiled.footer === null ? null : render(compiled.footer),
-				templateCss: template.css,
-				themeCss: theme?.css ?? null,
-				fonts,
-				locale,
-			}),
+			...compose({ renderedHtml, headerHtml, footerHtml }),
 		};
 	});
 
-	const converted = await convertDocuments(documents, (document) =>
-		convertHtml({
-			http: dependencies.http,
-			baseUrl,
-			timeoutMs,
-			html: document.html,
-			assets: document.assets,
-			fonts: document.fonts,
-			stages: conversionStages,
-			label: document.label,
-			locale,
-		}),
+	const multiRecord = records.length > 1;
+	let accumulatedPdfBytes = 0;
+	const converted = await convertDocuments(
+		documents,
+		async (document, signal) => {
+			const pending = convertHtml({
+				http: dependencies.http,
+				baseUrl,
+				timeoutMs,
+				html: document.html,
+				assets: document.assets,
+				fonts: document.fonts,
+				stages: conversionStages,
+				label: document.label,
+				locale,
+				signal,
+			});
+
+			// The conversion has taken ownership of the composed payload; keep only the
+			// delivery name in the run so completed documents cannot retain their HTML.
+			document.html = '';
+			document.assets = [];
+			document.fonts = [];
+			document.label = '';
+
+			const bytes = await pending;
+
+			if (multiRecord) {
+				accumulatedPdfBytes += bytes.byteLength;
+
+				if (accumulatedPdfBytes > MAX_BATCH_PDF_BYTES) throw batchTooLargePdf(locale);
+			}
+
+			return bytes;
+		},
+		dependencies.signal,
 	);
 	const files: { name: string; bytes: Uint8Array }[] = documents.map((document, index) => ({
 		name: document.name,
@@ -182,6 +212,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			// The merge stage first, then the same settings stages (S34).
 			stages: JSON.stringify([{ op: 'merge' }, ...settingsStages]),
 			locale,
+			signal: dependencies.signal,
 		});
 
 		return {
@@ -251,36 +282,54 @@ export function uniqueIds(ids: readonly unknown[]): string[] {
 /** Runs conversions with a bounded number in flight, keeping result order (S28). */
 async function convertDocuments<T>(
 	documents: readonly T[],
-	convert: (document: T) => Promise<Uint8Array>,
+	convert: (document: T, signal: AbortSignal) => Promise<Uint8Array>,
+	signal?: AbortSignal,
 ): Promise<Uint8Array[]> {
 	const results = new Array<Uint8Array>(documents.length);
 	const state: { failed: boolean; error: unknown } = { failed: false, error: undefined };
+	const cancellation = new AbortController();
+	const cancel = (): void => cancellation.abort();
 	let next = 0;
 
+	if (signal !== undefined) {
+		if (signal.aborted) cancellation.abort();
+		else signal.addEventListener('abort', cancel, { once: true });
+	}
+
 	const worker = async (): Promise<void> => {
-		while (!state.failed) {
+		while (!state.failed && !cancellation.signal.aborted) {
 			const index = next;
 			next += 1;
 
 			if (index >= documents.length) return;
 
 			try {
-				results[index] = await convert(documents[index] as T);
+				results[index] = await convert(documents[index] as T, cancellation.signal);
 			} catch (error) {
 				if (!state.failed) {
 					state.failed = true;
 					state.error = error;
+					cancellation.abort();
 				}
 			}
 		}
 	};
 
-	const workers = Array.from({ length: Math.min(MAX_CONCURRENT_CONVERSIONS, documents.length) }, () => worker());
-	await Promise.all(workers);
+	try {
+		const workers = Array.from({ length: Math.min(MAX_CONCURRENT_CONVERSIONS, documents.length) }, () => worker());
+		await Promise.all(workers);
+	} finally {
+		if (signal !== undefined) signal.removeEventListener('abort', cancel);
+	}
 
 	if (state.failed) throw state.error;
+	if (signal?.aborted === true) throw abortError();
 
 	return results;
+}
+
+function abortError(): Error {
+	return Object.assign(new Error('The request was aborted.'), { name: 'AbortError' });
 }
 
 function recordId(record: RecordRow, id: string | undefined, index: number): string {

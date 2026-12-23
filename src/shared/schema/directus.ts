@@ -38,6 +38,37 @@ type SchemaOverviewLike = {
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema: unknown };
 
 const TEMPLATES = 'pdf_templates';
+/** The default delete policy for `pdf_templates.theme` before and after schema application. */
+const THEME_DELETE_ACTION = 'RESTRICT';
+/** The exact owned constraint check, run only when Directus reports NO ACTION. */
+const THEME_CONSTRAINT_QUERY = `
+	SELECT
+		con.conname AS constraint_name,
+		con.contype AS constraint_type,
+		con.condeferrable AS is_deferrable,
+		con.condeferred AS is_deferred,
+		con.confdeltype AS delete_action,
+		(con.conrelid = to_regclass(?)) AS table_matches,
+		(con.confrelid = to_regclass(?)) AS target_matches,
+		local_att.attname AS local_column,
+		foreign_att.attname AS foreign_column
+	FROM pg_constraint con
+	JOIN pg_attribute local_att
+		ON local_att.attrelid = con.conrelid
+		AND local_att.attnum = con.conkey[1]
+	JOIN pg_attribute foreign_att
+		ON foreign_att.attrelid = con.confrelid
+		AND foreign_att.attnum = con.confkey[1]
+	WHERE con.conname = ?
+		AND con.contype = ?
+		AND con.confdeltype = ?
+		AND con.conrelid = to_regclass(?)
+		AND con.confrelid = to_regclass(?)
+		AND local_att.attname = ?
+		AND foreign_att.attname = ?
+		AND array_length(con.conkey, 1) = 1
+		AND array_length(con.confkey, 1) = 1
+`;
 
 type FieldRecord = {
 	field: string;
@@ -86,7 +117,10 @@ type AlterTableBuilder = {
 	foreign(column: string, constraintName: string): ForeignKeyBuilder;
 };
 type TransactionLike = { schema: { alterTable(table: string, callback: (builder: AlterTableBuilder) => void): unknown } };
-type DatabaseLike = { transaction<T>(callback: (transaction: TransactionLike) => Promise<T>): Promise<T> };
+type DatabaseLike = {
+	transaction<T>(callback: (transaction: TransactionLike) => Promise<T>): Promise<T>;
+	raw?(query: string, bindings?: readonly unknown[]): Promise<unknown>;
+};
 type ItemsApi = {
 	createMany(rows: unknown[], options?: unknown): Promise<unknown>;
 	readByQuery(query: unknown, options?: unknown): Promise<unknown[]>;
@@ -234,15 +268,16 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 
 			const payload: Record<string, unknown> = {
 				field: update.definition.field,
-				meta: fieldMeta(update.definition, null),
+				meta: updateFieldMeta(update),
 			};
 
 			if (update.schema) {
-				payload.schema = {
-					is_nullable: update.definition.nullable ?? true,
-					is_unique: update.definition.unique ?? false,
-					is_indexed: update.definition.indexed ?? false,
-				};
+				const schema: Record<string, unknown> = {};
+
+				if (update.definition.nullable !== undefined) schema.is_nullable = update.definition.nullable;
+				if (update.definition.unique !== undefined) schema.is_unique = update.definition.unique;
+				if (update.definition.indexed !== undefined) schema.is_indexed = update.definition.indexed;
+				payload.schema = schema;
 			}
 
 			await new services.FieldsService(options()).updateField(update.collection, payload);
@@ -252,6 +287,9 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		async updateCollection(update: CollectionUpdate): Promise<void> {
 			const meta: Record<string, unknown> = {};
 
+			// Directus merges the `meta` object of a collection patch. Send only the managed
+			// keys this update decided, so an unmentioned operator note (including empty or
+			// null) stays untouched.
 			if (update.note !== undefined) meta.note = update.note;
 			if (update.translations !== undefined) meta.translations = update.translations;
 			if (update.sortField !== undefined) meta.sort_field = update.sortField;
@@ -282,6 +320,18 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			if (missing.length > 0) await service.createMany(missing.map((row) => ({ ...row })));
 		},
 
+		/**
+		 * One delete policy for `pdf_templates.theme` before and after schema application:
+		 * exact `RESTRICT`, or a `NO ACTION` constraint proven by PostgreSQL to be the exact
+		 * owned non-deferrable constraint. Fresh creation uses `RESTRICT` through
+		 * `relationPayload`.
+		 *
+		 * Directus's schema inspector reports only the delete rule, not `condeferrable` or
+		 * `condeferred`, so when (and only when) it reports `NO ACTION` a single parameterized
+		 * `pg_constraint` read verifies the constraint on the expected current table, target
+		 * and columns. Deferrable, missing or mismatched constraints fail closed without
+		 * writes.
+		 */
 		async ensureThemeDeleteRestricted(): Promise<void> {
 			const current = await refresh();
 			const relation = current.relations.find(
@@ -294,7 +344,12 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			const constraintName = relation.schema?.constraint_name;
 
 			if (!constraintName) throw new Error('the owned relation pdf_templates.theme has no identifiable database constraint');
-			if (onDelete === 'RESTRICT') return;
+			if (onDelete === THEME_DELETE_ACTION) return;
+			if (onDelete === 'NO ACTION') {
+				if (await isVerifiedNonDeferrableThemeNoAction(context.database, constraintName)) return;
+
+				throw new Error('the owned relation pdf_templates.theme has a NO ACTION delete rule that is not a verified non-deferrable constraint');
+			}
 			if (onDelete !== 'SET NULL') {
 				throw new Error(`the owned relation pdf_templates.theme has unsupported on_delete action "${onDelete ?? '(unknown)'}"`);
 			}
@@ -302,7 +357,7 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			await (context.database as DatabaseLike).transaction(async (transaction) => {
 				await transaction.schema.alterTable('pdf_templates', (table) => {
 					table.dropForeign('theme', constraintName);
-					table.foreign('theme', constraintName).references('id').inTable('pdf_themes').onDelete('RESTRICT').onUpdate('NO ACTION');
+					table.foreign('theme', constraintName).references('id').inTable('pdf_themes').onDelete(THEME_DELETE_ACTION).onUpdate('NO ACTION');
 				});
 			});
 
@@ -310,8 +365,18 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			const verified = updated.relations.find(
 				(entry) => entry.collection === 'pdf_templates' && entry.field === 'theme' && entry.related_collection === 'pdf_themes',
 			);
+			const verifiedAction = verified?.schema?.on_delete?.toUpperCase();
+			const verifiedConstraint = verified?.schema?.constraint_name;
+			const verifiedSafe = verified !== undefined && (
+				verifiedAction === THEME_DELETE_ACTION ||
+				(
+					verifiedAction === 'NO ACTION' &&
+					typeof verifiedConstraint === 'string' &&
+					await isVerifiedNonDeferrableThemeNoAction(context.database, verifiedConstraint)
+				)
+			);
 
-			if (!verified || !['RESTRICT', 'NO ACTION'].includes(verified.schema?.on_delete?.toUpperCase() ?? '')) {
+			if (!verifiedSafe) {
 				throw new Error('the owned relation pdf_templates.theme delete restriction could not be verified after migration');
 			}
 		},
@@ -323,6 +388,66 @@ async function hasItems(items: ItemsApi, primary: string): Promise<boolean> {
 	const rows = await items.readByQuery({ limit: 1, fields: [primary] });
 
 	return rows.length > 0;
+}
+
+/**
+ * A single parameterized `pg_constraint` read for an existing NO ACTION relation.
+ *
+ * Accepts only one exact row: the named constraint is a foreign key with NO ACTION on
+ * delete, sits on the expected current table and target (resolved with `to_regclass`),
+ * references the expected single columns and is neither deferrable nor deferred. A
+ * missing raw handle, result shape or row returns false so callers fail closed.
+ */
+async function isVerifiedNonDeferrableThemeNoAction(database: unknown, constraintName: string): Promise<boolean> {
+	if (!database || typeof database !== 'object') return false;
+
+	const client = database as DatabaseLike;
+	const raw = client.raw;
+
+	if (typeof raw !== 'function') return false;
+
+	const result = await raw.call(client, THEME_CONSTRAINT_QUERY, [
+		'pdf_templates',
+		'pdf_themes',
+		constraintName,
+		'f',
+		'a',
+		'pdf_templates',
+		'pdf_themes',
+		'theme',
+		'id',
+	]);
+	const rows = rawRows(result);
+
+	if (rows.length !== 1) return false;
+
+	const row = rows[0];
+
+	if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+
+	const fields = row as Record<string, unknown>;
+
+	return fields.constraint_name === constraintName &&
+		fields.constraint_type === 'f' &&
+		fields.delete_action === 'a' &&
+		fields.table_matches === true &&
+		fields.target_matches === true &&
+		fields.local_column === 'theme' &&
+		fields.foreign_column === 'id' &&
+		fields.is_deferrable === false &&
+		fields.is_deferred === false;
+}
+
+function rawRows(result: unknown): readonly unknown[] {
+	if (Array.isArray(result)) return result;
+
+	if (result && typeof result === 'object') {
+		const rows = (result as { rows?: unknown }).rows;
+
+		if (Array.isArray(rows)) return rows;
+	}
+
+	return [];
 }
 
 function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldSnapshot> {
@@ -352,6 +477,33 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 	}
 
 	return snapshots;
+}
+
+/**
+ * The metadata patch for an existing field: only what the update decided is sent, so a
+ * key the plan left alone keeps its stored value instead of a create default. Host
+ * metadata the adapter does not model is omitted: a partial Directus meta patch leaves
+ * an unmentioned key alone, and writing a snapshot value back would clobber a concurrent
+ * edit.
+ */
+function updateFieldMeta(update: FieldUpdate): Record<string, unknown> {
+	const { definition } = update;
+	const meta: Record<string, unknown> = {};
+
+	if (definition.interface !== undefined) meta.interface = definition.interface;
+	if (definition.options !== undefined) meta.options = definition.options;
+	if (definition.special !== undefined) meta.special = [...definition.special];
+	if (definition.note !== undefined) meta.note = definition.note;
+	if (definition.translations !== undefined) meta.translations = definition.translations;
+	if (definition.conditions !== undefined) meta.conditions = definition.conditions;
+	if (definition.hidden !== undefined) meta.hidden = definition.hidden;
+	if (definition.readonly !== undefined) meta.readonly = definition.readonly;
+	if (definition.required !== undefined) meta.required = definition.required;
+	if (definition.searchable !== undefined) meta.searchable = definition.searchable;
+	if (definition.width !== undefined) meta.width = definition.width;
+	if (definition.sort !== undefined) meta.sort = definition.sort;
+
+	return meta;
 }
 
 function toFieldTranslations(value: unknown): FieldTranslation[] | null {
@@ -467,14 +619,18 @@ function fieldMeta(definition: DesiredField, sort: number | null): Record<string
 	};
 }
 
-/** A referenced theme cannot be deleted; this FK also protects concurrent data-API deletes. */
+/**
+ * A referenced theme cannot be deleted; this FK also protects concurrent data-API deletes.
+ * Fresh creation declares `RESTRICT`; initialization migrates legacy `SET NULL` and
+ * verifies an existing `NO ACTION` constraint through `pg_constraint` when reported.
+ */
 function relationPayload(relation: DesiredRelation): Record<string, unknown> {
 	return {
 		collection: relation.collection,
 		field: relation.field,
 		related_collection: relation.relatedCollection,
 		schema: {
-			on_delete: relation.onDelete ?? 'RESTRICT',
+			on_delete: relation.onDelete ?? THEME_DELETE_ACTION,
 			on_update: relation.onUpdate ?? 'NO ACTION',
 		},
 		meta: {

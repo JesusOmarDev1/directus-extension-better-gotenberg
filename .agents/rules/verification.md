@@ -6,7 +6,7 @@ repository root.
 | Gate | Command | What it proves |
 | --- | --- | --- |
 | Tests | `node --test test/` | Behaviour, through the public entry points. `npm test` is the same command. |
-| Types | `npx tsc --noEmit` | `strict` TypeScript over `src/` and `test/`, no emit. `npm run typecheck` is the same command. |
+| Types | `npx tsc --noEmit` | Strict TypeScript modules, no emit. It does not type-check `.vue` files or JavaScript tests. `npm run typecheck` is the same command. |
 | Build | `npm run build` | `dist/app.js` and `dist/api.js` are produced. |
 | Manifest | `npx directus-extension validate` | `package.json` still declares a valid bundle: five entries (endpoint, hook, interface, layout, interface), `host: ^12.2.0`. |
 | E2E | `npm run test:e2e` | The Playwright suite against a disposable host; see the [contributor verification matrix](../../CONTRIBUTING.md#verification-gates). |

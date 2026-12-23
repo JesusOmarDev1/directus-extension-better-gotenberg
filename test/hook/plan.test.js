@@ -419,6 +419,50 @@ test('S3: the removed pdf_templates.collection field leaves no translation seeds
 	assert.equal(keys.has('pdf_studio.field.templates.collection.placeholder'), false);
 });
 
+test('S1: an operator-edited collection note is preserved and never plans an update on its own', () => {
+	for (const note of ['Operator note', '', null]) {
+		const snapshot = installedSnapshot();
+
+		snapshot.collections.pdf_templates.note = note;
+
+		const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+		assert.deepEqual(plan.conflicts, [], `note ${JSON.stringify(note)} conflicts nothing`);
+		assert.deepEqual(plan.updateCollections, [], `note ${JSON.stringify(note)} alone never plans a collection update`);
+	}
+});
+
+test('S1: an operator-edited collection note survives managed collection reconciliation', () => {
+	for (const note of ['Operator note', '', null]) {
+		const snapshot = installedSnapshot();
+		const templates = snapshot.collections.pdf_templates;
+
+		templates.note = note;
+		templates.translations = [{ language: 'fr-FR', translation: 'Modèles PDF', singular: 'Modèle PDF', plural: 'Modèles PDF' }];
+		templates.sortField = null;
+
+		const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+		const update = plan.updateCollections.find((entry) => entry.collection === 'pdf_templates');
+
+		assert.deepEqual(plan.conflicts, []);
+		assert.ok(update, `note ${JSON.stringify(note)} still receives the managed collection update`);
+		assert.equal('note' in update, false, `note ${JSON.stringify(note)} is never sent back in a patch`);
+		assert.equal(update.sortField, 'sort');
+		assert.ok(update.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'Modèles PDF'));
+		assert.ok(update.translations.some((entry) => entry.language === 'es-MX' && entry.translation === 'Plantillas PDF'));
+		assert.ok(update.translations.some((entry) => entry.language === 'en-US' && entry.translation === 'PDF Templates'));
+	}
+});
+
+test('S1: fresh creation still seeds the collection notes on the created definitions', () => {
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(
+		plan.createCollections.map((collection) => [collection.collection, collection.note]),
+		PDF_STUDIO_SCHEMA.map((collection) => [collection.collection, collection.note]),
+	);
+});
+
 test('S16: a legacy owned schema plans additive metadata, index/unique and audit-field updates', () => {
 	const snapshot = installedSnapshot();
 
@@ -602,6 +646,130 @@ test('S21: pdf_templates.name is a required, non-null, searchable input with bil
 			assert.ok(row.value.trim().length > 0, `${key} has non-empty ${language} text`);
 		}
 	}
+});
+
+test('S1: a patch update of an ordinary field preserves operator metadata and unspecified flags', () => {
+	const snapshot = installedSnapshot();
+	const name = snapshot.collections.pdf_themes.fields.name;
+
+	name.translations = [{ language: 'fr-FR', translation: 'Nom du modèle' }];
+	name.note = 'Operator note';
+	name.width = 'half';
+	name.options = { ...name.options, customKey: 'keep' };
+	name.hidden = true;
+	name.readonly = true;
+	name.searchable = false;
+	name.indexed = true;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+	const update = plan.updateFields.find((entry) => entry.collection === 'pdf_themes' && entry.definition.field === 'name');
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.ok(update, 'the missing bundle locales plan one patch update');
+	assert.equal(update.definition.note, 'Operator note');
+	assert.equal(update.definition.width, 'half');
+	assert.equal(update.definition.hidden, true);
+	assert.equal(update.definition.readonly, true);
+	assert.equal(update.definition.searchable, false);
+	assert.equal(update.definition.indexed, true, 'an unspecified indexed flag is preserved');
+	assert.equal(update.definition.required, true, 'explicit bundle metadata is still applied');
+	assert.equal(update.definition.nullable, false, 'explicit bundle metadata is still applied');
+	assert.equal(update.definition.unique, true, 'explicit bundle metadata is still applied');
+	assert.equal(update.schema, false, 'unspecified unique/indexed keep the existing schema flags');
+	assert.deepEqual(update.definition.options, {
+		iconRight: 'label',
+		placeholder: '$t:pdf_studio.field.themes.name.placeholder',
+		customKey: 'keep',
+	});
+	assert.ok(update.definition.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'Nom du modèle'));
+	assert.ok(update.definition.translations.some((entry) => entry.language === 'es-MX' && entry.translation === 'Nombre'));
+});
+
+test('S1: an operator-edited seeded note is preserved and never plans an update on its own', () => {
+	for (const note of ['Operator note', '', null]) {
+		const snapshot = installedSnapshot();
+
+		snapshot.collections.pdf_templates.fields.html.note = note;
+
+		const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+		assert.deepEqual(plan.conflicts, [], `note ${JSON.stringify(note)} conflicts nothing`);
+		assert.deepEqual(plan.updateFields, [], `note ${JSON.stringify(note)} alone never plans a field update`);
+	}
+});
+
+test('S1: an operator-edited seeded note survives a managed patch while bundle metadata is applied', () => {
+	const operatorCondition = { name: 'operator_flag', rule: { flag: { _eq: true } } };
+
+	for (const note of ['Operator note', '', null]) {
+		const snapshot = installedSnapshot();
+		const html = snapshot.collections.pdf_templates.fields.html;
+
+		html.translations = [{ language: 'fr-FR', translation: 'HTML' }];
+		html.note = note;
+		html.width = 'half';
+		html.options = { ...html.options, customKey: 'keep' };
+		html.hidden = true;
+		html.indexed = true;
+		html.searchable = true;
+		html.conditions = [operatorCondition];
+
+		const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+		const update = plan.updateFields.find((entry) => entry.collection === 'pdf_templates' && entry.definition.field === 'html');
+
+		assert.ok(update, `note ${JSON.stringify(note)} still receives the managed update`);
+		assert.equal(update.definition.note, note, `note ${JSON.stringify(note)} is preserved`);
+		assert.equal(update.definition.width, 'half', 'operator width is preserved');
+		assert.equal(update.definition.hidden, true, 'an unspecified flag is preserved');
+		assert.equal(update.definition.indexed, true, 'an unspecified constraint is preserved');
+		assert.equal(update.definition.searchable, false, 'the bundle-owned flag is applied');
+		assert.deepEqual(update.definition.options, {
+			language: 'html',
+			iconRight: 'code',
+			placeholder: '$t:pdf_studio.field.templates.html.placeholder',
+			customKey: 'keep',
+		});
+		assert.deepEqual(update.definition.conditions, [operatorCondition], 'operator conditions are preserved');
+		assert.ok(update.definition.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'HTML'));
+		assert.ok(update.definition.translations.some((entry) => entry.language === 'en-US' && entry.translation === 'HTML'));
+		assert.equal(update.schema, false, 'unspecified unique/indexed keep the existing schema flags');
+	}
+});
+
+test('S1: an ordinary schema patch keeps unspecified unique and indexed constraints', () => {
+	const snapshot = installedSnapshot();
+	const name = snapshot.collections.pdf_templates.fields.name;
+
+	name.required = false;
+	name.nullable = true;
+	name.unique = true;
+	name.indexed = true;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+	const update = plan.updateFields.find((entry) => entry.collection === 'pdf_templates' && entry.definition.field === 'name');
+
+	assert.ok(update);
+	assert.equal(update.schema, true, 'the required non-null change alters the column');
+	assert.equal(update.definition.nullable, false, 'the bundle requires a non-null name (S45)');
+	assert.equal(update.definition.required, true);
+	assert.equal(update.definition.unique, true, 'an unspecified unique flag is preserved');
+	assert.equal(update.definition.indexed, true, 'an unspecified indexed flag is preserved');
+});
+
+test('S1: operator cosmetic metadata alone never plans a field update', () => {
+	const snapshot = installedSnapshot();
+	const name = snapshot.collections.pdf_themes.fields.name;
+
+	name.note = 'Operator note';
+	name.width = 'half';
+	name.options = { ...name.options, customKey: 'keep' };
+	name.hidden = true;
+	name.indexed = true;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.updateFields, []);
 });
 
 test('S45: an existing optional template name plans a required non-null update', () => {

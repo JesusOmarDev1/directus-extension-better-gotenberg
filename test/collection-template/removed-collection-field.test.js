@@ -50,5 +50,5 @@ test('S2: assignment is authoritative and fail-closed; legacy collection value a
 	await assert.rejects(() => loadTemplate(port({ state: 'unassigned' }), { collection: 'invoices' }), (e) => e.code === 'PDF_STUDIO_INVALID_CONFIGURATION');
 	const reads = [];
 	await assert.rejects(() => loadTemplate(port({ state: 'assigned', templateId: 7 }, reads), { collection: 'invoices', templateId: '9' }), (e) => e.code === 'PDF_STUDIO_REQUEST_INVALID' && !/\b7\b/.test(e.message));
-	assert.deepEqual(reads, []);
+	assert.deepEqual(reads, ['7'], 'the assigned template is read with the caller permissions before the restatement is compared');
 });

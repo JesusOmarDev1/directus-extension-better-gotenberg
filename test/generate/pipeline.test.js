@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
 import { fontConflict } from '../../src/generate/diagnostics.ts';
-import { MAX_CONCURRENT_CONVERSIONS } from '../../src/shared/limits.ts';
+import { MAX_BATCH_PDF_BYTES, MAX_BATCH_PDF_MIB, MAX_CONCURRENT_CONVERSIONS } from '../../src/shared/limits.ts';
 import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
@@ -692,6 +692,183 @@ test('S34: a merged run carries the settings stages after the merge stage', asyn
 
 	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }, optimize]);
 	assert.deepEqual(stagesOf(calls[2]), [{ op: 'merge' }, { op: 'convert-colors', target: 'gray' }, optimize]);
+});
+
+function sizedPdf(byteLength) {
+	return { length: 5, byteLength, 0: 0x25, 1: 0x50, 2: 0x44, 3: 0x46, 4: 0x2d };
+}
+
+function abortError() {
+	return Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+}
+
+test('S1: first conversion failure aborts the other in-flight conversions and keeps the first error', async () => {
+	const total = 5;
+	const records = Array.from({ length: total }, (unused, index) => ({ id: `r${index + 1}`, title: `Record ${index + 1}` }));
+	const calls = [];
+	let failFirst;
+
+	const http = ({ signal }) => {
+		const index = calls.length;
+		calls.push({ signal });
+
+		if (index === 0) {
+			return new Promise((resolve, reject) => {
+				failFirst = () => reject(new Error('first conversion failure'));
+			});
+		}
+
+		if (index === 1) failFirst();
+
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => resolve({ status: 200, ok: true, traceId: null, bytes: pdfBytes('late'), message: '' }), 25);
+
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					reject(abortError());
+				},
+				{ once: true },
+			);
+		});
+	};
+	const { data } = deps({ config: { records } });
+
+	const error = await rejection(() => generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http }));
+
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.match(error.message, /first conversion failure/);
+	assert.doesNotMatch(error.message, /operation was aborted/);
+	assert.equal(calls.length, MAX_CONCURRENT_CONVERSIONS, 'no conversion starts after the first failure');
+	assert.ok(calls.slice(1).every((call) => call.signal.aborted), 'every other in-flight conversion is cancelled');
+});
+
+test('S1: an external abort signal cancels pending conversions and starts no more', async () => {
+	const controller = new AbortController();
+	const records = [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }];
+	const calls = [];
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+
+	const http = ({ signal }) => {
+		calls.push({ signal });
+
+		if (calls.length === records.length) markStarted();
+
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => resolve({ status: 200, ok: true, traceId: null, bytes: pdfBytes('late'), message: '' }), 50);
+
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					reject(abortError());
+				},
+				{ once: true },
+			);
+		});
+	};
+	const { data } = deps({ config: { records } });
+	const pending = rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http, signal: controller.signal }),
+	);
+
+	await started;
+	controller.abort();
+
+	const error = await pending;
+
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.equal(calls.length, records.length, 'no conversion starts after the abort');
+	assert.ok(calls.every((call) => call.signal.aborted), 'every pending conversion sees the abort');
+});
+
+test('S1: a multi-record run refuses more than 128 MiB of converted PDFs with a localized diagnostic', async () => {
+	const records = [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }];
+	const half = Math.floor(MAX_BATCH_PDF_BYTES / 2) + 1;
+
+	for (const [locale, pattern] of [
+		[undefined, /Reduce the selection|smaller batches/],
+		['es-MX', /Reduce la selección|lotes más pequeños/],
+	]) {
+		const { data, http } = deps({
+			config: { records },
+			transport: fakeHttp(() => ({ bytes: sizedPdf(half) })),
+		});
+		const error = await rejection(() =>
+			generate({ collection: 'invoices', ids: ['r1', 'r2'], ...(locale === undefined ? {} : { locale }) }, { data, http }),
+		);
+
+		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+		assert.match(error.message, new RegExp(`${MAX_BATCH_PDF_MIB} MiB`));
+		assert.match(error.message, pattern);
+	}
+});
+
+test('S1: the multi-record PDF budget does not apply to a single record', async () => {
+	const oversized = sizedPdf(MAX_BATCH_PDF_BYTES + 1);
+	const { data, http } = deps({
+		config: { records: [{ id: 'r1', title: 'Uno' }] },
+		transport: fakeHttp(() => ({ bytes: oversized })),
+	});
+	const result = await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+	assert.equal(result.count, 1);
+	assert.equal(result.contentType, 'application/pdf');
+	assert.equal(result.bytes, oversized);
+});
+
+test('S1: shared theme CSS is read and validated once for the whole multi-record run', async () => {
+	const records = [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }];
+	let reads = 0;
+	const theme = {
+		id: 3,
+		name: 'Once',
+		get css() {
+			reads += 1;
+
+			return reads === 1 ? 'body { color: black; }' : 'body { background: url("https://cdn.example/late.png"); }';
+		},
+	};
+	const transport = fakeHttp();
+	const data = fakeDataPort({
+		templatesForCollection: [TEMPLATE],
+		themesById: { 3: theme },
+		records,
+	});
+
+	const result = await generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http: transport.http });
+
+	assert.equal(result.count, 2);
+	assert.equal(reads, 1, 'the shared theme stylesheet is read once');
+	assert.equal(transport.calls.length, 2);
+});
+
+test('S1: an inline style on a later record is still validated after shared stylesheets were checked', async () => {
+	const template = {
+		...TEMPLATE,
+		html: '{{#if $unsafe}}<p style="background-image:url(https://cdn.example/late.png)">x</p>{{else}}<p>safe</p>{{/if}}',
+	};
+	const transport = fakeHttp();
+	const { data, http } = deps({
+		config: {
+			templatesForCollection: [template],
+			records: [{ id: 'r1', title: 'Uno', unsafe: false }, { id: 'r2', title: 'Dos', unsafe: true }],
+		},
+		transport,
+	});
+
+	await assert.rejects(
+		() => generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_REMOTE_RESOURCE');
+			return true;
+		},
+	);
+	assert.equal(transport.calls.length, 0, 'validation finishes before any conversion');
 });
 
 test('S33: a malformed quality setting is refused at the settings boundary before any read', async () => {
