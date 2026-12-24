@@ -385,7 +385,147 @@ test('S1: the canvas bitmap is bounded by dimension and area caps at high DPR an
 	}
 });
 
-test('S1: overlapping renders keep the latest request and never paint the stale one last', async () => {
+test('S1: overlapping renders of one page keep the latest request and never paint the stale one last', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([{ width: 200, height: 300, text: 'First' }]));
+
+	try {
+		const canvas = document.createElement('canvas');
+		const textLayer = document.createElement('div');
+		textLayer.classList.add('textLayer');
+
+		const stale = renderer.render(1, 0, 1, canvas, textLayer);
+		const latest = renderer.render(1, 90, 1, canvas, textLayer);
+		await Promise.all([stale, latest]);
+
+		assert.ok(Math.abs(parseFloat(canvas.style.width) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.ok(Math.abs(parseFloat(canvas.style.height) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.equal(textLayer.getAttribute('data-main-rotation'), '90');
+		assert.equal(findText(textLayer, 'First') !== null, true);
+
+		const first = renderer.render(1, 0, 2, canvas, textLayer);
+		const second = renderer.render(1, 180, 1, canvas, textLayer);
+		const third = renderer.render(1, 0, 1, canvas, textLayer);
+		await Promise.all([first, second, third]);
+
+		assert.ok(Math.abs(parseFloat(canvas.style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.ok(Math.abs(parseFloat(canvas.style.height) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.equal(textLayer.getAttribute('data-main-rotation'), '0');
+		assert.equal(findText(textLayer, 'First') !== null, true);
+	} finally {
+		await renderer.destroy();
+	}
+});
+
+test('S23: text is read per page and each text layer element is numbered to its item', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([
+		{ width: 200, height: 300, text: 'First' },
+		{ width: 200, height: 300 },
+		{ width: 200, height: 300, text: 'Third' },
+	]));
+
+	try {
+		assert.deepEqual((await renderer.text(3)).map((item) => item.str), ['Third']);
+		assert.deepEqual(await renderer.text(2), []);
+		await assert.rejects(() => renderer.text(4), /page/i);
+
+		const textLayer = document.createElement('div');
+		await renderer.render(1, 0, 1, document.createElement('canvas'), textLayer);
+		assert.equal(findText(textLayer, 'First').getAttribute('data-text-item'), '0');
+	} finally {
+		await renderer.destroy();
+	}
+
+	await assert.rejects(() => renderer.text(1), /destroyed/);
+});
+
+test('S4: pages render independently into their own canvases so a long document scrolls continuously', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([
+		{ width: 200, height: 300, text: 'First' },
+		{ width: 300, height: 200, text: 'Second' },
+		{ width: 200, height: 300, text: 'Third' },
+	]));
+
+	try {
+		const canvases = [0, 1, 2].map(() => document.createElement('canvas'));
+		const layers = [0, 1, 2].map(() => {
+			const layer = document.createElement('div');
+			layer.classList.add('textLayer');
+
+			return layer;
+		});
+
+		await Promise.all(
+			canvases.map((canvas, index) => renderer.render(index + 1, 0, 1, canvas, layers[index])),
+		);
+
+		for (const [index, canvas] of canvases.entries()) {
+			const page = index === 1 ? { width: 300, height: 200 } : { width: 200, height: 300 };
+			assert.ok(Math.abs(parseFloat(canvas.style.width) - page.width * PDF_TO_CSS_UNITS) < 1e-6, `page ${index + 1} canvas width`);
+			assert.ok(Math.abs(parseFloat(canvas.style.height) - page.height * PDF_TO_CSS_UNITS) < 1e-6, `page ${index + 1} canvas height`);
+		}
+
+		assert.ok(findText(layers[0], 'First'));
+		assert.ok(findText(layers[1], 'Second'));
+		assert.ok(findText(layers[2], 'Third'));
+		assert.equal(findText(layers[0], 'Second'), null, 'a page keeps its own text layer');
+
+		// Re-rendering one page never cancels another page's canvas.
+		await renderer.render(2, 90, 1, canvases[1], layers[1]);
+		assert.ok(Math.abs(parseFloat(canvases[0].style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.ok(findText(layers[0], 'First'));
+		assert.ok(Math.abs(parseFloat(canvases[1].style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.equal(layers[1].getAttribute('data-main-rotation'), '90');
+	} finally {
+		await renderer.destroy();
+	}
+});
+
+test('S4: superseding an in-flight render of the same page resolves and paints the newer render', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([{ width: 200, height: 300, text: 'First' }]));
+
+	try {
+		const canvas = document.createElement('canvas');
+		const textLayer = document.createElement('div');
+		textLayer.classList.add('textLayer');
+
+		let queued = false;
+		let second = null;
+		const style = canvas.style;
+		canvas.style = new Proxy(style, {
+			set(target, property, value) {
+				target[property] = value;
+				// The supersede lands while the first render is in flight: the canvas box is
+				// written just before the render task starts, and the task is awaited next.
+				if (property === 'height' && !queued) {
+					queued = true;
+					queueMicrotask(() => {
+						second = renderer.render(1, 90, 1, canvas, textLayer);
+					});
+				}
+
+				return true;
+			},
+		});
+
+		const first = renderer.render(1, 0, 1, canvas, textLayer);
+		await assert.doesNotReject(() => first, 'the superseded render resolves instead of reporting a cancellation');
+		assert.ok(second, 'the superseding render ran while the first was in flight');
+		await assert.doesNotReject(() => second);
+
+		assert.ok(Math.abs(parseFloat(canvas.style.width) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.ok(Math.abs(parseFloat(canvas.style.height) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.equal(textLayer.getAttribute('data-main-rotation'), '90');
+		assert.equal(findText(textLayer, 'First') !== null, true);
+	} finally {
+		await renderer.destroy();
+	}
+});
+
+test('S4: a queued render superseded before its turn never paints', async () => {
 	setDevicePixelRatio(1);
 	const renderer = await openPdf(makePdf([
 		{ width: 200, height: 300, text: 'First' },
@@ -396,27 +536,77 @@ test('S1: overlapping renders keep the latest request and never paint the stale 
 		const canvas = document.createElement('canvas');
 		const textLayer = document.createElement('div');
 		textLayer.classList.add('textLayer');
+		const otherCanvas = document.createElement('canvas');
+		const otherLayer = document.createElement('div');
+		otherLayer.classList.add('textLayer');
 
+		let paints = 0;
+		const style = canvas.style;
+		canvas.style = new Proxy(style, {
+			set(target, property, value) {
+				if (property === 'width' && value !== '') paints += 1;
+				target[property] = value;
+
+				return true;
+			},
+		});
+
+		// The first page render waits behind another page's render and is superseded before
+		// its turn, so it must drop out without touching its canvas.
+		const blocker = renderer.render(2, 0, 1, otherCanvas, otherLayer);
 		const stale = renderer.render(1, 0, 1, canvas, textLayer);
-		const latest = renderer.render(2, 90, 1, canvas, textLayer);
-		await Promise.all([stale, latest]);
+		const latest = renderer.render(1, 90, 1, canvas, textLayer);
+		await Promise.all([blocker, stale, latest]);
 
-		assert.ok(Math.abs(parseFloat(canvas.style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
-		assert.ok(Math.abs(parseFloat(canvas.style.height) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.equal(paints, 1, 'only the winning render paints the page canvas');
+		assert.ok(Math.abs(parseFloat(canvas.style.width) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
 		assert.equal(textLayer.getAttribute('data-main-rotation'), '90');
-		assert.equal(findText(textLayer, 'Second') !== null, true);
-		assert.equal(findText(textLayer, 'First'), null);
-
-		const first = renderer.render(2, 0, 2, canvas, textLayer);
-		const second = renderer.render(1, 180, 1, canvas, textLayer);
-		const third = renderer.render(1, 0, 1, canvas, textLayer);
-		await Promise.all([first, second, third]);
-
-		assert.ok(Math.abs(parseFloat(canvas.style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6);
-		assert.ok(Math.abs(parseFloat(canvas.style.height) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
-		assert.equal(textLayer.getAttribute('data-main-rotation'), '0');
 		assert.equal(findText(textLayer, 'First') !== null, true);
-		assert.equal(findText(textLayer, 'Second'), null);
+	} finally {
+		await renderer.destroy();
+	}
+});
+
+test('S9: a sheet and its thumbnail render the same page at once without cancelling each other', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([{ width: 200, height: 300, text: 'Hola' }]));
+
+	try {
+		const sheet = document.createElement('canvas');
+		const sheetText = document.createElement('div');
+		sheetText.classList.add('textLayer');
+		const thumb = document.createElement('canvas');
+
+		await Promise.all([
+			renderer.render(1, 0, 1, sheet, sheetText),
+			renderer.render(1, 0, 0.2, thumb, null),
+		]);
+
+		assert.ok(Math.abs(parseFloat(sheet.style.width) - 200 * PDF_TO_CSS_UNITS) < 1e-6, 'the sheet canvas paints its full page');
+		assert.ok(Math.abs(parseFloat(sheet.style.height) - 300 * PDF_TO_CSS_UNITS) < 1e-6);
+		assert.ok(findText(sheetText, 'Hola') !== null, 'the sheet keeps its text layer');
+		assert.ok(Math.abs(parseFloat(thumb.style.width) - 200 * PDF_TO_CSS_UNITS * 0.2) < 1e-6, 'the thumbnail canvas paints its preview');
+		assert.ok(Math.abs(parseFloat(thumb.style.height) - 300 * PDF_TO_CSS_UNITS * 0.2) < 1e-6);
+	} finally {
+		await renderer.destroy();
+	}
+});
+
+test('S3: a thumbnail renders a canvas without a text layer', async () => {
+	setDevicePixelRatio(2);
+	const renderer = await openPdf(makePdf([{ width: 400, height: 600, text: 'Thumb' }]));
+
+	try {
+		const canvas = document.createElement('canvas');
+
+		await renderer.render(1, 0, 0.2, canvas, null);
+
+		const cssWidth = 400 * PDF_TO_CSS_UNITS * 0.2;
+		const cssHeight = 600 * PDF_TO_CSS_UNITS * 0.2;
+		assert.ok(Math.abs(parseFloat(canvas.style.width) - cssWidth) < 1e-6);
+		assert.ok(Math.abs(parseFloat(canvas.style.height) - cssHeight) < 1e-6);
+		assert.equal(canvas.width, Math.floor(cssWidth * 2));
+		assert.equal(canvas.height, Math.floor(cssHeight * 2));
 	} finally {
 		await renderer.destroy();
 	}

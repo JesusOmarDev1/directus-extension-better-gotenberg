@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDF_WORKER_SOURCE } from './pdf-worker-source.js';
+import type { TextItem } from './search.ts';
 
 /** PDF points are 72 dpi; CSS pixels are 96 dpi. */
 const PDF_TO_CSS_UNITS = 96 / 72;
@@ -11,8 +12,15 @@ export type PdfPageSize = { width: number; height: number };
 
 export type PdfRenderer = {
 	pageCount: number;
+	/** The page's text items, in the order the text layer numbers its elements (S23). */
+	text(page: number): Promise<TextItem[]>;
 	size(page: number, rotation: number): Promise<PdfPageSize>;
-	render(page: number, rotation: number, scale: number, canvas: HTMLCanvasElement, textLayer: HTMLElement): Promise<void>;
+	/**
+	 * Paints one page into its own canvas. `textLayer` is `null` for the rail thumbnails,
+	 * which need pixels only; every page of a continuous scroll keeps its own canvas and
+	 * text layer, so rendering one page never cancels another page's work (S4).
+	 */
+	render(page: number, rotation: number, scale: number, canvas: HTMLCanvasElement, textLayer: HTMLElement | null): Promise<void>;
 	destroy(): Promise<void>;
 };
 
@@ -75,38 +83,50 @@ function releaseWorkerUrl(url: string | null): void {
 	}
 }
 
+/** What one page's in-flight work owns, so superseding a page cancels only that page. */
 function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumentLoadingTask, worker: PDFWorker): PdfRenderer {
 	const pageCount = documentProxy.numPages;
 	let destroyed = false;
 	let destroyPromise: Promise<void> | null = null;
-	let renderToken = 0;
-	let activeRenderTask: RenderTask | null = null;
-	let activeTextLayer: TextLayer | null = null;
+	let tokenCounter = 0;
+	type Slot = { canvas: HTMLCanvasElement; token: number; renderTask: RenderTask | null; textLayer: TextLayer | null };
+	// Keyed by the canvas, not the page: the sheet and the rail thumbnail of one page are
+	// two targets and must never cancel each other's in-flight render (S9).
+	const slots = new Map<HTMLCanvasElement, Slot>();
 	let activeWork: Promise<void> = Promise.resolve();
 
 	const ensureAlive = (): void => {
 		if (destroyed) throw new Error('The PDF renderer was destroyed.');
 	};
 
-	const cancelActive = (): void => {
-		if (activeRenderTask) {
+	const cancel = (slot: { renderTask: RenderTask | null; textLayer: TextLayer | null }): void => {
+		if (slot.renderTask) {
 			try {
-				activeRenderTask.cancel();
+				slot.renderTask.cancel();
 			} catch {
 				// A task that already finished has nothing left to cancel.
 			}
-			activeRenderTask = null;
+			slot.renderTask = null;
 		}
 
-		if (activeTextLayer) {
+		if (slot.textLayer) {
 			try {
-				activeTextLayer.cancel();
+				slot.textLayer.cancel();
 			} catch {
 				// A text layer that already finished has nothing left to cancel.
 			}
-			activeTextLayer = null;
+			slot.textLayer = null;
 		}
 	};
+
+	/**
+	 * A render is still current only while it owns the page's live slot (S4).
+	 *
+	 * The slot object itself is a snapshot: superseding a render replaces the map entry, so
+	 * comparing the snapshot's own token would always pass and let a cancelled task reject
+	 * with a rendering cancellation that is not a failure.
+	 */
+	const isCurrent = (slot: { canvas: HTMLCanvasElement }, token: number): boolean => !destroyed && slots.get(slot.canvas)?.token === token;
 
 	async function size(page: number, rotation: number): Promise<PdfPageSize> {
 		ensureAlive();
@@ -123,8 +143,20 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		return { width: viewport.width, height: viewport.height };
 	}
 
-	async function drawTextLayer(token: number, pdfPage: PDFPageProxy, viewport: PageViewport, container: HTMLElement): Promise<void> {
-		if (destroyed || token !== renderToken) return;
+
+	async function text(page: number): Promise<TextItem[]> {
+		ensureAlive();
+		validatePageNumber(page, pageCount);
+
+		const pdfPage = await documentProxy.getPage(page);
+		const content = await pdfPage.getTextContent();
+		ensureAlive();
+
+		return content.items.flatMap((item) => ('str' in item ? [{ str: item.str, eol: item.hasEOL }] : []));
+	}
+
+	async function drawTextLayer(slot: Slot, token: number, pdfPage: PDFPageProxy, viewport: PageViewport, container: HTMLElement): Promise<void> {
+		if (!isCurrent(slot, token)) return;
 
 		container.replaceChildren();
 		container.classList.add('textLayer', 'pdf-studio-text-layer');
@@ -133,30 +165,32 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		container.removeAttribute('data-main-rotation');
 
 		const textContent = await pdfPage.getTextContent();
-		if (destroyed || token !== renderToken) return;
+		if (!isCurrent(slot, token)) return;
 
 		const textLayer = new TextLayer({ textContentSource: textContent, container, viewport });
-		activeTextLayer = textLayer;
+		slot.textLayer = textLayer;
 		try {
 			await textLayer.render();
+			for (const [item, element] of textLayer.textDivs.entries()) element.setAttribute('data-text-item', String(item));
 		} catch (error) {
-			if (destroyed || token !== renderToken) return;
+			if (!isCurrent(slot, token)) return;
 			throw error;
 		} finally {
-			if (activeTextLayer === textLayer) activeTextLayer = null;
+			if (slot.textLayer === textLayer) slot.textLayer = null;
 		}
 	}
 
 	async function drawPage(
+		slot: Slot,
 		token: number,
 		page: number,
 		rotation: number,
 		scale: number,
 		canvas: HTMLCanvasElement,
-		textLayer: HTMLElement,
+		textLayer: HTMLElement | null,
 	): Promise<void> {
 		const pdfPage = await documentProxy.getPage(page);
-		if (destroyed || token !== renderToken) return;
+		if (!isCurrent(slot, token)) return;
 
 		const viewport = pdfPage.getViewport({
 			scale: scale * PDF_TO_CSS_UNITS,
@@ -174,21 +208,22 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 			viewport,
 			transform: [ratio, 0, 0, ratio, 0, 0],
 		});
-		activeRenderTask = renderTask;
+		slot.renderTask = renderTask;
 		try {
 			await renderTask.promise;
 		} catch (error) {
-			if (destroyed || token !== renderToken) return;
+			if (!isCurrent(slot, token)) return;
 			throw error;
 		} finally {
-			if (activeRenderTask === renderTask) activeRenderTask = null;
+			if (slot.renderTask === renderTask) slot.renderTask = null;
 		}
 
-		if (destroyed || token !== renderToken) return;
-		await drawTextLayer(token, pdfPage, viewport, textLayer);
+		if (!isCurrent(slot, token)) return;
+		if (!textLayer) return;
+		await drawTextLayer(slot, token, pdfPage, viewport, textLayer);
 	}
 
-	function render(page: number, rotation: number, scale: number, canvas: HTMLCanvasElement, textLayer: HTMLElement): Promise<void> {
+	function render(page: number, rotation: number, scale: number, canvas: HTMLCanvasElement, textLayer: HTMLElement | null): Promise<void> {
 		if (destroyed) return Promise.reject(new Error('The PDF renderer was destroyed.'));
 
 		let requestedRotation: number;
@@ -200,14 +235,19 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 			return Promise.reject(error);
 		}
 
-		const token = ++renderToken;
-		cancelActive();
+		const token = ++tokenCounter;
+		const previousSlot = slots.get(canvas);
+		if (previousSlot) cancel(previousSlot);
+		const slot: Slot = { canvas, token, renderTask: null, textLayer: null };
+		slots.set(canvas, slot);
+		// Pages queue one after another so a long document does not paint all at once, but
+		// each page keeps its own token: a newer render of another page never drops this one.
 		const previous = activeWork;
 
 		const run = async (): Promise<void> => {
 			await previous.catch(() => {});
-			if (destroyed || token !== renderToken) return;
-			await drawPage(token, page, requestedRotation, scale, canvas, textLayer);
+			if (!isCurrent(slot, token)) return;
+			await drawPage(slot, token, page, requestedRotation, scale, canvas, textLayer);
 		};
 
 		activeWork = run();
@@ -219,8 +259,8 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		if (destroyPromise) return destroyPromise;
 
 		destroyed = true;
-		renderToken++;
-		cancelActive();
+		for (const slot of slots.values()) cancel(slot);
+		slots.clear();
 		const pending = activeWork.catch(() => {});
 
 		destroyPromise = (async () => {
@@ -240,7 +280,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		return destroyPromise;
 	}
 
-	return { pageCount, size, render, destroy };
+	return { pageCount, size, text, render, destroy };
 }
 
 /**

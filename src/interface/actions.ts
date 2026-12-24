@@ -82,10 +82,85 @@ export function clampPage(page: number, pageCount: number): number {
 }
 
 /**
- * The CSS scale of one rendered page at the current stage box (S51).
+ * The page the reader is on at a stage scroll offset (S4).
+ *
+ * A page counts as reached once its top passed a third of the viewport below the stage
+ * top, so the current page follows the scroll position while the previous one is still on
+ * screen. `pageTops` are content coordinates relative to the scroll container top.
+ */
+export function previewPageFromScroll(input: { pageTops: number[]; scrollTop: number; viewportHeight: number }): number {
+	const { pageTops, scrollTop, viewportHeight } = input;
+
+	if (pageTops.length === 0) return 1;
+
+	const safeScroll = Number.isFinite(scrollTop) ? scrollTop : 0;
+	const safeHeight = Number.isFinite(viewportHeight) ? Math.max(0, viewportHeight) : 0;
+	const threshold = safeScroll + safeHeight / 3;
+	let page = 1;
+
+	for (const [index, top] of pageTops.entries()) {
+		if (!(top < threshold)) break;
+		page = index + 1;
+	}
+
+	return page;
+}
+
+/** The actions a preview keypress may trigger (S5). */
+export type PreviewShortcut = 'prev' | 'next' | 'zoom_in' | 'zoom_out' | 'escape' | 'find';
+
+/**
+ * Maps a keydown onto a preview action (S5), or `null` when the browser keeps the key.
+ *
+ * Ctrl/Cmd+F searches the document (S23). Every other modifier combination is left alone on
+ * purpose: it belongs to the browser and to Studio's own shortcuts, never to the preview.
+ */
+export function previewShortcut(event: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }): PreviewShortcut | null {
+	if (event.ctrlKey || event.metaKey) {
+		return !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' ? 'find' : null;
+	}
+	if (event.altKey) return null;
+
+	switch (event.key) {
+		case 'ArrowLeft': return 'prev';
+		case 'ArrowRight': return 'next';
+		case '+':
+		case '=': return 'zoom_in';
+		case '-': return 'zoom_out';
+		case 'Escape': return 'escape';
+		default: return null;
+	}
+}
+
+/**
+ * Drops one page's painted bitmap and text layer (S4).
+ *
+ * A long document scrolls past many pages, so an off-screen page keeps no bitmap: its
+ * backing store goes to zero and its inline size is dropped, leaving the sheet frame —
+ * which has its own fixed size — in charge of the layout. The page repaints when it comes
+ * back, because the caller also forgets which scale it had painted.
+ */
+export function releasePageCanvas(
+	canvas: { width: number; height: number; style: { width: string; height: string } } | null | undefined,
+	textLayer: { replaceChildren(): void } | null | undefined,
+): void {
+	if (canvas) {
+		canvas.width = 0;
+		canvas.height = 0;
+		canvas.style.width = '';
+		canvas.style.height = '';
+	}
+
+	textLayer?.replaceChildren();
+}
+
+/**
+ * The CSS scale of one rendered page at the current stage box (S51, S4).
  *
  * `size(page, rotation)` already returns CSS pixels at scale 1, so the fit is the
- * available box divided by the rotated page box; `zoom` multiplies that fit.
+ * available box divided by the rotated page box; `zoom` multiplies that fit. The
+ * preview calls this once per page so every sheet in the continuous scroll fits the
+ * stage at the current zoom even when page sizes differ.
  */
 export function computePreviewScale(input: {
 	fitMode: PreviewFitMode;
@@ -105,6 +180,34 @@ export function computePreviewScale(input: {
 	const fit = fitMode === 'width' ? widthScale : Math.min(widthScale, heightScale);
 
 	return Math.max(0, fit) * zoom;
+}
+
+/**
+ * The content box available to the pages inside the stage (S9, S51).
+ *
+ * Width removes only the stage's horizontal padding, like a scrollbar-aware
+ * `clientWidth` minus padding. Height also removes the pages list bottom reserve,
+ * so fit-to-page leaves the pages above the floating dock and a single page never
+ * produces a scrollbar.
+ */
+export function previewStageBox(input: {
+	clientWidth: number;
+	clientHeight: number;
+	paddingLeft?: number;
+	paddingRight?: number;
+	paddingTop?: number;
+	paddingBottom?: number;
+	pagesPaddingBottom?: number;
+}): { width: number; height: number } {
+	const size = (value: number | undefined): number => (Number.isFinite(value) ? Math.max(0, value as number) : 0);
+
+	return {
+		width: Math.max(0, size(input.clientWidth) - size(input.paddingLeft) - size(input.paddingRight)),
+		height: Math.max(
+			0,
+			size(input.clientHeight) - size(input.paddingTop) - size(input.paddingBottom) - size(input.pagesPaddingBottom),
+		),
+	};
 }
 
 /** The toolbar percentage: the effective page scale, never printing `0%`. */
@@ -157,8 +260,9 @@ export class ItemActionError extends Error {
 		reason: 'unsaved' | 'action-failed',
 		status: number | null = null,
 		serverMessage: string | null = null,
+		cause?: unknown,
 	) {
-		super(reason);
+		super(reason, { cause });
 		this.reason = reason;
 		this.status = status;
 		this.serverMessage = serverMessage;
@@ -210,6 +314,6 @@ export async function requestItemDocument(
 
 		return { response };
 	} catch (error) {
-		throw new ItemActionError('action-failed', apiFailureStatus(error), await extractApiErrorMessage(error));
+		throw new ItemActionError('action-failed', apiFailureStatus(error), await extractApiErrorMessage(error), error);
 	}
 }

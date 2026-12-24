@@ -12,6 +12,10 @@ import {
 	normalizeRotation,
 	notifyToast,
 	PREVIEW_FIT_MARGIN_PX,
+	previewPageFromScroll,
+	previewShortcut,
+	previewStageBox,
+	releasePageCanvas,
 	previewZoomPercent,
 	requestItemDocument,
 	stepPreviewZoom,
@@ -268,8 +272,8 @@ test('S17: preview dialog exposes a translated open-in-new-tab link and the inte
 	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
 	assert.match(source, /interface\.open_new_tab/);
-	assert.match(source, /target="_blank"/);
-	assert.match(source, /rel="noopener"/);
+	assert.match(source, /<v-button\s+v-if="previewUrl"\s+class="open-tab"/, 'v-button with href opens a new tab by default');
+	assert.match(source, /:href="previewUrl"/);
 	assert.match(source, /previewUrl/);
 	assert.match(source, /resolveLocale/);
 	assert.match(source, /document\.documentElement\.lang/);
@@ -321,6 +325,31 @@ test('S51: preview scale fits the page or the width and multiplies by the zoom l
 	assert.equal(computePreviewScale({ ...page, fitMode: 'page', zoom: 0 }), 0);
 });
 
+test('S9/S51: fit-to-page leaves room for the pages dock reserve so one page never needs a scrollbar', () => {
+	const box = previewStageBox({
+		clientWidth: 1731,
+		clientHeight: 915,
+		paddingLeft: 24,
+		paddingRight: 24,
+		paddingTop: 24,
+		paddingBottom: 24,
+		pagesPaddingBottom: 72,
+	});
+
+	assert.deepEqual(box, { width: 1683, height: 795 }, 'the stage box removes padding and the dock reserve');
+	const scale = computePreviewScale({
+		fitMode: 'page',
+		pageWidth: 595 * 96 / 72,
+		pageHeight: 842 * 96 / 72,
+		stageWidth: box.width,
+		stageHeight: box.height,
+		zoom: 1,
+	});
+	const sheetHeight = 842 * 96 / 72 * scale;
+	assert.ok(sheetHeight <= box.height, 'the fitted sheet fits the available height');
+	assert.ok(sheetHeight + 72 <= 915 - 48, 'the sheet plus the pages bottom padding stays inside the stage content box');
+});
+
 test('S51: the zoom label is the effective page scale as a whole percentage and never below 1%', () => {
 	assert.equal(previewZoomPercent(0.363), 36);
 	assert.equal(previewZoomPercent(1), 100);
@@ -341,13 +370,204 @@ test('S51: zoom steps stay within the 0.5x to 4x range', () => {
 test('S51: the item preview renders one canvas and a selectable text layer through the local PDF renderer', async () => {
 	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
-	assert.match(component, /from '\.\/pdf-renderer\.ts'/, 'the engine module is imported');
+	assert.match(component, /import\(\s*'\.\/pdf-renderer\.ts'\s*\)/, 'the engine module is loaded lazily with a dynamic import');
 	assert.match(component, /\bopenPdf\b/, 'the engine opens the PDF blob');
 	assert.match(component, /<canvas\b/, 'one canvas renders the page');
 	assert.match(component, /class="textLayer"/, 'the selectable text layer overlays the canvas');
 	assert.doesNotMatch(component, /<iframe/i, 'the HTML frame is gone');
 	assert.doesNotMatch(component, /srcdoc/i, 'the HTML preview document is not embedded');
 	assert.match(component, /\.destroy\(\)/, 'the renderer is destroyed');
+});
+
+test('S4: the current page follows the scroll position, counting the pages whose top passed a third of the stage', () => {
+	assert.equal(previewPageFromScroll({ pageTops: [], scrollTop: 0, viewportHeight: 900 }), 1, 'no pages stays on page 1');
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: 0, viewportHeight: 900 }), 1);
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: 800, viewportHeight: 900 }), 2);
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: 1400, viewportHeight: 900 }), 2);
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: 1800, viewportHeight: 900 }), 3);
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: 99999, viewportHeight: 900 }), 3, 'never past the last page');
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000, 2000], scrollTop: -400, viewportHeight: 900 }), 1, 'overscroll stays on page 1');
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000], scrollTop: 0, viewportHeight: 0 }), 1, 'a zero-height stage keeps the first page');
+	assert.equal(previewPageFromScroll({ pageTops: [0, 1000], scrollTop: 500, viewportHeight: 0 }), 1);
+});
+
+test('S5: preview shortcuts map arrows, zoom keys and Escape and leave modified shortcuts to the browser', () => {
+	assert.equal(previewShortcut({ key: 'ArrowLeft' }), 'prev');
+	assert.equal(previewShortcut({ key: 'ArrowRight' }), 'next');
+	assert.equal(previewShortcut({ key: '+' }), 'zoom_in');
+	assert.equal(previewShortcut({ key: '=' }), 'zoom_in');
+	assert.equal(previewShortcut({ key: '-' }), 'zoom_out');
+	assert.equal(previewShortcut({ key: 'Escape' }), 'escape');
+
+	for (const key of ['ArrowLeft', 'ArrowRight', '+', '=', '-', 'Escape']) {
+		assert.equal(previewShortcut({ key, ctrlKey: true }), null, `Ctrl+${key} belongs to the browser`);
+		assert.equal(previewShortcut({ key, metaKey: true }), null, `Meta+${key} belongs to the browser`);
+		assert.equal(previewShortcut({ key, altKey: true }), null, `Alt+${key} belongs to the browser`);
+	}
+
+	for (const key of ['Enter', 'a', '1', 'PageDown', '']) {
+		assert.equal(previewShortcut({ key }), null, `${key} is not a preview shortcut`);
+	}
+});
+
+test('S4: every page renders as its own sheet with its own selectable text layer, filled lazily', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /v-for="page in pages"/, 'one sheet per page');
+	assert.match(component, /class="preview-sheet-frame"/, 'each sheet keeps the pinned sheet frame hook');
+	assert.match(component, /IntersectionObserver/, 'pages and thumbnails render as they approach the viewport');
+	assert.match(component, /aria-current/, 'the rail marks the current page');
+	assert.match(component, /@click="goToPage\(page\)"/, 'clicking a thumbnail scrolls to its page');
+});
+
+test('S5: the dock carries page navigation, zoom and a Page|Width fit control with aria-pressed', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /class="fit-button fit-page zoom-fit"\s+value="page"\s+:model-value="fitMode"/, 'Page fit exposes its pressed state');
+	assert.match(component, /class="fit-button fit-width"\s+value="width"\s+:model-value="fitMode"/, 'Width fit exposes its pressed state');
+	assert.match(component, /setFitMode\('page'\)/);
+	assert.match(component, /setFitMode\('width'\)/);
+	assert.doesNotMatch(component, /class="dock-fit"[^>]*\s:hidden=/, 'the fit control is shown on every screen size (S11)');
+	assert.match(component, /handleDialogKeydown/, 'the dialog maps the preview shortcuts');
+	assert.match(component, /previewShortcut/, 'the dialog uses the tested shortcut map');
+});
+
+test('S6: the dialog opens with a skeleton and retries a failed preview from inside it', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /preview-skeleton/, 'the loading state shows a skeleton');
+	assert.match(component, /interface\.preview_generating/, 'the loading state shows the generating message');
+	assert.match(component, /@click="retryPreview"/, 'the error card offers Retry inside the dialog');
+	assert.match(component, /interface\.retry/);
+	assert.match(component, /:disabled="!previewUrl \|\| !actionsAvailable"/, 'Download stays usable whenever a PDF blob exists');
+	assert.match(component, /function retryPreview\(\): void \{[\s\S]*?run\('preview'\)/, 'Retry requests the document again');
+
+	// The dialog opens before the document response arrives, so S6's skeleton is observable.
+	const runAt = component.indexOf('async function run(');
+	const openAt = component.indexOf('await startPreview(', runAt);
+	const requestAt = component.indexOf('await requestItemDocument(', runAt);
+	assert.ok(runAt > 0, 'the run entry exists');
+	assert.ok(openAt > runAt, 'the preview dialog is opened from the preview run');
+	assert.ok(requestAt > openAt, 'the dialog opens before the document is requested');
+	assert.match(component, /async function startPreview\(\)[\s\S]*?previewOpen\.value = true/);
+});
+
+test('S4: releasing an off-screen page clears its canvas bitmap, its inline size and its text layer', () => {
+	const canvas = { width: 800, height: 1200, style: { width: '400px', height: '600px' } };
+	const cleared = [];
+
+	releasePageCanvas(canvas, { replaceChildren: () => cleared.push('cleared') });
+
+	assert.equal(canvas.width, 0, 'the backing store is released');
+	assert.equal(canvas.height, 0, 'the backing store is released');
+	assert.equal(canvas.style.width, '', 'the stale inline width is dropped so the frame keeps sizing it');
+	assert.equal(canvas.style.height, '', 'the stale inline height is dropped so the frame keeps sizing it');
+	assert.deepEqual(cleared, ['cleared'], 'the text layer is emptied with the bitmap');
+
+	assert.doesNotThrow(() => releasePageCanvas(null, null), 'a page that never painted is harmless');
+	assert.doesNotThrow(() => releasePageCanvas(undefined, undefined));
+});
+
+test('S4: pages that leave the viewport release their bitmaps and repaint when they return', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(
+		component,
+		/function releaseSheet\(page: number\): void \{[\s\S]*?releasePageCanvas\(sheetCanvases\.get\(page\), sheetTextLayers\.get\(page\)\);[\s\S]*?renderedSheets\.delete\(page\);/,
+		'a released page drops its painted key so it repaints on return',
+	);
+	assert.match(
+		component,
+		/else \{\s*nearSheets\.delete\(page\);\s*releaseSheet\(page\);\s*\}/,
+		'the sheet observer releases a page that left the viewport',
+	);
+	assert.match(
+		component,
+		/if \(!nearSheets\.has\(page\)\) releaseSheet\(page\);/,
+		'a render that finishes after its page left the viewport is released',
+	);
+});
+
+/**
+ * The element block that starts at the `<div>` carrying `marker`, with its nested `<div>`s
+ * balanced, so a test can prove what a scrolling container does and does not hold.
+ */
+function templateElementBlock(source, marker) {
+	const markerAt = source.indexOf(marker);
+	assert.ok(markerAt > 0, `${marker} is present in the template`);
+	const tagStart = source.lastIndexOf('<div', markerAt);
+	assert.ok(tagStart >= 0, `${marker} belongs to a div`);
+	let depth = 1;
+	let index = source.indexOf('>', markerAt) + 1;
+	while (depth > 0) {
+		const nextOpen = source.indexOf('<div', index);
+		const nextClose = source.indexOf('</div>', index);
+		assert.ok(nextClose !== -1, `${marker} has a closing tag`);
+		if (nextOpen !== -1 && nextOpen < nextClose) {
+			depth += 1;
+			index = nextOpen + 4;
+		} else {
+			depth -= 1;
+			index = nextClose + 6;
+		}
+	}
+
+	return source.slice(tagStart, index);
+}
+
+test('S5/S6: the dock and the message overlays float over the stage, outside its scroll container', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const stage = templateElementBlock(component, 'ref="previewStage"');
+
+	assert.doesNotMatch(stage, /class="preview-dock"/, 'the dock is not inside the scrolling stage');
+	assert.doesNotMatch(stage, /preview-message/, 'the loading and error messages are not inside the scrolling stage');
+	assert.doesNotMatch(stage, /preview-skeleton/);
+
+	const wrap = templateElementBlock(component, 'class="preview-stage-wrap"');
+	assert.match(wrap, /ref="previewStage"/, 'the stage is the scrolling child of the wrapper');
+	assert.match(wrap, /class="preview-dock"/, 'the dock floats over the visible stage');
+	assert.match(wrap, /class="preview-message preview-loading"/, 'the skeleton message floats over the stage');
+	assert.match(wrap, /class="preview-message preview-error"/, 'the error card floats over the stage');
+
+	assert.match(component, /\.preview-stage-wrap \{[^}]*position:\s*relative/, 'the wrapper is the non-scrolling positioning context');
+	assert.match(component, /\.preview-stage \{[^}]*overflow:\s*auto/, 'only the stage scrolls');
+	assert.match(component, /\.preview-dock \{[^}]*position:\s*absolute/, 'the dock is positioned against that wrapper');
+	assert.doesNotMatch(component, /inset-inline-start:\s*calc\(50% \+ 3\.5rem\)/, 'the dock centers on the stage box, which already excludes the rail');
+});
+
+test('S6: closing while the previous engine is being torn down never reopens the dialog', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const start = component.indexOf('async function startPreview()');
+	const end = component.indexOf('async function loadDocument(', start);
+	const body = component.slice(start, end);
+	const destroyAt = body.indexOf('await destroyPreviewEngine();');
+	const modalAt = body.indexOf('showModal()');
+	const guardAt = body.indexOf('if (previewId !== previewRequestId) return;', destroyAt);
+	const openAt = body.indexOf('previewOpen.value = true');
+
+	assert.ok(destroyAt > 0 && modalAt > destroyAt, 'the dialog opens after the engine teardown');
+	assert.ok(guardAt > destroyAt, 'the preview identity is rechecked after the awaited teardown');
+	assert.ok(guardAt < openAt, 'no dialog state is touched before the recheck');
+	assert.ok(guardAt < modalAt, 'a close during the teardown cannot reopen the dialog');
+});
+
+test('S2/S3: the header holds the filename, rotate, new tab, download and close; the rail is narrow-only', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /class="dialog-bar"/, 'the dialog has one header bar');
+	assert.match(component, /\{\{ previewFilename \|\| dialogTitle \}\}/, 'the filename is the dialog title with a localized fallback');
+	assert.match(component, /v-if="compactLayout"[\s\S]*?interface\.show_thumbnails/, 'the thumbnails toggle exists on narrow screens only');
+	assert.match(component, /<v-button[^>]*class="open-tab"[^>]*:href="previewUrl"/, 'Open in new tab stays a real link');
+	assert.match(component, /:hidden="compactLayout && !railOpen"/, 'the rail is hidden on narrow screens until opened');
+	assert.match(component, /class="preview-rail"/);
+	assert.match(component, /class="preview-dock"/);
+});
+
+test('S6: with no document the dock and the empty thumbnail rail stay hidden', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /<nav\b[^>]*\bv-if="hasDocument"[^>]*class="preview-rail"/, 'the empty thumbnail rail is not rendered before a document loads');
+	assert.match(component, /<div\b[^>]*\bv-if="hasDocument"[^>]*class="preview-dock"/, 'the dock with its page counter is not rendered before a document loads');
 });
 
 test('S51: the preview dialog exposes the agreed toolbar hooks and keeps the zoom and close labels', async () => {
