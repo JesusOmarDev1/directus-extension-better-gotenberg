@@ -68,9 +68,12 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				html += node.value;
 				break;
 
-			case 'value':
-				html += escapeHtml(printValue(resolveValue(node.path, scope, node), node));
+			case 'value': {
+				const text = printValue(resolveValue(node.path, scope, node), node);
+
+				html += node.css ? escapeCss(text) : escapeHtml(text);
 				break;
+			}
 
 			case 'blank':
 				// Blank rows only render through the padded branch of an `#each`.
@@ -180,6 +183,22 @@ function unavailable(block: number | null, position: TemplatePosition): Template
 	const message = block === null ? 'field not available' : `field not available in block ${block}`;
 
 	return new TemplateError(TEMPLATE_VALUE, message, position);
+}
+
+/** A hex color, a number with an optional unit, or a plain word. */
+const CSS_TOKEN = /^(?:#[0-9a-f]{3,8}|[+-]?(?:\d+|\d*\.\d+)(?:%|[a-z]+)?|-?[a-z][a-z0-9-]*)$/i;
+const CSS_COLOR = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%, /+-]*\)$/i;
+
+/**
+ * A value inside `<style>` (S3). Colors, lengths and words print as written, since none
+ * can end a declaration, a string or a comment. Anything else has every ASCII
+ * punctuation and space written as a CSS hex escape, which reads back as the same text
+ * in a string and is inert everywhere else.
+ */
+function escapeCss(value: string): string {
+	if (CSS_COLOR.test(value) || value.split(' ').every((token) => CSS_TOKEN.test(token))) return value;
+
+	return value.replace(/[\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `);
 }
 
 const ESCAPES: Record<string, string> = {

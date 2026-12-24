@@ -25,6 +25,8 @@ export type TextNode = { kind: 'text'; value: string };
 export type ValueNode = {
 	kind: 'value';
 	path: ValuePath;
+	/** The marker sits inside a `<style>` element, so its value is escaped as CSS (S3). */
+	css: boolean;
 	line: number;
 	column: number;
 };
@@ -65,7 +67,13 @@ type Frame = {
 	/** The node list that new markers are appended to: body, blank or alternate. */
 	target: TemplateNode[];
 	offset: number;
+	/** Whether the block opened inside a `<style>` element; it must stay on that side. */
+	inStyle: boolean;
 };
+
+/** `<style` or `</style` as a whole tag name, matched at one position. */
+const STYLE_OPEN = /<style(?=[\s/>])/iy;
+const STYLE_CLOSE = /<\/style(?=[\s/>])/iy;
 
 /** A path segment is any run of characters that is not structural syntax. */
 const SEGMENT = /^[^.#/@${}=<>"'\s]+$/;
@@ -86,6 +94,23 @@ export function parseTemplate(source: string): TemplateNode[] {
 	let textStart = 0;
 	let inTag = false;
 	let quote: string | null = null;
+	let inStyle = false;
+	let opensStyle = false;
+	let commentEnd = 0;
+
+	const startsAt = (pattern: RegExp, index: number): boolean => {
+		pattern.lastIndex = index;
+
+		return pattern.test(source);
+	};
+
+	// The escaping of a value is fixed by its position in the source, so a block that
+	// opens or closes a <style> element would make it wrong on one of its branches.
+	const requireSameContext = (frame: Frame, position: TemplatePosition): void => {
+		if (frame.inStyle !== inStyle) {
+			throw new TemplateError(TEMPLATE_SYNTAX, 'a block cannot open or close a <style> element', position);
+		}
+	};
 
 	const flushText = (end: number): void => {
 		if (end > textStart) current.push({ kind: 'text', value: source.slice(textStart, end) });
@@ -109,7 +134,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			};
 
 			current.push(node);
-			stack.push({ node, target: node.consequent, offset });
+			stack.push({ node, target: node.consequent, offset, inStyle });
 			current = node.consequent;
 			return;
 		}
@@ -152,7 +177,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			};
 
 			current.push(node);
-			stack.push({ node, target: node.body, offset });
+			stack.push({ node, target: node.body, offset, inStyle });
 			current = node.body;
 			return;
 		}
@@ -165,6 +190,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed without being opened', position);
 		if (frame.node.kind !== kind) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed with the wrong marker', position);
+		requireSameContext(frame, position);
 
 		if (frame.node.kind === 'each' && frame.node.padTo !== null && frame.node.blank === null) {
 			throw new TemplateError(TEMPLATE_SYNTAX, 'padTo without a {{blank}} branch in the loop', {
@@ -181,6 +207,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'else outside a block', position);
 		if (frame.node.alternate !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate else', position);
+		requireSameContext(frame, position);
 
 		frame.node.alternate = [];
 		frame.target = frame.node.alternate;
@@ -196,6 +223,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		if (node.blank !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate blank in the loop', position);
+		requireSameContext(frame, position);
 
 		node.blank = [];
 		frame.target = node.blank;
@@ -275,6 +303,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		if (marker === 'logo') {
+			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'the logo is not allowed inside <style>', position);
+
 			current.push({ kind: 'logo' });
 			return;
 		}
@@ -282,6 +312,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		current.push({
 			kind: 'value',
 			path: readPath(marker, position),
+			css: inStyle,
 			line: position.line,
 			column: position.column,
 		});
@@ -306,6 +337,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 				quote = char;
 			} else if (char === '>') {
 				inTag = false;
+				inStyle = opensStyle;
+				opensStyle = false;
 			}
 
 			cursor += 1;
@@ -325,7 +358,26 @@ export function parseTemplate(source: string): TemplateNode[] {
 			continue;
 		}
 
-		if (char === '<' && isTagStart(source[cursor + 1])) inTag = true;
+		if (char === '<') {
+			if (inStyle) {
+				// A style element is raw text: only its own end tag is markup.
+				if (startsAt(STYLE_CLOSE, cursor)) {
+					inStyle = false;
+					inTag = true;
+				}
+			} else if (isTagStart(source[cursor + 1])) {
+				inTag = true;
+
+				// A <style> written inside a comment is not an element.
+				if (source.startsWith('<!--', cursor)) {
+					const end = source.indexOf('-->', cursor + 4);
+
+					commentEnd = end === -1 ? source.length : end;
+				}
+
+				opensStyle = cursor >= commentEnd && startsAt(STYLE_OPEN, cursor);
+			}
+		}
 
 		cursor += 1;
 	}

@@ -61,6 +61,7 @@ placed before and after it in every document. An empty field means "no header" o
 
 - Values print as text. `<`, `&` and `"` are escaped, so field content can never become
   executable HTML.
+- Inside a `<style>` element, values are escaped for CSS instead (see below).
 - A field that exists and is `null` prints nothing.
 - Numbers and booleans print as text (`3`, `true`).
 - An object or a list does not print; it is a template error.
@@ -76,6 +77,21 @@ Example:
 ```html
 <p>{{ $customer.name }}</p>
 ```
+
+### Values inside `<style>`
+
+```html
+<style>h1 { color: {{ $color }}; } h1::after { content: "{{ $note }}"; }</style>
+```
+
+- A hex color, an `rgb()`/`hsl()`/`hwb()`/`lab()`/`lch()`/`oklab()`/`oklch()` color, a number
+  with an optional unit, a plain word, or a space-separated list of these (`1px solid #000`)
+  prints as written.
+- Any other value is written with CSS escapes, so it cannot add a declaration or a rule. Inside
+  a quoted string it reads as the original text (`O'Brien & <x>`); outside one it is a single
+  inert name.
+- A remote URL from a record is still refused.
+- Markers are not allowed in `style` attributes.
 
 ### Template logo
 
@@ -184,6 +200,8 @@ A template is validated **before any record is read**, so a structural mistake c
 - a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
 - a marker with no field name (`{{ $ }}`);
+- `{{logo}}` inside a `<style>` element;
+- a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
 - nested loops;
 - `#each` over something that is not a list;
@@ -207,6 +225,9 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
   `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
   attribute, or in a `<style>` element. Remote `url()` or `@import` in template CSS, theme
   CSS, fonts CSS or an embedded stylesheet is refused the same way;
+- inside `image()`, `image-set()`, `cross-fade()` and `src()`, a `var()`, `env()`, `attr()`
+  or other substitution is refused as a remote resource, because it can carry a URL written
+  elsewhere. Write the `url()` or gradient there directly; `var()` inside a gradient is fine;
 - CSS that cannot be parsed safely is refused with `PDF_STUDIO_TEMPLATE_INVALID` instead of
   being sent to the engine. Keep template and theme CSS to valid standard CSS;
 - a `data:` image is allowed once its media type and base64 payload are validated: PNG, JPEG,

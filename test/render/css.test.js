@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { renderTemplate, validateTemplate } from '../../src/render/index.ts';
+import { composeDocument } from '../../src/generate/document.ts';
+
+const css = (template, c) => renderTemplate(template, { c });
+
+test('S3: a value cannot add CSS declarations or rules', () => {
+	const out = css('<style>.a{color:{{ $c }}}</style>', 'red} body{display:none');
+
+	assert.equal(out, '<style>.a{color:red\\7d \\20 body\\7b display\\3a none}</style>');
+	assert.doesNotThrow(() => composeDocument({ renderedHtml: out }));
+});
+
+test('S3: a value in a CSS string is CSS-escaped, not HTML-escaped', () => {
+	assert.equal(
+		css('<style>.a::after{content:"{{ $c }}"}</style>', "O'Brien & <x>"),
+		'<style>.a::after{content:"O\\27 Brien\\20 \\26 \\20 \\3c x\\3e "}</style>',
+	);
+	assert.equal(css('<style>/*{{ $c }}*/</style>', '*/</style>'), '<style>/*\\2a \\2f \\3c \\2f style\\3e */</style>');
+});
+
+test('S3: ordinary CSS values print unchanged', () => {
+	for (const value of ['red', '#ff8800', 'rgb(0, 128, 255)', 'hsl(120 50% 50% / 0.5)', '12px', '1px solid #000', '50%', '-0.5em']) {
+		assert.equal(css('<STYLE media="print">.a{x:{{ $c }}}</STYLE>', value), `<STYLE media="print">.a{x:${value}}</STYLE>`);
+	}
+
+	assert.equal(css('<style>.a{width:{{ $c }}}</style>', 3), '<style>.a{width:3}</style>');
+});
+
+test('S3: a CSS-escaped remote URL is still refused', () => {
+	for (const template of ['<style>p{background:url("{{ $c }}")}</style>', '<style>p{background:image-set("{{ $c }}" 1x)}</style>']) {
+		assert.throws(
+			() => composeDocument({ renderedHtml: css(template, 'http://canary.example/x') }),
+			(error) => error.code === 'PDF_STUDIO_REMOTE_RESOURCE',
+		);
+	}
+});
+
+test('S3: HTML escaping still applies outside <style>, including after it and after a "<" in CSS', () => {
+	assert.equal(
+		css('<style>a::after{content:"<b"}</style><p>{{ $c }}</p>', "O'Brien"),
+		'<style>a::after{content:"<b"}</style><p>O&#39;Brien</p>',
+	);
+	assert.equal(css('<!-- > <style> --><p>{{ $c }}</p>', 'a&b'), '<!-- > <style> --><p>a&amp;b</p>');
+});
+
+test('S3: {{logo}} inside <style> is refused', () => {
+	assert.throws(() => validateTemplate('<style>.a{content:"{{logo}}"}</style>'), /logo is not allowed inside <style>/);
+});
+
+test('S3: a block cannot open or close a <style> element', () => {
+	for (const template of [
+		'<style>{{#if $c}}</style>{{/if}}',
+		'{{#if $c}}<style>{{/if}}',
+		'<style>{{#if $c}}</style>{{else}}{{/if}}',
+	]) {
+		assert.throws(() => validateTemplate(template), /a block cannot open or close a <style> element/, template);
+	}
+
+	assert.doesNotThrow(() => validateTemplate('<style>{{#if $c}}p{}{{/if}}</style>{{#if $c}}<style></style>{{/if}}'));
+});
+
+test('S3: markers stay rejected in style attributes', () => {
+	assert.throws(() => validateTemplate('<p style="color:{{ $c }}">x</p>'), /inside HTML attributes/);
+});
