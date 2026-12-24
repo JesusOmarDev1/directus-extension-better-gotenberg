@@ -1,4 +1,5 @@
-import { resolveLocale } from '../shared/i18n/index.ts';
+import { isList } from '../shared/passes.ts';
+import { resolveLocale, t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { suggestedFilename } from '../interface/actions.ts';
@@ -63,8 +64,8 @@ export class CollectionDocumentError extends Error {
 	readonly status: number | null;
 	readonly serverMessage: string | null;
 
-	constructor(status: number | null, serverMessage: string | null) {
-		super(serverMessage ?? 'The collection document could not be generated.');
+	constructor(status: number | null, serverMessage: string | null, cause?: unknown) {
+		super(serverMessage ?? 'The collection document could not be generated.', { cause });
 		this.name = 'CollectionDocumentError';
 		this.status = status;
 		this.serverMessage = serverMessage;
@@ -91,7 +92,7 @@ export async function requestCollectionDocument(
 			headers: { 'Directus-Locale': locale },
 		});
 	} catch (cause) {
-		throw new CollectionDocumentError(apiFailureStatus(cause), await extractApiErrorMessage(cause));
+		throw new CollectionDocumentError(apiFailureStatus(cause), await extractApiErrorMessage(cause), cause);
 	}
 
 	if (!(response.data instanceof Blob)) {
@@ -117,7 +118,9 @@ export function triggerDownload(blob: Blob, filename: string): void {
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export type AdvancedColorMode = 'color' | 'gray';
+const COLOR_MODES = ['color', 'gray', 'cmyk', 'rgb'] as const;
+
+export type AdvancedColorMode = (typeof COLOR_MODES)[number];
 
 /** The five lossless optimizer passes, named as the panel edits them (S33/S35). */
 export type AdvancedPasses = {
@@ -176,7 +179,9 @@ function normalizePasses(value: unknown): AdvancedSettingsState['passes'] {
 	const source = isRecord(value) ? value : {};
 	const passes = {} as AdvancedSettingsState['passes'];
 
-	for (const [field, column] of ADVANCED_PASSES) passes[field] = booleanOrNull(source[column]);
+	for (const [field, column] of ADVANCED_PASSES) {
+		passes[field] = isList(value) ? value.includes(column) : booleanOrNull(source[column]);
+	}
 
 	return passes;
 }
@@ -202,7 +207,7 @@ export async function loadAdvancedSettings(api: CollectionApiClient): Promise<Ad
 	if (row === null) return null;
 
 	return {
-		colorMode: row.color_mode === 'color' || row.color_mode === 'gray' ? row.color_mode : null,
+		colorMode: COLOR_MODES.find((mode) => mode === row.color_mode) ?? null,
 		optimize: booleanOrNull(row.optimize),
 		passes: normalizePasses(row.optimize_passes),
 	};
@@ -224,7 +229,7 @@ export class AdvancedSettingsError extends Error {
 type AdvancedSettingsBody = {
 	color_mode?: AdvancedColorMode;
 	optimize?: boolean;
-	optimize_passes?: Record<string, boolean>;
+	optimize_passes?: string[];
 };
 
 /**
@@ -239,10 +244,7 @@ function advancedSettingsBody(baseline: AdvancedSettings, settings: AdvancedSett
 	if (settings.optimize !== baseline.optimize) body.optimize = settings.optimize;
 
 	if (ADVANCED_PASSES.some(([field]) => settings.passes[field] !== baseline.passes[field])) {
-		const optimize_passes: Record<string, boolean> = {};
-
-		for (const [field, column] of ADVANCED_PASSES) optimize_passes[column] = settings.passes[field];
-		body.optimize_passes = optimize_passes;
+		body.optimize_passes = ADVANCED_PASSES.filter(([field]) => settings.passes[field]).map(([, column]) => column);
 	}
 
 	return body;
@@ -302,71 +304,19 @@ export function canSaveAdvancedSettings(state: {
 	return !state.loading && state.available && state.dirty && !state.pending;
 }
 
-/**
- * The advanced panel copy, kept beside the component until it is hoisted into the
- * bundle catalog. Both locales are pinned here so a hoist moves the whole pair.
- */
-export const ADVANCED_COPY = {
-	'layout.pdf.advanced.title': { 'en-US': 'Advanced', 'es-MX': 'Avanzado' },
-	'layout.pdf.advanced.loading': {
-		'en-US': 'Loading generation settings…',
-		'es-MX': 'Cargando la configuración de generación…',
-	},
-	'layout.pdf.advanced.unavailable': {
-		'en-US': 'The generation settings are not available. Check read access to pdf_settings or create its row.',
-		'es-MX': 'La configuración de generación no está disponible. Revisa el permiso de lectura en pdf_settings o crea su fila.',
-	},
-	'layout.pdf.advanced.color_mode': { 'en-US': 'Color mode', 'es-MX': 'Modo de color' },
-	'layout.pdf.advanced.color': { 'en-US': 'Color', 'es-MX': 'Color' },
-	'layout.pdf.advanced.gray': { 'en-US': 'Grayscale', 'es-MX': 'Escala de grises' },
-	'layout.pdf.advanced.color_hint': {
-		'en-US': 'Grayscale converts every color in the PDF to a shade of gray.',
-		'es-MX': 'Escala de grises convierte los colores del PDF en tonos de gris.',
-	},
-	'layout.pdf.advanced.optimize': { 'en-US': 'Optimize the PDF', 'es-MX': 'Optimizar el PDF' },
-	'layout.pdf.advanced.optimize_hint': {
-		'en-US': 'Optimization is lossless: the file shrinks without a quality setting.',
-		'es-MX': 'La optimización no pierde calidad: el archivo baja de tamaño sin ajustar la calidad.',
-	},
-	'layout.pdf.advanced.passes': { 'en-US': 'Optimization passes', 'es-MX': 'Pasadas de optimización' },
-	'layout.pdf.advanced.passes_summary': { 'en-US': '{active} of {total} active', 'es-MX': '{active} de {total} activas' },
-	'layout.pdf.advanced.pass_object_streams': { 'en-US': 'Object streams', 'es-MX': 'Flujos de objetos' },
-	'layout.pdf.advanced.pass_dedup': { 'en-US': 'Remove duplicate objects', 'es-MX': 'Quitar objetos duplicados' },
-	'layout.pdf.advanced.pass_recompress_images': { 'en-US': 'Recompress images', 'es-MX': 'Recomprimir imágenes' },
-	'layout.pdf.advanced.pass_compress_streams': { 'en-US': 'Compress streams', 'es-MX': 'Comprimir flujos' },
-	'layout.pdf.advanced.pass_subset_fonts': { 'en-US': 'Subset fonts', 'es-MX': 'Subconjunto de fuentes' },
-	'layout.pdf.advanced.save': { 'en-US': 'Save', 'es-MX': 'Guardar' },
-	'layout.pdf.advanced.saved': {
-		'en-US': 'Generation settings saved.',
-		'es-MX': 'Configuración de generación guardada.',
-	},
-	'layout.pdf.advanced.save_failed': {
-		'en-US': 'PDF Studio could not save the generation settings. Check write access to pdf_settings, then try again.',
-		'es-MX': 'PDF Studio no pudo guardar la configuración de generación. Revisa el permiso de escritura en pdf_settings y vuelve a intentarlo.',
-	},
-} as const;
+export type AdvancedSaveState = 'saving' | 'dirty' | 'saved' | 'clean';
 
-export type AdvancedCopyKey = keyof typeof ADVANCED_COPY;
+/** What the Save row and the settings subtitle report (S18); an edit outranks an earlier save. */
+export function advancedSaveState(state: { pending: boolean; dirty: boolean; saved: boolean }): AdvancedSaveState {
+	if (state.pending) return 'saving';
+	if (state.dirty) return 'dirty';
 
-/** One advanced-panel message in the resolved locale, falling back to English. */
-export function advancedCopy(
-	locale: unknown,
-	key: AdvancedCopyKey,
-	params: Record<string, string | number> = {},
-): string {
-	const pair = ADVANCED_COPY[key];
-	const template = resolveLocale(locale) === 'es-MX' ? pair['es-MX'] : pair['en-US'];
-
-	return template.replace(/\{(\w+)\}/g, (match, name: string) => {
-		const value = params[name];
-
-		return value === undefined ? match : String(value);
-	});
+	return state.saved ? 'saved' : 'clean';
 }
 
-/** The live "N of 5 active" summary for the collapsible passes group (S2). */
+/** The "N of 5" summary for the collapsible steps group (S2). */
 export function advancedPassesSummary(locale: unknown, passes: AdvancedPasses): string {
-	return advancedCopy(locale, 'layout.pdf.advanced.passes_summary', {
+	return t(locale, 'layout.pdf.advanced.passes_summary', {
 		active: activeAdvancedPasses(passes),
 		total: ADVANCED_PASSES.length,
 	});

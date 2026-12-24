@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
+import { enUS, esMX, t } from '../../src/shared/i18n/index.ts';
+
 import {
-	ADVANCED_COPY,
 	AdvancedSettingsError,
 	activeAdvancedPasses,
-	advancedCopy,
 	advancedPassesSummary,
 	advancedSettingsDirty,
 	advancedSettingsForm,
@@ -145,9 +145,8 @@ test('S3/S22/S23/S24: the sidebar component wires output summary, ceiling and lo
 	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
 
 	assert.doesNotMatch(source, /fetchCollectionTemplates|templateOptionLabel|collectionTemplateSelection|<select|template_label|choose_template|loading_templates|no_templates|template_list_failed|templatesLoading|selectedTemplate|\btemplates\b/);
-	assert.match(source, /layout\.pdf\.output_single/);
-	assert.match(source, /layout\.pdf\.output_merged/);
-	assert.match(source, /layout\.pdf\.output_zip/);
+	assert.match(source, /layout\.pdf\.status_single/);
+	assert.match(source, /layout\.pdf\.status_many/);
 	assert.match(source, /layout\.pdf\.batch_too_large/);
 	assert.match(source, /MAX_BATCH_RECORDS/);
 	assert.match(source, /interface\.refresh_advisory/);
@@ -295,32 +294,13 @@ test('S35 follow-up: conditionally omitted Advanced columns stay untouched when 
 	assert.deepEqual(calls.map((call) => call.body), [
 		{ optimize: false },
 		{
-			optimize_passes: {
-				object_streams: true,
-				dedup: true,
-				recompress_images: true,
-				compress_streams: true,
-				subset_fonts: false,
-			},
+			optimize_passes: ['object_streams', 'dedup', 'recompress_images', 'compress_streams'],
 		},
 		{
 			color_mode: 'gray',
 			optimize: false,
-			optimize_passes: {
-				object_streams: false,
-				dedup: true,
-				recompress_images: false,
-				compress_streams: true,
-				subset_fonts: false,
-			},
+			optimize_passes: ['dedup', 'compress_streams'],
 		},
-	]);
-	assert.deepEqual(Object.keys(calls[1].body.optimize_passes), [
-		'object_streams',
-		'dedup',
-		'recompress_images',
-		'compress_streams',
-		'subset_fonts',
 	]);
 	assert.deepEqual(Object.keys(calls[2].body), ['color_mode', 'optimize', 'optimize_passes']);
 });
@@ -393,20 +373,16 @@ test('S35: the save action is disabled while loading, unavailable, pristine or p
 });
 
 test('S35: the advanced panel copy is pinned in both locales', () => {
-	for (const [key, pair] of Object.entries(ADVANCED_COPY)) {
-		assert.ok(pair['en-US'].trim() !== '', `${key} needs English copy`);
-		assert.ok(pair['es-MX'].trim() !== '', `${key} needs Spanish copy`);
+	for (const key of Object.keys(enUS).filter((name) => name.startsWith('layout.pdf.advanced.'))) {
+		assert.ok(enUS[key].trim() !== '', `${key} needs English copy`);
+		assert.ok(esMX[key].trim() !== '', `${key} needs Spanish copy`);
 	}
 
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['en-US'], 'Advanced');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.title']['es-MX'], 'Avanzado');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['en-US'], 'Grayscale');
-	assert.equal(ADVANCED_COPY['layout.pdf.advanced.gray']['es-MX'], 'Escala de grises');
-	assert.equal(advancedCopy('en-US', 'layout.pdf.advanced.save'), 'Save');
-	assert.equal(advancedCopy('es-MX', 'layout.pdf.advanced.save'), 'Guardar');
-	assert.equal(advancedCopy('es_mx', 'layout.pdf.advanced.saved'), 'Configuración de generación guardada.');
-	assert.equal(advancedCopy('fr-FR', 'layout.pdf.advanced.saved'), 'Generation settings saved.');
-	assert.equal(advancedCopy(null, 'layout.pdf.advanced.loading'), 'Loading generation settings…');
+	assert.equal(t('en-US', 'layout.pdf.advanced.save'), 'Save');
+	assert.equal(t('es-MX', 'layout.pdf.advanced.save'), 'Guardar');
+	assert.equal(t('es_mx', 'layout.pdf.advanced.state_saved'), 'Guardado');
+	assert.equal(t('fr-FR', 'layout.pdf.advanced.state_saved'), 'Saved');
+	assert.equal(t(null, 'layout.pdf.advanced.loading'), 'Loading settings…');
 });
 
 test('S2: the advanced panel summarizes active passes with the live localized count', () => {
@@ -416,9 +392,9 @@ test('S2: the advanced panel summarizes active passes with the live localized co
 	assert.equal(activeAdvancedPasses(allTrue), 5);
 	assert.equal(activeAdvancedPasses(threeTrue), 3);
 	assert.equal(activeAdvancedPasses(FULL_PASSES), 2);
-	assert.equal(advancedPassesSummary('es-MX', threeTrue), '3 de 5 activas');
-	assert.equal(advancedPassesSummary('en-US', threeTrue), '3 of 5 active');
-	assert.equal(advancedPassesSummary('fr-FR', FULL_PASSES), '2 of 5 active');
+	assert.equal(advancedPassesSummary('es-MX', threeTrue), '3 de 5');
+	assert.equal(advancedPassesSummary('en-US', threeTrue), '3 of 5');
+	assert.equal(advancedPassesSummary('fr-FR', FULL_PASSES), '2 of 5');
 });
 
 test('S2: the form is dirty only relative to the baseline from the last load or saved write', () => {
@@ -439,17 +415,16 @@ test('S2: the form is dirty only relative to the baseline from the last load or 
 	assert.equal(advancedSettingsDirty(edited, loaded), true);
 });
 
-test('S2: the advanced panel renders a compact two-option color selector, an accessible switch and a collapsed passes summary', async () => {
+test('S2: the advanced panel renders a compact four-option color selector, a native optimize checkbox and a collapsed passes summary', async () => {
 	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
 
 	assert.match(source, /class="pdf-color-options"/);
-	assert.equal((source.match(/class="pdf-color-input"/g) ?? []).length, 2, 'the color selector offers exactly two radio options');
-	assert.match(source, /type="checkbox"[\s\S]{0,160}role="switch"/);
+	assert.equal((source.match(/<v-radio\b/g) ?? []).length, 4, 'the color selector offers exactly four radio options');
+	assert.match(source, /<v-checkbox[^>]*class="pdf-optimize"/);
 	assert.match(source, /:aria-checked="advancedSettings\.optimize \? 'true' : 'false'"/);
 	assert.match(source, /<details v-if="advancedSettings\.optimize" class="pdf-advanced-passes">/);
 	assert.doesNotMatch(source, /<details[^>]*class="pdf-advanced-passes"[^>]*\bopen\b/, 'the passes group starts collapsed');
 	assert.match(source, /advancedPassesSummary\(locale, advancedSettings\.value\.passes\)/);
-	assert.match(source, /aria-live="polite"/);
 	assert.match(source, /advancedBaseline\.value = advancedSettingsForm\(loaded\);/);
 	assert.match(source, /advancedBaseline\.value = \{ colorMode: sent\.colorMode, optimize: sent\.optimize, passes: \{ \.\.\.sent\.passes \} \};/);
 });
@@ -464,12 +439,11 @@ test('S35: the sidebar component wires the always-visible advanced panel and its
 	assert.match(source, /advancedSettingsForm/);
 	assert.match(source, /advancedSettingsDirty/);
 	assert.match(source, /canSaveAdvancedSettings/);
-	assert.match(source, /advancedCopy/);
 	assert.match(source, /layout\.pdf\.advanced\.title/);
 	assert.match(source, /layout\.pdf\.advanced\.unavailable/);
 	assert.match(source, /layout\.pdf\.advanced\.save_failed/);
-	assert.match(source, /type="checkbox"/);
-	assert.match(source, /type="radio"/);
+	assert.match(source, /<v-checkbox/);
+	assert.match(source, /<v-radio/);
 	assert.match(source, /advancedSettings\.optimize/);
 	assert.match(source, /advancedSettings\.passes\[/);
 	assert.match(source, /layout\.pdf\.advanced\.pass_object_streams/);

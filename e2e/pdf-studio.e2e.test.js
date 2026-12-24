@@ -1130,7 +1130,7 @@ test('S25: collection sidebar applies the collection assignment and downloads me
 		await openSidebar();
 
 		assert.equal(await page.locator('.pdf-collection-sidebar select').count(), 0, 'S3: the collection sidebar renders no template picker');
-		await page.getByText('Seleccionados: 2', { exact: true }).waitFor();
+		await page.getByText('2 seleccionados · 1 PDF combinado o 2 en ZIP', { exact: true }).waitFor();
 		await page.getByText('Combinar: 1 PDF combinado.', { exact: true }).waitFor();
 		await page.getByText('ZIP con 2 documentos.', { exact: true }).waitFor();
 
@@ -1185,13 +1185,13 @@ test('S21/S25: sidebar switches between Spanish and English localized copy', asy
 	await selectRows(e2eTemplates.selected);
 	await openSidebar();
 	assert.equal(await page.locator('.pdf-collection-sidebar select').count(), 0, 'S3: the collection sidebar renders no template picker');
-	await page.getByText('Selected: 2', { exact: true }).waitFor();
+	await page.getByText('2 selected · 1 merged PDF or 2 in a ZIP', { exact: true }).waitFor();
 	await page.getByRole('button', { name: 'Merge and download PDF', exact: true }).waitFor();
 	await page.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor();
 	await setLanguage(api, 'es-MX');
 });
 
-test('S2: the Advanced panel edits color, optimize and passes with dirty Save gating and API restore', async () => {
+test('S2: the PDF settings panel edits color, optimize and passes with dirty Save gating and API restore', async () => {
 	const readSettings = async () => {
 		const response = await api.get('/items/pdf_settings');
 		const row = Array.isArray(response?.data) ? response.data[0] : response?.data;
@@ -1207,13 +1207,7 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 	const baselineSettings = {
 		color_mode: 'color',
 		optimize: true,
-		optimize_passes: {
-			object_streams: true,
-			dedup: true,
-			recompress_images: true,
-			compress_streams: true,
-			subset_fonts: true,
-		},
+		optimize_passes: ['object_streams', 'dedup', 'recompress_images', 'compress_streams', 'subset_fonts'],
 	};
 
 	try {
@@ -1229,14 +1223,14 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 
 		const colorOptions = advanced.locator('.pdf-color-options');
 		await colorOptions.waitFor({ state: 'visible', timeout: 10000 });
-		assert.equal(await colorOptions.getByRole('radio').count(), 2, 'S2: the color control offers exactly two options');
-		const colorOption = advanced.getByRole('radio', { name: 'Color', exact: true });
-		const grayOption = advanced.getByRole('radio', { name: 'Escala de grises', exact: true });
-		assert.equal(await colorOption.isChecked(), true, 'S2: the loaded color mode is selected');
+		assert.equal(await colorOptions.getByRole('button').count(), 2, 'S2: the color control offers exactly two options');
+		const colorOption = advanced.getByRole('button', { name: 'Color', exact: true });
+		const grayOption = advanced.getByRole('button', { name: 'Grises', exact: true });
+		assert.equal(await colorOption.getAttribute('aria-pressed') === 'true', true, 'S2: the loaded color mode is selected');
 
-		const optimizeSwitch = advanced.getByRole('switch', { name: 'Optimizar el PDF', exact: true });
-		assert.equal(await optimizeSwitch.getAttribute('aria-checked'), 'true', 'S2: optimize renders as an accessible checked switch');
-		assert.equal(await optimizeSwitch.isChecked(), true, 'S2: the switch reflects the loaded optimize value');
+		const optimizeSwitch = advanced.getByRole('checkbox', { name: 'Optimizar el PDF', exact: true });
+		assert.equal(await optimizeSwitch.getAttribute('aria-checked'), 'true', 'S2: optimize renders as an accessible checked checkbox');
+		assert.equal(await optimizeSwitch.getAttribute('aria-pressed'), 'true', 'S2: the checkbox reflects the loaded optimize value');
 
 		const passes = advanced.locator('.pdf-advanced-passes');
 		assert.equal(await passes.count(), 1, 'S2: the passes live in their own collapsible group');
@@ -1244,24 +1238,24 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 		const passesSummary = advanced.locator('.pdf-advanced-passes > summary');
 		assert.match(
 			(await passesSummary.innerText()).replace(/\s+/g, ' ').trim(),
-			/5 de 5 activas/,
+			/5 de 5/,
 			'S2: the collapsed summary shows the localized active count',
 		);
 
 		const saveButton = advanced.getByRole('button', { name: 'Guardar', exact: true });
 		assert.equal(await saveButton.isDisabled(), true, 'S2: Save starts disabled while the form is pristine');
 
-		await grayOption.check({ timeout: 10000 });
-		assert.equal(await grayOption.isChecked(), true, 'S2: selecting the second color option updates the selector');
+		await grayOption.click({ timeout: 10000 });
+		assert.equal(await grayOption.getAttribute('aria-pressed') === 'true', true, 'S2: selecting the second color option updates the selector');
 		assert.equal(await saveButton.isDisabled(), false, 'S2: changing color enables Save');
 
 		await passesSummary.click({ timeout: 10000 });
 		await passes.locator('.pdf-passes-body').waitFor({ state: 'visible', timeout: 10000 });
-		const subsetFonts = passes.getByRole('checkbox', { name: 'Subconjunto de fuentes', exact: true });
-		await subsetFonts.uncheck({ timeout: 10000 });
+		const subsetFonts = passes.getByRole('checkbox', { name: 'Incluir solo los caracteres usados', exact: true });
+		await subsetFonts.click({ timeout: 10000 });
 		assert.match(
 			(await passesSummary.innerText()).replace(/\s+/g, ' ').trim(),
-			/4 de 5 activas/,
+			/4 de 5/,
 			'S2: the live summary follows the individual pass toggles',
 		);
 
@@ -1271,7 +1265,7 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 		);
 		await saveButton.click({ timeout: 10000 });
 		assert.equal((await savedResponse).status(), 200, 'S2: Save writes the settings singleton');
-		await advanced.getByText('Configuración de generación guardada.', { exact: true }).waitFor({ timeout: 10000 });
+		await advanced.locator('.pdf-save-state').getByText('Guardado', { exact: true }).waitFor({ timeout: 10000 });
 		assert.equal(await saveButton.isDisabled(), true, 'S2: Save disables again relative to the successful write');
 
 		const saved = await readSettings();
@@ -1279,7 +1273,7 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 		assert.equal(saved.optimize, true, 'S2: the saved row keeps optimize enabled');
 		assert.deepEqual(
 			saved.optimize_passes,
-			{ ...baselineSettings.optimize_passes, subset_fonts: false },
+			baselineSettings.optimize_passes.filter((pass) => pass !== 'subset_fonts'),
 			'S2: the saved row carries the edited pass toggle',
 		);
 
@@ -1293,7 +1287,7 @@ test('S2: the Advanced panel edits color, optimize and passes with dirty Save ga
 		assert.equal(await restoredPasses.evaluate((element) => element.open), false, 'S2: the passes group collapses again after re-enabling optimize');
 		assert.match(
 			(await advanced.locator('.pdf-advanced-passes > summary').innerText()).replace(/\s+/g, ' ').trim(),
-			/4 de 5 activas/,
+			/4 de 5/,
 			'S2: the pass summary survives the optimize toggle',
 		);
 		assert.equal(await saveButton.isDisabled(), true, 'S2: returning to the saved values disables Save again');
@@ -1707,7 +1701,7 @@ test('S50/S3: the PDF page fits the viewport with one canvas across mobile, land
 		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
 		await waitForPreviewStable(previewPage);
 		const desktopFit = await measurePreview(previewPage);
-		await clickPreviewSelector(previewPage, '.fit-width button');
+		await clickPreviewSelector(previewPage, '.fit-width');
 		await waitForPreviewStable(previewPage);
 		const fitWidth = await measurePreview(previewPage);
 		assert.ok(
@@ -1814,7 +1808,7 @@ test('S1/S2/S3: mobile 320x719 at DPR 2 paints the whole page and keeps zoom, pa
 		assertPageFits(restoredFit, 'mobile 320x719 after a full rotation');
 		assertScreenText(restoredFit, previewTemplates.short.marker, 'mobile 320x719 after a full rotation');
 
-		await clickPreviewSelector(previewPage, '.fit-width button');
+		await clickPreviewSelector(previewPage, '.fit-width');
 		await waitForPreviewStable(previewPage);
 		const fitWidth = await measurePreview(previewPage);
 		assert.ok(fitWidth.stageScroll.scrollWidth <= fitWidth.stageScroll.clientWidth, 'mobile Fit width leaves no horizontal scrollbar');
@@ -2050,13 +2044,13 @@ test('S52: mobile 320x719 keeps zoom, width, pages and close visible and puts th
 			['.page-indicator', 'page indicator'],
 			['.zoom-button', 'zoom controls'],
 			['.zoom-level', 'zoom percentage'],
-			['.fit-width button', 'Fit width'],
+			['.fit-width', 'Fit width'],
 			['.dialog-close button', 'Close preview'],
 			['.sidebar-toggle button', 'sidebar toggle'],
 		]) {
 			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${label} stays visible on mobile`);
 		}
-		for (const selector of ['.fit-page button', '.rotate-page button', '.preview-download button', '.open-tab']) {
+		for (const selector of ['.fit-page', '.rotate-page button', '.preview-download button', '.open-tab a']) {
 			assert.equal(await dialog.locator(selector).first().isVisible(), false, `${selector} waits inside the collapsed sidebar`);
 		}
 
@@ -2073,7 +2067,7 @@ test('S52: mobile 320x719 keeps zoom, width, pages and close visible and puts th
 			true,
 			'opening the sidebar moves focus into it',
 		);
-		for (const selector of ['.fit-page button', '.rotate-page button', '.preview-download button', '.open-tab']) {
+		for (const selector of ['.fit-page', '.rotate-page button', '.preview-download button', '.open-tab a']) {
 			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${selector} is revealed by the sidebar`);
 		}
 		await waitForPreviewStable(previewPage);
@@ -2110,7 +2104,7 @@ test('S52: mobile 320x719 keeps zoom, width, pages and close visible and puts th
 		assert.equal(await sidebar.isVisible(), true, 'S54: Rotate 90° keeps the drawer open');
 		assert.equal(await focusInSidebar(), true, 'S54: focus stays on the drawer action after Rotate 90°');
 
-		await dialog.locator('.fit-page button').click({ timeout: 10000 });
+		await dialog.locator('.fit-page').click({ timeout: 10000 });
 		await waitForPreviewStable(previewPage);
 		assert.equal(await sidebar.isVisible(), true, 'S54: Fit page keeps the drawer open');
 		assert.equal(await focusInSidebar(), true, 'S54: focus stays in the drawer after Fit page');
@@ -2153,11 +2147,11 @@ test('S52: desktop keeps every preview action inline and resizing to a phone col
 			'.page-next button',
 			'.zoom-button',
 			'.zoom-level',
-			'.fit-width button',
-			'.fit-page button',
+			'.fit-width',
+			'.fit-page',
 			'.rotate-page button',
 			'.preview-download button',
-			'.open-tab',
+			'.open-tab a',
 			'.dialog-close button',
 		]) {
 			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${selector} stays inline on desktop`);
@@ -2169,7 +2163,7 @@ test('S52: desktop keeps every preview action inline and resizing to a phone col
 		await waitForPreviewStable(previewPage, 30000, desktopSignature);
 		assert.equal(await dialog.locator('.sidebar-toggle button').isVisible(), true, 'the toggle appears at phone width');
 		assert.equal(await dialog.locator('.preview-sidebar').isVisible(), false, 'the sidebar starts collapsed at phone width');
-		assert.equal(await dialog.locator('.fit-page button').isVisible(), false, 'Fit page moves inside the collapsed sidebar');
+		assert.equal(await dialog.locator('.fit-page').isVisible(), false, 'Fit page moves inside the collapsed sidebar');
 
 		// Back to desktop: every action is inline again and the toggle is gone.
 		const phoneSignature = await previewSignature(previewPage);
@@ -2177,7 +2171,7 @@ test('S52: desktop keeps every preview action inline and resizing to a phone col
 		await waitForPreviewStable(previewPage, 30000, phoneSignature);
 		assert.equal(await dialog.locator('.sidebar-toggle').count(), 0, 'the toggle disappears again on desktop');
 		assert.equal(await dialog.locator('.preview-sidebar').isVisible(), true, 'the inline toolbar returns on desktop');
-		assert.equal(await dialog.locator('.fit-page button').isVisible(), true, 'Fit page is inline again on desktop');
+		assert.equal(await dialog.locator('.fit-page').isVisible(), true, 'Fit page is inline again on desktop');
 	});
 });
 
@@ -2544,7 +2538,7 @@ test('S54: the compact preview drawer overlays the stage without changing PDF la
 			);
 
 			// Fit page and Download PDF also keep the drawer open, with focus still on the action.
-			await dialog.locator('.fit-page button').click({ timeout: 10000 });
+			await dialog.locator('.fit-page').click({ timeout: 10000 });
 			await waitForPreviewStable(previewPage);
 			assert.equal(await drawer.isVisible(), true, `${label}: Fit page keeps the drawer open`);
 			assert.equal(await focusInDrawer(), true, `${label}: focus stays in the drawer after Fit page`);
@@ -2556,7 +2550,7 @@ test('S54: the compact preview drawer overlays the stage without changing PDF la
 
 			// Open in new tab opens the same blob and also keeps the drawer open.
 			const popupPromise = previewPage.waitForEvent('popup', { timeout: 15000 }).catch(() => null);
-			await dialog.locator('.open-tab').click({ timeout: 10000 });
+			await dialog.locator('.open-tab a').click({ timeout: 10000 });
 			const popup = await popupPromise;
 			if (popup) await popup.close().catch(() => {});
 			assert.equal(await drawer.isVisible(), true, `${label}: Open in new tab keeps the drawer open`);

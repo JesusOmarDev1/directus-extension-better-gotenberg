@@ -8,6 +8,15 @@ interface, one collection sidebar layout and one collection settings interface t
 Gotenberg. It is download-only: there is no Flow operation, and no code path writes to Directus
 Files or Directus Folders.
 
+## Orchestrator Delegation (Quota Discipline)
+- You ONLY plan, break down tasks, make architectural decisions, and review short diffs/summaries.
+- Do NOT read large files, grep across the repo, edit source files, or run `pnpm lint` / `typecheck` / `vitest` / `build` directly.
+- Always delegate:
+  - Codebase discovery & searches -> `gentle-ai-explore`
+  - File edits, scaffolding, refactors -> `gentle-ai-worker`
+  - Test/lint/typecheck/build execution -> `gentle-ai-verify`
+- Request concise summaries (file paths, changed behavior, failing lines) from subagents instead of raw full logs or whole file dumps.
+
 ## Where the truth lives
 
 1. **`odd/tasks/pdf-studio-bundle.md` is the spec.** Read it from the top and stop at

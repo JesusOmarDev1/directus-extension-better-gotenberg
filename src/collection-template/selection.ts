@@ -53,6 +53,40 @@ export function normalizeTemplateValue(value: unknown): number | null {
 }
 
 /**
+ * Theme names per template id, for the picker's captions only. It is a separate read so
+ * a role that may not read themes keeps the list and the selection.
+ */
+export async function fetchTemplateThemes(api: TemplateListClient): Promise<Map<number, string>> {
+	const themes = new Map<number, string>();
+
+	try {
+		const response = await api.get('/items/pdf_templates', { params: { fields: ['id', 'theme.name'], limit: -1 } });
+		const rows = (response?.data as { data?: unknown } | null)?.data;
+
+		for (const row of Array.isArray(rows) ? rows : []) {
+			const entry = (row ?? {}) as { id?: unknown; theme?: { name?: unknown } | null };
+			const id = normalizeTemplateValue(entry.id);
+
+			if (id !== null) themes.set(id, typeof entry.theme?.name === 'string' ? entry.theme.name : '');
+		}
+	} catch {
+		// Captions are optional.
+	}
+
+	return themes;
+}
+
+/** The templates whose label contains the search text, whatever its case. */
+export function filterTemplates(
+	options: readonly { text: string; value: number }[],
+	query: string,
+): { text: string; value: number }[] {
+	const needle = query.trim().toLocaleLowerCase();
+
+	return options.filter((option) => option.text.toLocaleLowerCase().includes(needle));
+}
+
+/**
  * Every readable template, read page by page.
  *
  * Templates are not bound to a collection: an administrator assigns any readable
