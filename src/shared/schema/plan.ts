@@ -193,30 +193,40 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 function fieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot, system = false): FieldUpdate | null {
 	if (system) return systemFieldUpdateFor(collection, desired, existing);
 
-	const translations = desired.translations ? mergeFieldTranslations(existing.translations, desired.translations) : undefined;
-	const options = desired.options ? { ...(existing.options ?? {}), ...desired.options } : undefined;
-	const metaDiffers =
-		(translations !== undefined && !sameFieldTranslations(existing.translations, translations)) ||
-		(options !== undefined && !sameJson(existing.options ?? {}, options)) ||
-		(desired.conditions !== undefined && !sameJson(existing.conditions ?? null, desired.conditions)) ||
-		(desired.note !== undefined && existing.note !== desired.note) ||
-		(desired.searchable !== undefined && existing.searchable !== desired.searchable) ||
-		(desired.hidden !== undefined && existing.hidden !== desired.hidden) ||
-		(desired.readonly !== undefined && existing.readonly !== desired.readonly) ||
-		(desired.required !== undefined && existing.required !== desired.required);
-	const schema = schemaDiffers(desired, existing);
-
-	if (!metaDiffers && !schema) return null;
-
-	return {
-		collection,
-		definition: {
-			...desired,
-			...(translations !== undefined ? { translations } : {}),
-			...(options !== undefined ? { options } : {}),
-		},
-		schema,
+	// Patched from the snapshot: whatever the definition leaves unspecified keeps the
+	// operator's value instead of being reset to a create default. The operator owns the
+	// cosmetic note and width on an existing field, including an intentional empty or null
+	// value; the seeded note/width apply only when the field is created. Extra option keys,
+	// existing flags and unspecified unique/indexed constraints survive; what the
+	// definition names (translations, options, conditions, flags/constraints) is applied.
+	const translations = desired.translations
+		? mergeFieldTranslations(existing.translations, desired.translations)
+		: existing.translations ?? undefined;
+	const options = desired.options ? { ...(existing.options ?? {}), ...desired.options } : existing.options ?? undefined;
+	const conditions = mergeFieldConditions(existing.conditions, desired.conditions);
+	const definition: DesiredField = {
+		...desired,
+		interface: desired.interface ?? existing.interface ?? undefined,
+		special: [...(existing.special ?? [])],
+		options,
+		note: existing.note,
+		translations,
+		...(conditions !== undefined ? { conditions } : {}),
+		searchable: desired.searchable ?? existing.searchable,
+		hidden: desired.hidden ?? existing.hidden,
+		readonly: desired.readonly ?? existing.readonly,
+		required: desired.required ?? existing.required,
+		nullable: desired.nullable ?? existing.nullable,
+		unique: desired.unique ?? existing.unique,
+		indexed: desired.indexed ?? existing.indexed,
+		width: existing.width,
+		sort: desired.sort ?? existing.sort ?? undefined,
 	};
+	const schema = schemaDiffers(definition, existing);
+
+	if (!schema && sameFieldMeta(definition, existing)) return null;
+
+	return { collection, definition, schema };
 }
 
 /**
@@ -253,13 +263,13 @@ function systemFieldUpdateFor(collection: string, desired: DesiredField, existin
 	};
 	const schema = schemaDiffers(definition, existing);
 
-	if (!schema && sameSystemFieldMeta(definition, existing)) return null;
+	if (!schema && sameFieldMeta(definition, existing)) return null;
 
 	return { collection, definition, schema };
 }
 
-/** The metadata the system update would write, compared with what the snapshot reported. */
-function sameSystemFieldMeta(definition: DesiredField, existing: FieldSnapshot): boolean {
+/** The metadata an update would write, compared with what the snapshot reported. */
+function sameFieldMeta(definition: DesiredField, existing: FieldSnapshot): boolean {
 	if ((definition.interface ?? null) !== existing.interface) return false;
 
 	const translations = definition.translations ?? null;
@@ -269,7 +279,7 @@ function sameSystemFieldMeta(definition: DesiredField, existing: FieldSnapshot):
 	}
 
 	if (!sameJson(existing.options ?? null, definition.options ?? null)) return false;
-	if (!sameJson(existing.conditions ?? null, definition.conditions ?? null)) return false;
+	if (!sameJson(existingConditions(existing), definition.conditions ?? null)) return false;
 	if ((definition.note ?? null) !== (existing.note ?? null)) return false;
 	if ((definition.width ?? null) !== (existing.width ?? null)) return false;
 	if ((definition.sort ?? null) !== (existing.sort ?? null)) return false;
@@ -279,6 +289,11 @@ function sameSystemFieldMeta(definition: DesiredField, existing: FieldSnapshot):
 	}
 
 	return true;
+}
+
+/** A stored empty condition list means "no conditions", the same as an absent one. */
+function existingConditions(existing: FieldSnapshot): readonly FieldCondition[] | null {
+	return existing.conditions && existing.conditions.length > 0 ? existing.conditions : null;
 }
 
 function schemaDiffers(desired: DesiredField, existing: FieldSnapshot): boolean {
@@ -297,13 +312,14 @@ function collectionUpdateFor(definition: DesiredCollection, existing: SchemaSnap
 		: undefined;
 	const sortField = definition.sortField && !existing.sortField ? definition.sortField : undefined;
 	const translationsChanged = translations !== undefined && !sameCollectionTranslations(existing.translations, translations);
-	const note = definition.note !== undefined && existing.note !== definition.note ? definition.note : undefined;
 
-	if (!translationsChanged && sortField === undefined && note === undefined) return null;
+	// The operator owns an existing collection's note, including an intentionally empty or
+	// null value. The seeded note applies only when the collection is created; managed
+	// translations and the sort field still reconcile through a partial meta patch.
+	if (!translationsChanged && sortField === undefined) return null;
 
 	return {
 		collection: definition.collection,
-		...(note !== undefined ? { note } : {}),
 		...(translationsChanged ? { translations } : {}),
 		...(sortField !== undefined ? { sortField } : {}),
 	};

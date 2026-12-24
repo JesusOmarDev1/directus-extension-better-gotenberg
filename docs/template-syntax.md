@@ -5,8 +5,9 @@ A template is the HTML body of one document. PDF Studio owns everything around i
 and `theme.css`) and the `<body>` wrapper.
 
 So a template contains body markup, not a page. A template that ships a full HTML document is
-not rejected — it is nested inside the body, which produces broken output. Do not paste a whole
-page in; paste what belongs in the body.
+not rejected, but its `<html>`, `<head>` and `<body>` wrappers are dropped and the remaining
+content is flattened into the body, which produces broken output. Do not paste a whole page in;
+paste what belongs in the body.
 
 Every form on this page is rendered as-is by the test suite, and the complete example below is
 the fixture the tests use.
@@ -63,6 +64,12 @@ placed before and after it in every document. An empty field means "no header" o
 - A field that exists and is `null` prints nothing.
 - Numbers and booleans print as text (`3`, `true`).
 - An object or a list does not print; it is a template error.
+- A dotted path follows nested objects already present in the record, such as a JSON field,
+  to any depth.
+- Relation fields come from the extension's default Directus record query
+  (`fields: ['*', '*.*']`), which expands one related hop: a direct relation and its own
+  scalar fields are present, but a relation of that related item is not fetched. The query
+  keeps the requesting user's permissions and is not widened.
 
 Example:
 
@@ -153,7 +160,10 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   four render none, and six render six real rows and no blank row.
 - `{{blank}}` belongs to the loop body: it is written inside `{{#each}}…{{/each}}`, after the
   rows.
-- `padTo` without `{{blank}}` is rejected. `padTo=0` is accepted and adds no blank row.
+- `padTo` is a whole number from 0 to 1000 inclusive. `padTo=0` is accepted and adds no blank
+  row; a value above 1000 is rejected when the template is validated, before any record is
+  read.
+- `padTo` without `{{blank}}` is rejected.
 
 ## Whitespace
 
@@ -171,6 +181,7 @@ A template is validated **before any record is read**, so a structural mistake c
 - a block that is opened and not closed, or closed with the wrong tag;
 - a duplicated `{{else}}`;
 - `{{blank}}` outside a loop with `padTo`;
+- a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
 - a marker with no field name (`{{ $ }}`);
 - `@item` outside the real branch of a loop;
@@ -182,17 +193,29 @@ An empty `html` field is rejected too: a template needs a body.
 
 ## Content safety
 
-Before the document is sent to Gotenberg:
+Before the document is sent to Gotenberg, body, header and footer markup is parsed and
+re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 
-- `<script>` elements and inline `on*` handlers are removed from the template body;
-- any reference that would make the engine fetch something is refused: a remote URL in `src`,
-  `href`, `poster`, `data`, `action`, `formaction`, `background` or `srcset`, and `url()` or
-  `@import` in a stylesheet. Referencing a file that is not sent with the request is refused
-  too;
+- `<script>` elements and inline `on*` handlers are removed from the template markup. The
+  `<template>` element's content is checked too;
+- foreign content (SVG and MathML) and opaque or embedded markup (`iframe`, `object`, `embed`,
+  `applet`, `base`, `meta` refresh, `noscript` and raw-text containers such as `xmp`) is
+  refused with `PDF_STUDIO_TEMPLATE_INVALID`. The template is body HTML, not an embedded
+  document;
+- any reference that would make the engine fetch something is refused: a remote URL or a
+  missing asset in reference-bearing attributes (`src`, `href`, `poster`, `data`, `action`,
+  `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
+  attribute, or in a `<style>` element. Remote `url()` or `@import` in template CSS, theme
+  CSS, fonts CSS or an embedded stylesheet is refused the same way;
+- CSS that cannot be parsed safely is refused with `PDF_STUDIO_TEMPLATE_INVALID` instead of
+  being sent to the engine. Keep template and theme CSS to valid standard CSS;
 - a `data:` image is allowed once its media type and base64 payload are validated: PNG, JPEG,
   GIF, WEBP or AVIF. The template logo uses the same validator: its PNG or JPEG bytes are read
   under the request's accountability, capped at 512 KiB, checked against the declared MIME and
   embedded only as a `data:` URI.
+
+The template `@page` rule still controls page geometry; the theme CSS may not define `@page`.
+HTML comments and the template's own whitespace are preserved by the re-serialization.
 
 ## Not documented in this cycle
 

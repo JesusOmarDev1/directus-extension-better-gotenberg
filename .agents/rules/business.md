@@ -16,12 +16,16 @@ collection of the requested records.
 - **No automatic migration.** Initialization never assigns or replaces a template. Assignments
   are explicit and saved by an administrator:
   on Directus 12.2 updating collection configuration requires an admin identity.
-- **An unreadable assignment or an unreadable assigned template is treated as missing** — `PDF_STUDIO_INVALID_CONFIGURATION`. An unreadable
-  assignment must not become "use another template".
+- **Absent assignment, unreadable assignment and unreadable assigned template share one public
+  refusal** — a uniform `PDF_STUDIO_INVALID_CONFIGURATION` diagnostic and status, so the assignment
+  state is not disclosed before the assigned template is authorized. An unreadable assignment must
+  not become "use another template", and the internal cause stays in the server log.
 - **An empty template body is a refusal**, not a blank page.
-- **A request may restate the assignment, never choose another one.** `?template=<id>` is accepted
-  only when it matches the assigned id; any other value is `PDF_STUDIO_REQUEST_INVALID` (400)
-  raised before the template is fetched. It does not fall back after a failure.
+- **A request may restate the assignment, never choose another one.** A malformed or repeated
+  `?template=<id>` is `PDF_STUDIO_REQUEST_INVALID` (400) raised before any read. A well-formed value
+  is compared only after the assigned template is read with the caller's permissions; a mismatch
+  is `PDF_STUDIO_REQUEST_INVALID` (400) and the requested id is never fetched. It does not fall
+  back after a failure.
 - **`pdf_templates.name` is presentation only.** It is required and non-null; the collection
   configuration selector lists all readable templates by name and falls back to
   `Template {id}` for legacy or malformed rows. Resolution is always by template id, never by name.

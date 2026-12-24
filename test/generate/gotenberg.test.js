@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from '../../src/generate/gotenberg.ts';
+import { createHttpPort } from '../../src/generate/http.ts';
 import { loadFonts } from '../../src/generate/fonts.ts';
 import { encoder, fakeFontTree, fakeHttp, filenames, partText, pdfBytes } from './support.js';
 
@@ -323,4 +324,161 @@ test('S13: a font part name the engine cannot address is refused before the fetc
 	);
 
 	assert.deepEqual(transport.calls, []);
+});
+
+test('S1: the HTTP adapter streams a valid engine PDF into the conversion result', async () => {
+	const bytes = pdfBytes('streamed');
+	const chunks = [bytes.subarray(0, 4), bytes.subarray(4)];
+	let index = 0;
+	const http = createHttpPort(async () => ({
+		ok: true,
+		status: 200,
+		headers: { get: () => null },
+		body: {
+			getReader: () => ({
+				async read() {
+					if (index >= chunks.length) return { done: true, value: undefined };
+
+					return { done: false, value: chunks[index++] };
+				},
+				async cancel() {},
+				releaseLock() {},
+			}),
+		},
+	}));
+
+	const result = await convert(http);
+
+	assert.deepEqual([...result], [...bytes]);
+});
+
+test('S1: an external signal reaches the engine request and cancels without becoming a timeout', async () => {
+	const controller = new AbortController();
+	let seen;
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+
+	const http = ({ signal }) => {
+		seen = signal;
+		markStarted();
+
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error('external signal was not propagated')), 50);
+
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+				},
+				{ once: true },
+			);
+		});
+	};
+
+	const pending = rejection(() => convert(http, { signal: controller.signal }));
+
+	await started;
+	controller.abort();
+
+	const error = await pending;
+
+	assert.equal(seen.aborted, true, 'the engine request receives the caller abort signal');
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.doesNotMatch(error.message, /did not answer within|seconds/, 'caller cancellation is not reported as a timeout');
+});
+
+test('S1: the per-call timeout still fires with an external signal attached', async () => {
+	const controller = new AbortController();
+	const http = ({ signal }) =>
+		new Promise((resolve, reject) => {
+			signal.addEventListener(
+				'abort',
+				() => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })),
+				{ once: true },
+			);
+		});
+
+	const error = await rejection(() => convert(http, { timeoutMs: 25, signal: controller.signal }));
+
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
+});
+
+test('S1: merge requests honor the external signal too', async () => {
+	const controller = new AbortController();
+	let seen;
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	const http = ({ signal }) => {
+		seen = signal;
+		markStarted();
+
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error('external signal was not propagated')), 50);
+
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+				},
+				{ once: true },
+			);
+		});
+	};
+
+	const pending = rejection(() =>
+		mergePdfs({
+			http,
+			baseUrl: 'http://gotenberg:3000',
+			timeoutMs: 30000,
+			files: [{ name: '0001.pdf', bytes: pdfBytes('one') }],
+			signal: controller.signal,
+		}),
+	);
+
+	await started;
+	controller.abort();
+
+	const error = await pending;
+
+	assert.equal(seen.aborted, true);
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+});
+
+test('S1: an engine answer over the 64 MiB bound becomes a neutral engine failure from the HTTP adapter', async () => {
+	let reads = 0;
+	let cancelled = 0;
+	const http = createHttpPort(async () => ({
+		ok: true,
+		status: 200,
+		headers: { get: (name) => (name.toLowerCase() === 'content-length' ? String(64 * 1024 * 1024 + 1) : null) },
+		body: {
+			getReader: () => ({
+				async read() {
+					reads += 1;
+
+					return { done: false, value: encoder.encode('%PDF-1.7\nBODY-MARKER') };
+				},
+				async cancel() {
+					cancelled += 1;
+				},
+				releaseLock() {},
+			}),
+		},
+	}));
+
+	await assert.rejects(() => convert(http), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		assert.match(error.message, /maximum|64 MiB/i);
+		assert.doesNotMatch(error.message, /BODY-MARKER/);
+		return true;
+	});
+
+	assert.equal(reads, 0, 'the declared size is refused before reading the body');
+	assert.equal(cancelled, 1, 'the reader is cancelled on overflow');
 });

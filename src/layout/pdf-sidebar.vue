@@ -163,6 +163,7 @@ export default defineComponent({
 		const advanced = (key: AdvancedCopyKey): string => advancedCopy(locale, key);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
+		let runRequestId = 0;
 		const advancedSettings = ref<AdvancedSettings>(advancedSettingsForm(null));
 		const advancedBaseline = ref<AdvancedSettings>(advancedSettingsForm(null));
 		const advancedLoading = ref(true);
@@ -205,17 +206,23 @@ export default defineComponent({
 		);
 		const overCeiling = computed(() => exceedsBatchCeiling(selectedIds.value.length));
 
+		// A collection or selection change invalidates any in-flight download and clears its
+		// busy state so a late result or finally from the old context cannot win.
 		watch(
 			() => [visible.value, props.collection] as const,
 			() => {
+				runRequestId += 1;
+				busy.value = null;
 				error.value = '';
 			},
-			{ immediate: true },
+			{ immediate: true, flush: 'sync' },
 		);
 
 		watch(selectedIds, () => {
+			runRequestId += 1;
+			busy.value = null;
 			error.value = '';
-		});
+		}, { flush: 'sync' });
 
 		const advancedDirty = computed(() => advancedSettingsDirty(advancedBaseline.value, advancedSettings.value));
 		const activePassesSummary = computed(() => advancedPassesSummary(locale, advancedSettings.value.passes));
@@ -227,12 +234,11 @@ export default defineComponent({
 		}));
 
 		// The advanced panel loads its settings when first opened (S41): the download
-		// actions render without waiting for the singleton read.
+		// actions render without waiting for the singleton read. A failed first load is
+		// retried when the user closes and reopens the panel.
 		function onAdvancedToggle(event: Event): void {
-			if ((event.target as HTMLDetailsElement).open && !advancedLoadedOnce.value) {
-				advancedLoadedOnce.value = true;
-				void loadAdvanced();
-			}
+			if (!(event.target as HTMLDetailsElement).open || advancedLoadedOnce.value) return;
+			void loadAdvanced();
 		}
 
 		/**
@@ -251,6 +257,7 @@ export default defineComponent({
 			if (token !== advancedToken) return;
 
 			advancedAvailable.value = loaded !== null;
+			if (loaded !== null) advancedLoadedOnce.value = true;
 			advancedSettings.value = advancedSettingsForm(loaded);
 			advancedBaseline.value = advancedSettingsForm(loaded);
 			advancedLoading.value = false;
@@ -279,9 +286,10 @@ export default defineComponent({
 			advancedError.value = '';
 			advancedSaved.value = false;
 			const sent = advancedSettings.value;
+			const baseline = advancedBaseline.value;
 
 			try {
-				await saveAdvancedSettings(api as unknown as CollectionApiClient, sent);
+				await saveAdvancedSettings(api as unknown as CollectionApiClient, sent, baseline);
 				advancedBaseline.value = { colorMode: sent.colorMode, optimize: sent.optimize, passes: { ...sent.passes } };
 				showSavedConfirmation();
 			} catch (cause) {
@@ -328,6 +336,9 @@ export default defineComponent({
 		onMounted(observeSidebarCollapse);
 
 		onBeforeUnmount(() => {
+			runRequestId += 1;
+			advancedToken += 1;
+			busy.value = null;
 			if (savedTimer !== null) window.clearTimeout(savedTimer);
 			sidebarObserver?.disconnect();
 			sidebarObserver = null;
@@ -345,6 +356,7 @@ export default defineComponent({
 		async function run(output: CollectionDocumentOutput): Promise<void> {
 			if (!canRun(output) || !props.collection) return;
 
+			const requestId = ++runRequestId;
 			busy.value = output;
 			error.value = '';
 			notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
@@ -356,16 +368,19 @@ export default defineComponent({
 					output,
 					locale,
 				});
+				if (requestId !== runRequestId) return;
 				notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename: result.filename }), 'success');
 				triggerDownload(result.blob, result.filename);
 			} catch (cause) {
+				if (requestId !== runRequestId) return;
 				const status = cause instanceof CollectionDocumentError ? cause.status : apiFailureStatus(cause);
 				const serverMessage = cause instanceof CollectionDocumentError ? cause.serverMessage : await extractApiErrorMessage(cause);
+				if (requestId !== runRequestId) return;
 				const base = serverMessage ?? ui('layout.pdf.failed');
 				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
-				busy.value = null;
+				if (requestId === runRequestId) busy.value = null;
 			}
 		}
 

@@ -682,6 +682,87 @@ test('S33: an existing pdf_settings gains the quality fields additively and the 
 	assert.deepEqual(directus.state.items.pdf_settings, before);
 });
 
+test('S1: a startup patch update preserves an operator-edited seeded note and stays idempotent', async () => {
+	resetReadiness();
+
+	const state = installedState();
+	const html = state.collections.pdf_templates.fields.html;
+
+	html.translations = [{ language: 'fr-FR', translation: 'HTML' }];
+	html.note = 'Operator note';
+	html.width = 'half';
+	html.options = { ...html.options, customKey: 'keep' };
+	html.hidden = true;
+	html.indexed = true;
+
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(
+		writes.map((write) => `${write.kind}:${write.collection}.${write.field}`),
+		['updateField:pdf_templates.html'],
+	);
+
+	const updated = directus.state.collections.pdf_templates.fields.html;
+
+	assert.equal(updated.note, 'Operator note', 'the operator-edited seeded note is not reset');
+	assert.equal(updated.width, 'half');
+	assert.equal(updated.hidden, true);
+	assert.equal(updated.indexed, true);
+	assert.equal(updated.options.customKey, 'keep');
+	assert.equal(updated.searchable, false, 'the bundle-owned flag is applied');
+	assert.ok(updated.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'HTML'));
+	assert.equal(isReady(), true);
+
+	const secondRun = [];
+
+	await runInitialization(directus.port({ writes: secondRun }));
+
+	assert.deepEqual(secondRun, [], 'the metadata update is idempotent');
+});
+
+test('S1: startup preserves an existing collection note while reconciling managed collection metadata', async () => {
+	for (const note of ['Operator note', '', null]) {
+		resetReadiness();
+
+		const state = installedState();
+		const templates = state.collections.pdf_templates;
+
+		templates.note = note;
+		templates.translations = [{ language: 'fr-FR', translation: 'Modèles PDF', singular: 'Modèle PDF', plural: 'Modèles PDF' }];
+		templates.sortField = null;
+
+		const directus = fakeDirectus(state);
+		const writes = [];
+
+		await runInitialization(directus.port({ writes }));
+
+		assert.deepEqual(
+			writes.map((write) => `${write.kind}:${write.collection}`),
+			['updateCollection:pdf_templates'],
+			`note ${JSON.stringify(note)}: only the managed collection update is written`,
+		);
+
+		const updated = directus.state.collections.pdf_templates;
+
+		assert.equal(updated.note, note, `note ${JSON.stringify(note)} is preserved`);
+		assert.equal(updated.sortField, 'sort');
+		assert.ok(updated.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'Modèles PDF'));
+		assert.ok(updated.translations.some((entry) => entry.language === 'es-MX' && entry.translation === 'Plantillas PDF'));
+		assert.ok(updated.translations.some((entry) => entry.language === 'en-US' && entry.translation === 'PDF Templates'));
+		assert.equal(isReady(), true);
+
+		const secondRun = [];
+
+		await runInitialization(directus.port({ writes: secondRun }));
+
+		assert.deepEqual(secondRun, [], `note ${JSON.stringify(note)}: the upgrade is idempotent`);
+		assert.equal(directus.state.collections.pdf_templates.note, note);
+	}
+});
+
 test('S10: an existing pdf_templates gains both blocks without being recreated', async () => {
 	resetReadiness();
 

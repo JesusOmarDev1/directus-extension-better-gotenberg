@@ -89,19 +89,20 @@ vulnerability; a report that asks for a different design is a feature request.
   (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
   `pdf_templates` — the last one on purpose, so refusing a delete does not depend on the caller's
   grants. None of them reads user content into a response.
-- **No template-controlled network destination.** Every reference in the markup or in a
-  stylesheet resolves to an asset the request sends, a fragment, or a validated `data:` image
-  (PNG, JPEG, GIF, WEBP, AVIF). A template logo is subject to the same validated data image
-  rule (PNG or JPEG only) and never yields a public asset URL. A remote URL, `url()`, `@import`
-  or a filename that is not sent fails the generation before anything leaves the server.
-- **No scripts in a document.** `<script>` elements and inline `on*` handlers are removed from
-  the body, the header and the footer; field values are escaped. The HTML preview endpoint
-  answers with a Content-Security-Policy that allows no scripts and no forms. The record dialog
-  renders authenticated PDF bytes with a locally bundled PDF.js worker, not template HTML.
+- **Template resources are checked before conversion.** The bundle parses markup, inline CSS,
+  and stylesheets. Detected references must resolve to a delivered asset, a fragment, or a
+  validated `data:` image (PNG, JPEG, GIF, WEBP, AVIF). A template logo is PNG or JPEG only and
+  never yields a public asset URL. As defense in depth, restrict outbound connections from the
+  Gotenberg deployment independently of the extension.
+- **Executable markup is filtered.** The HTML parser removes `<script>` elements and inline
+  `on*` handlers from the body, header, and footer, and rejects embedded documents and foreign
+  content. Field values are escaped. The HTML preview also uses a Content Security Policy that
+  allows no scripts or forms. The record dialog renders authenticated PDF bytes, not template HTML.
 - **Diagnostics do not leak content.** Messages name the record, field or setting to fix and never
   print a field value, a record body or part of the engine payload; the schema conflict detail
   reaches only an administrator, and is always logged.
 
 Not claimed by this bundle: rate limiting and content moderation. Bound a request with the hard
 ceiling of 100 records (`MAX_BATCH_RECORDS`), `pdf_settings.batch_size` (which can only lower it)
-and `timeout_seconds`.
+and `timeout_seconds`. The API also reads each successful Gotenberg response as a stream capped
+at 64 MiB. An error response contributes at most 1 KiB of input to its diagnostic.

@@ -6,7 +6,7 @@ import { renderTemplate } from '../render/index.ts';
 import { PdfStudioError, notReady } from '../shared/errors.ts';
 import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
-import { notReadyForRequester, requestInvalid } from './diagnostics.ts';
+import { notReadyForRequester, requestInvalid, type InvalidRequestKey } from './diagnostics.ts';
 import type { ComposedDocument } from '../generate/document.ts';
 import type { GenerateDependencies } from '../generate/pipeline.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
@@ -94,8 +94,8 @@ export async function previewRecord(
 ): Promise<PreviewResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'The preview needs a collection in the path: /pdf-studio/preview/:collection/:id.');
-	const id = required(request.id, 'The preview needs a record id in the path: /pdf-studio/preview/:collection/:id.');
+	const collection = required(request.collection, 'request.invalid.preview_collection', requester.locale);
+	const id = required(request.id, 'request.invalid.preview_id', requester.locale);
 
 	const template = await loadTemplate(data, {
 		collection,
@@ -149,6 +149,11 @@ export type DocumentRequest = {
 	collection: string;
 	/** The `id` query value or path segment, exactly as the request carried it. */
 	ids: unknown;
+	/**
+	 * True when `ids` is the `:id` path segment: it is one literal record id, so a
+	 * comma in it is part of the id rather than a separator.
+	 */
+	literalId?: boolean;
 	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
 	/** `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs. */
@@ -176,21 +181,17 @@ export async function streamDocument(
 ): Promise<GenerateResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'The endpoint needs a collection in the path: /pdf-studio/document/:collection/:id.');
-	const ids = parseSelection(request.ids);
+	const collection = required(request.collection, 'request.invalid.document_collection', requester.locale);
+	const ids = request.literalId === true ? literalSelection(request.ids) : parseSelection(request.ids);
 
-	if (ids.length === 0) {
-		throw requestInvalid(
-			'The endpoint needs at least one record id: add it to the path (/pdf-studio/document/:collection/:id) or as a repeated or comma separated id query parameter.',
-		);
-	}
+	if (ids.length === 0) throw requestInvalid('request.invalid.document_ids', requester.locale);
 
 	return generate(
 		{
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
-			output: parseOutput(request.output),
+			output: parseOutput(request.output, requester.locale),
 			filenameSuffix: null,
 			locale: requester.locale,
 		},
@@ -198,7 +199,7 @@ export async function streamDocument(
 	);
 }
 
-function parseOutput(value: unknown): 'zip' | 'merged' | null {
+function parseOutput(value: unknown, locale?: string | null): 'zip' | 'merged' | null {
 	if (value === null || value === undefined) return null;
 
 	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -206,7 +207,16 @@ function parseOutput(value: unknown): 'zip' | 'merged' | null {
 	if (text === '') return null;
 	if (text === 'zip' || text === 'merged') return text;
 
-	throw requestInvalid('The output query parameter must be "zip" or "merged".');
+	throw requestInvalid('request.invalid.output', locale);
+}
+
+/** The `:id` path segment is one literal id; commas inside it stay part of the id. */
+function literalSelection(value: unknown): string[] {
+	if (value === null || value === undefined) return [];
+
+	if (typeof value !== 'string' && typeof value !== 'number') return [];
+
+	return uniqueIds([value]);
 }
 
 /**
@@ -322,10 +332,10 @@ function encodeRfc5987(value: string): string {
 }
 
 /** A required, trimmed request value. */
-function required(value: unknown, detail: string): string {
+function required(value: unknown, key: InvalidRequestKey, locale?: string | null): string {
 	const text = typeof value === 'string' ? value.trim() : '';
 
-	if (text === '') throw requestInvalid(detail);
+	if (text === '') throw requestInvalid(key, locale);
 
 	return text;
 }

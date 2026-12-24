@@ -60,12 +60,18 @@ export function normalizeTemplateValue(value: unknown): number | null {
  * instance that has more than one page of them, and a partial list would offer an
  * incomplete choice. A list that cannot be read at all fails instead of looking like an
  * instance without templates.
+ *
+ * A known `filter_count` decides whether more pages remain even when the host caps a
+ * page below the requested limit, so the next offset advances by the rows actually
+ * returned. An empty page, or one that brings no new template id, ends the walk
+ * instead of repeating the same page forever.
  */
 export async function fetchCollectionTemplates(
 	api: TemplateListClient,
 	pageSize: number = PAGE_SIZE,
 ): Promise<CollectionTemplateRow[]> {
 	const rows: CollectionTemplateRow[] = [];
+	const seenIds = new Set<number>();
 	let offset = 0;
 
 	for (;;) {
@@ -80,22 +86,34 @@ export async function fetchCollectionTemplates(
 		const result = response?.data as { data?: unknown; meta?: { filter_count?: number | null } } | null;
 
 		if (!result || !Array.isArray(result.data)) throw new Error('The readable PDF Studio templates could not be listed.');
+		if (result.data.length === 0) break;
+
+		let added = 0;
 
 		for (const row of result.data) {
 			const entry = (row ?? {}) as { id?: unknown; name?: unknown };
 			const id = normalizeTemplateValue(entry.id);
 
-			if (id === null) continue;
+			if (id === null || seenIds.has(id)) continue;
 
+			seenIds.add(id);
 			rows.push({ id, name: typeof entry.name === 'string' ? entry.name : null });
+			added += 1;
 		}
 
-		const total = typeof result.meta?.filter_count === 'number' ? result.meta.filter_count : null;
+		if (added === 0) break;
 
-		if (result.data.length < pageSize) break;
-		if (total !== null && offset + result.data.length >= total) break;
+		const received = result.data.length;
+		const rawTotal = result.meta?.filter_count;
+		const total = typeof rawTotal === 'number' && Number.isFinite(rawTotal) ? rawTotal : null;
 
-		offset += pageSize;
+		if (total !== null) {
+			if (offset + received >= total) break;
+		} else if (received < pageSize) {
+			break;
+		}
+
+		offset += received;
 	}
 
 	return rows;

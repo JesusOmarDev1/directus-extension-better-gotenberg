@@ -12,6 +12,17 @@ export const MAX_BATCH_RECORDS = 100;
 export const MAX_CONCURRENT_CONVERSIONS = 4;
 
 /**
+ * Cumulative converted-PDF input budget for one multi-record run (S1).
+ *
+ * The engine-response ceiling in the HTTP adapter caps each PDF at 64 MiB. A
+ * multi-record ZIP or merge still holds every converted input PDF in memory, so this
+ * separate fixed budget stops a legal batch from accumulating unbounded bytes. A
+ * single-record download is bounded by the per-response ceiling alone.
+ */
+export const MAX_BATCH_PDF_MIB = 128;
+export const MAX_BATCH_PDF_BYTES = MAX_BATCH_PDF_MIB * 1024 * 1024;
+
+/**
  * Hard byte ceiling for one template logo read from Directus Files (S2).
  *
  * A logo is embedded into every document of a request as a validated data URI, so the

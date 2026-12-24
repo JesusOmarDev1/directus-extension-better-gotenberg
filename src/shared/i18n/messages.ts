@@ -16,6 +16,16 @@
 
 /** The English catalog. It is the source of truth for the set of message keys. */
 const enUS = {
+	'request.invalid.preview_collection': 'The preview needs a collection in the path: /pdf-studio/preview/:collection/:id.',
+	'request.invalid.preview_id': 'The preview needs a record id in the path: /pdf-studio/preview/:collection/:id.',
+	'request.invalid.document_collection': 'The endpoint needs a collection in the path: /pdf-studio/document/:collection/:id.',
+	'request.invalid.document_ids':
+		'The endpoint needs at least one record id: add it to the path (/pdf-studio/document/:collection/:id) or as a repeated or comma separated id query parameter.',
+	'request.invalid.output': 'The output query parameter must be "zip" or "merged".',
+	'request.invalid.template':
+		'The template query parameter must be one integer template id; omit it to use the template assigned to the collection.',
+	'request.unidentified':
+		'PDF Studio needs the identity of the request to read a record: send an authenticated request. Nothing was read.',
 	'not_ready.neutral':
 		'PDF Studio is not available on this instance yet: the document schema has not been initialized. Ask an administrator to complete the PDF Studio setup and restart Directus, then try again. Nothing was read and no document was generated.',
 	'theme.unavailable.none':
@@ -36,18 +46,16 @@ const enUS = {
 		'Gotenberg did not answer within {seconds} seconds while converting {label}. Raise pdf_settings.timeout_seconds or check the Gotenberg service.',
 	'batch.too.large':
 		'This run selected {selected} records; the limit is {maximum} per request. Reduce the selection and try again.',
+	'batch.too.large.output':
+		'This multi-record run converted more than {maximum} MiB of PDFs in total. Reduce the selection or split it into smaller batches and try again; nothing was delivered.',
 	'no.records':
 		'This run has no record ids. Select one or more records and map the trigger payload into the ids option.',
 	'template.empty':
 		'pdf_templates.{id}.html is empty. A template needs an HTML body with the PDF Studio syntax.',
 	'template.unrenderable':
 		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}',
-	'template.unassigned_for_collection':
-		'Collection "{collection}" has no PDF Studio template assigned. An administrator must choose a template in the collection configuration (PDF Template) before anything can be rendered or downloaded.',
-	'template.assignment_unreadable':
-		'The PDF Studio template assignment of collection "{collection}" could not be read. Nothing was generated. Ask an administrator to check the collection configuration.',
-	'template.assigned_unreadable':
-		'The PDF Studio template assigned to collection "{collection}" was not found or is not readable with this request\'s permissions. Assign a readable template in the collection configuration or check the pdf_templates permissions.',
+	'template.assignment_unavailable':
+		'Collection "{collection}" has no readable PDF Studio template assigned. An administrator must assign a readable template in the collection configuration (PDF Template) or check the pdf_templates permissions before anything can be rendered or downloaded.',
 	'template.override_refused':
 		'PDF Studio uses the template assigned to collection "{collection}"; the template query parameter "{requested}" is refused. Remove the template parameter and try again.',
 	'collection.absent':
@@ -142,6 +150,16 @@ export type MessageKey = keyof typeof enUS;
  * sentence.
  */
 const esMX: Record<MessageKey, string> = {
+	'request.invalid.preview_collection': 'La vista previa necesita una colección en la ruta: /pdf-studio/preview/:collection/:id.',
+	'request.invalid.preview_id': 'La vista previa necesita un ID de registro en la ruta: /pdf-studio/preview/:collection/:id.',
+	'request.invalid.document_collection': 'El endpoint necesita una colección en la ruta: /pdf-studio/document/:collection/:id.',
+	'request.invalid.document_ids':
+		'El endpoint necesita al menos un ID de registro: agrégalo en la ruta (/pdf-studio/document/:collection/:id) o en el parámetro de consulta id, repetido o separado por comas.',
+	'request.invalid.output': 'El parámetro de consulta output debe ser "zip" o "merged".',
+	'request.invalid.template':
+		'El parámetro de consulta template debe ser un solo ID entero de plantilla; omítelo para usar la plantilla asignada a la colección.',
+	'request.unidentified':
+		'PDF Studio necesita la identidad de la solicitud para leer un registro: envía una solicitud autenticada. No se leyó nada.',
 	'not_ready.neutral':
 		'PDF Studio todavía no está disponible en esta instancia: el esquema de documentos no se ha inicializado. Pide a un administrador que complete la configuración de PDF Studio y reinicie Directus, y vuelve a intentarlo. No se leyó nada y no se generó ningún documento.',
 	'theme.unavailable.none':
@@ -162,18 +180,16 @@ const esMX: Record<MessageKey, string> = {
 		'Gotenberg no respondió en {seconds} segundos al convertir {label}. Aumenta pdf_settings.timeout_seconds o revisa el servicio de Gotenberg.',
 	'batch.too.large':
 		'Esta ejecución seleccionó {selected} registros; el límite es {maximum} por solicitud. Reduce la selección y vuelve a intentarlo.',
+	'batch.too.large.output':
+		'Esta ejecución con varios registros convirtió más de {maximum} MiB de PDF en total. Reduce la selección o divídela en lotes más pequeños y vuelve a intentarlo; no se entregó nada.',
 	'no.records':
 		'Esta ejecución no tiene ids de registros. Selecciona uno o más registros y mapea el payload del disparador en la opción ids.',
 	'template.empty':
 		'pdf_templates.{id}.html está vacío. Una plantilla necesita un cuerpo HTML con la sintaxis de PDF Studio.',
 	'template.unrenderable':
 		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}',
-	'template.unassigned_for_collection':
-		'La colección "{collection}" no tiene ninguna plantilla de PDF Studio asignada. Un administrador debe elegir una plantilla en la configuración de la colección (Plantilla PDF) antes de poder renderizar o descargar algo.',
-	'template.assignment_unreadable':
-		'No se pudo leer la asignación de plantilla de PDF Studio de la colección "{collection}". No se generó nada. Pide a un administrador que revise la configuración de la colección.',
-	'template.assigned_unreadable':
-		'La plantilla de PDF Studio asignada a la colección "{collection}" no se encontró o no es legible con los permisos de esta solicitud. Asigna una plantilla legible en la configuración de la colección o revisa los permisos de pdf_templates.',
+	'template.assignment_unavailable':
+		'La colección "{collection}" no tiene ninguna plantilla de PDF Studio legible asignada. Un administrador debe asignar una plantilla legible en la configuración de la colección (Plantilla PDF) o revisar los permisos de pdf_templates antes de poder renderizar o descargar algo.',
 	'template.override_refused':
 		'PDF Studio usa la plantilla asignada a la colección "{collection}"; se rechaza el parámetro template "{requested}". Quita el parámetro template y vuelve a intentarlo.',
 	'collection.absent':

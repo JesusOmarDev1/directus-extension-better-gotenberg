@@ -14,7 +14,6 @@ import {
 	PREVIEW_FIT_MARGIN_PX,
 	previewZoomPercent,
 	requestItemDocument,
-	safePreviewDocument,
 	stepPreviewZoom,
 	suggestedFilename,
 	versionMismatchAdvisory,
@@ -68,11 +67,15 @@ test('S2: endpoint URLs preserve the Directus API base path and encode every seg
 	assert.doesNotMatch(endpointUrl('', 'document', 'orders', 'one'), /template=/);
 });
 
-test('S2: preview is sandboxable and restrictive even when server headers are unavailable to srcdoc', () => {
-	const safe = safePreviewDocument('<!doctype html><html><head></head><body>Preview</body></html>');
-	assert.match(safe, /default-src &#39;none&#39;|default-src 'none'/);
-	assert.match(safe, /<body>Preview<\/body>/);
-	assert.doesNotMatch(safe, /<script/i);
+test('S2/S51: the unused browser HTML wrapper is gone while the server preview route stays addressable', async () => {
+	const actions = await import('../../src/interface/actions.ts');
+
+	assert.equal('safePreviewDocument' in actions, false, 'the browser HTML wrapper is removed');
+	assert.equal(
+		endpointUrl('', 'preview', 'orders', '42'),
+		'/pdf-studio/preview/orders/42',
+		'the server HTML preview route stays addressable',
+	);
 });
 
 test('S2: attachment names are decoded safely with a stable fallback', () => {
@@ -401,10 +404,55 @@ test('S51: the item preview releases its renderer on close, reopen and unmount',
 	assert.match(component, /renderToken/, 'stale async renders are ignored');
 });
 
+test('S51 follow-up: stale item action outcomes are ignored across context changes, unmount and newer requests', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(
+		component,
+		/watch\(\s*\(\) => \[props\.collection, props\.primaryKey\][\s\S]*?actionRequestId \+= 1;[\s\S]*?closePreview\(\);[\s\S]*?loading\.value = false;/,
+		'changing the record closes any preview, invalidates the in-flight request and clears its busy state',
+	);
+	assert.match(
+		component,
+		/function closePreview\(\): void \{\s*const element = dialog\.value;\s*if \(element\?\.open\) element\.close\(\);/,
+		'the close lifecycle also closes an open native dialog',
+	);
+	assert.match(component, /const requestId = \+\+actionRequestId;/, 'each run owns a request identity');
+	assert.match(component, /const result = await requestItemDocument\([\s\S]*?if \(requestId !== actionRequestId\) return;/, 'a late success is ignored');
+	assert.match(component, /catch \(cause\) \{[\s\S]*?if \(requestId !== actionRequestId\) return;[\s\S]*?error\.value = messageFor/, 'a late failure is ignored');
+	assert.match(component, /finally \{[\s\S]*?if \(requestId === actionRequestId\) \{[\s\S]*?loading\.value = false;/, 'a late finally never clears a newer request');
+	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?actionRequestId \+= 1;/, 'unmount invalidates the in-flight request');
+});
+
 test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout and collection selector without replacing existing entries', async () => {
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
 		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'], ['interface', 'collection-template'],
 	]);
+});
+
+test('S51/S2: the preview request consumes the server HTML document as text without a client wrapper', async () => {
+	const serverHtml = '<!DOCTYPE html>\n<html><head></head><body><h1>Uno</h1></body></html>';
+	const calls = [];
+	const api = {
+		async get(url, config) {
+			calls.push({ url, config });
+
+			return { data: serverHtml };
+		},
+	};
+
+	const result = await requestItemDocument(api, { collection: 'invoices', id: 'r1', action: 'preview', locale: 'es-MX' });
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, '/pdf-studio/preview/invoices/r1', 'the kept server preview route is the one requested');
+	assert.equal(calls[0].config.responseType, 'text', 'the server HTML document is read as text');
+	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
+	assert.equal(result.response.data, serverHtml, 'the server HTML is returned unchanged, with no client-side wrapper');
+
+	const actions = await import('../../src/interface/actions.ts');
+
+	assert.equal('safePreviewDocument' in actions, false);
+	assert.equal('previewDocumentHtml' in actions, false);
 });

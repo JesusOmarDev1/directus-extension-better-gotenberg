@@ -12,8 +12,8 @@ toggle (`directus_collections.pdf_studio_enabled`, off by default) must be on. W
 without a valid template assignment, **Preview**, **Download PDF**, merge and ZIP stay disabled in
 Studio with a localized explanation; the endpoint itself is unchanged and never reads the toggle.
 
-There is no implicit choice: a collection with no assignment is
-`PDF_STUDIO_INVALID_CONFIGURATION`, even when it holds exactly one template.
+There is no implicit choice: an absent or unreadable assignment is
+`PDF_STUDIO_INVALID_CONFIGURATION`, even when the collection holds exactly one template.
 
 ## Template names and assignment
 
@@ -27,13 +27,17 @@ Follow [collection configuration](configuration.md#enable-pdf-studio-for-a-colle
 assignment. All Studio actions and endpoint routes use the saved ID; content editors cannot
 choose a replacement.
 
-The endpoint accepts `?template=<id>` on every route only as a restatement of the assignment: an
-id that matches the assigned template behaves like omitting the parameter, and any other value is
-refused with `PDF_STUDIO_REQUEST_INVALID` (400) before any template is read. The server reads the
-assignment and `pdf_settings` as instance configuration; the template, the theme, the template
-logo file and the records are still read with the signed-in user's permissions. A collection with
-no assignment, or an assigned template that is missing or unreadable for the requester, is
-`PDF_STUDIO_INVALID_CONFIGURATION` (500) and never falls back to another template.
+The endpoint accepts `?template=<id>` on every route only as a restatement of the assignment. A
+malformed or repeated value is `PDF_STUDIO_REQUEST_INVALID` (400) before any read. A well-formed
+value is compared only after the assigned template has been read with the signed-in user's
+permissions, so a requester who cannot read the assigned template learns nothing about whether
+the value matched; a matching id then behaves like omitting the parameter, and any other value is
+refused with `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. The server reads
+the assignment and `pdf_settings` as instance configuration; the template, the theme, the
+template logo file and the records are still read with the signed-in user's permissions. An absent
+or unreadable assignment, or an assigned template that is missing or unreadable for the requester,
+answers one uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message that does not distinguish
+those states, and never falls back to another template.
 
 ## Template logo
 
@@ -106,15 +110,19 @@ The endpoint is mounted at `/pdf-studio`.
 | `GET /pdf-studio/document/:collection?id=a&id=b&output=merged` | one merged `application/pdf` for the selection |
 
 Every route renders with the template assigned to the record's collection in its configuration.
-`?template=<id>` is accepted only when it matches that assignment; any other value is
-`PDF_STUDIO_REQUEST_INVALID` (400). The document routes also accept `?output=zip` (the default)
-or `?output=merged`; `merged` combines a multi-record selection into one PDF. An unsupported
-output value is `PDF_STUDIO_REQUEST_INVALID`. A configured template logo is validated once per
+`?template=<id>` is accepted only when it matches that assignment after the assigned template is
+authorized; a malformed or repeated value is refused before any read, and a valid non-matching
+value is `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. The document routes also accept `?output=zip` (the default) or `?output=merged`.
+A single record always returns one PDF; `merged` combines a multi-record selection into one PDF.
+The endpoint trims whitespace and ignores letter case in output strings. Blank values and
+non-string values are treated as omitted; unsupported non-blank strings return
+`PDF_STUDIO_REQUEST_INVALID`. A configured template logo is validated once per
 request and rendered into the preview, single PDF, ZIP entries and merged PDF; an invalid logo is
 `PDF_STUDIO_INVALID_CONFIGURATION` (500).
 
-Failures answer in `en-US` unless the request carries a `Directus-Locale` header with a supported
-locale (`es-MX` or `en-US`). Directus does not send it by itself, so add it from your client:
+PDF Studio's localized errors use `en-US` unless the request carries a supported `Directus-Locale`
+header (`es-MX` or `en-US`). This header is part of the PDF Studio contract, not a guarantee about
+Directus or proxy errors. Send it from your client:
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" -H "Directus-Locale: es-MX" \
@@ -125,12 +133,26 @@ The header only chooses the message language; codes and statuses are the same in
 rule is under [message language](troubleshooting.md#message-language).
 
 The `id` query parameter may be repeated (`?id=42&id=43`) or comma separated (`?id=42,43`), and
-both may be mixed. Blanks and repeats are dropped, order is kept. The effective batch limit is
-`pdf_settings.batch_size` when set, otherwise the hard ceiling of 100 (`MAX_BATCH_RECORDS`);
-`batch_size` must be between 1 and 100 and can only lower that ceiling. A selection larger than
-the effective limit is refused before any template or record is read with
-`PDF_STUDIO_BATCH_TOO_LARGE` (413). The whole archive is built in memory before the response is
-written, so the batch limit is what bounds the response size.
+both may be mixed. Blanks, repeated IDs, and object values are ignored; the first occurrence of
+each ID keeps its position. An empty selection returns `PDF_STUDIO_REQUEST_INVALID` (400).
+Unrecognized query parameters are ignored. A record id in the `/document/:collection/:id` path is
+one literal id and is never split on commas; only the `id` query parameter uses comma separation.
+
+The effective batch limit is `pdf_settings.batch_size` when set, otherwise the hard ceiling of
+100 records (`MAX_BATCH_RECORDS`); the setting can only lower that ceiling. A larger selection
+returns `PDF_STUDIO_BATCH_TOO_LARGE` (413) before any template or record is read. A large list of
+IDs, especially UUIDs, can hit a proxy's URL limit first (for example, 414). Send smaller
+selections if this happens; proxy limits depend on the deployment.
+
+PDF Studio caps each Gotenberg PDF response, including the merged PDF, at 64 MiB. A multi-record
+run additionally has a fixed 128 MiB cumulative budget for the converted input PDFs held in
+memory to build the ZIP or merge. Exceeding that budget returns `PDF_STUDIO_BATCH_TOO_LARGE`
+(413) with a localized message asking for a smaller selection or smaller batches, before any bytes
+are delivered; a single-record download is bounded by the 64 MiB response ceiling alone. These
+limits are separate from Gotenberg's [`API_BODY_LIMIT`](https://gotenberg.dev/docs/configuration),
+which applies to incoming multipart uploads including the merge request, and from Directus's
+[`MAX_PAYLOAD_SIZE`](https://directus.com/docs/configuration/security-limits), which is a request
+limit, not a limit on the PDF or ZIP returned by PDF Studio.
 
 ```sh
 # Preview: HTML only, no Gotenberg call, no settings read
@@ -154,9 +176,10 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/invoices/42?template=7"
 ```
 
-Send the user's own token: reads use that identity. A request with no identity is refused with
-401, so a plain browser tab only works when the request carries a Directus session cookie; from
-a script, send the bearer token.
+Send the user's own token: records are read under that identity. If a request reaches PDF Studio
+with no identity, the extension refuses it with 401. For a browser tab, use a Directus session
+cookie; from a script, send a bearer token. Directus may reject a request before the extension
+sees it, and that error uses the host's response contract.
 
 Downloads are sent as `Content-Disposition: attachment` with both a plain `filename` and an RFC
 5987 `filename*`, so accented names survive. `Cache-Control: no-store` is set on every answer.
@@ -187,17 +210,22 @@ Failures answer JSON in the Directus error shape:
 
 | Status | Codes |
 | --- | --- |
-| 400 | `PDF_STUDIO_REQUEST_INVALID`, `PDF_STUDIO_NO_RECORDS` |
+| 400 | `PDF_STUDIO_REQUEST_INVALID` |
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` |
 | 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
-| 409 | `PDF_STUDIO_THEME_IN_USE` (raised by the theme-deletion guard, not by this endpoint) |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
 | 503 | `PDF_STUDIO_NOT_READY` |
 | 504 | `PDF_STUDIO_ENGINE_TIMEOUT` |
 
-Each code and its fix is in [troubleshooting](troubleshooting.md).
+The theme-deletion guard's `PDF_STUDIO_THEME_IN_USE` is not an endpoint error. The pipeline's
+`PDF_STUDIO_NO_RECORDS` does not reach the endpoint: an empty selection is rejected at the HTTP
+boundary. Gotenberg's statuses are also separate: a rejected engine response, including an
+engine-side 413 or 503, maps to `PDF_STUDIO_ENGINE_FAILED` (502); the extension's own engine
+request timeout maps to `PDF_STUDIO_ENGINE_TIMEOUT` (504).
+
+Each public code and its fix is in [troubleshooting](troubleshooting.md).
 
 ## Nothing is stored
 

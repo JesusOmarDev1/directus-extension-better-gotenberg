@@ -154,16 +154,32 @@ test('S2: a bare key is treated as a one-key selection', async () => {
 	assert.deepEqual(reads[0].queries[0].filter, { theme: { _in: ['theme-a'] } });
 });
 
-test('S2: a closed readiness gate reads nothing and leaves the refusal to the database', async () => {
+test('S2: a closed readiness gate reads nothing and refuses the delete (fail closed)', async () => {
 	resetReadiness();
 
-	const { context, reads } = fakeHost({ referenced: ['theme-a'] });
+	const { context, reads } = fakeHost({ referenced: [] });
 	const { handler } = registeredGuard(context);
 	const keys = ['theme-a'];
 
-	assert.equal(await handler(keys), keys);
+	await assert.rejects(() => handler(keys), (error) => {
+		assert.ok(error instanceof PdfStudioError);
+		assert.equal(error.name, 'DirectusError');
+		assert.equal(error.status, 409);
+		assert.equal(error.code, 'PDF_STUDIO_THEME_IN_USE');
+		return true;
+	});
 	assert.deepEqual(reads, [], 'nothing is queried before initialization vouched for the schema');
 	assert.equal(isReady(), false);
+});
+
+test('S2: a query-less delete payload still passes through while the readiness gate is closed', async () => {
+	resetReadiness();
+
+	const { context, reads } = fakeHost();
+	const payload = [];
+
+	assert.equal(await registeredGuard(context).handler(payload), payload);
+	assert.deepEqual(reads, []);
 });
 
 test('S2: a query-less delete payload passes through without a preflight', async () => {

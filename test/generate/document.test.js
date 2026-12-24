@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { composeDocument } from '../../src/generate/document.ts';
+import * as documentApi from '../../src/generate/document.ts';
+
+const { composeDocument } = documentApi;
 import { loadFonts } from '../../src/generate/fonts.ts';
 import { fakeFontTree } from './support.js';
 
@@ -366,4 +368,181 @@ test('S13: no delivered fonts compose no fonts.css part and no link', () => {
 		assert.doesNotMatch(document.html, /fonts\.css/);
 		assert.deepEqual(document.fonts, []);
 	}
+});
+
+test('S4: embedded stylesheets and style attributes are validated like stylesheet assets', () => {
+	for (const html of [
+		'<style>p { background-image: url("https://cdn.example/bg.png"); }</style>',
+		'<style>@import "https://cdn.example/a.css";</style>',
+		'<p style="background-image: url(\'https://cdn.example/bg.png\')">x</p>',
+	]) {
+		assert.throws(
+			() => composeDocument({ renderedHtml: html, templateCss: null, themeCss: null }),
+			(error) => {
+				assert.equal(codeOf(error), 'PDF_STUDIO_REMOTE_RESOURCE', `${html} reported ${error.code}`);
+				assert.doesNotMatch(error.message, /cdn\.example|background-image|a\.css/);
+				return true;
+			},
+		);
+	}
+
+	assert.throws(
+		() => composeDocument({
+			renderedHtml: '<style>p { background-image: url("missing.png"); }</style>',
+			templateCss: null,
+			themeCss: null,
+		}),
+		(error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_ASSET_MISSING');
+			assert.match(error.message, /missing\.png/);
+			return true;
+		},
+	);
+});
+
+test('S4: safe embedded styles and style attributes are preserved', () => {
+	const html = `<style>p { color: red; background-image: url("${PNG_DATA_URI}"); }</style><p style="color: blue">x</p>`;
+	const document = composeDocument({ renderedHtml: html, templateCss: null, themeCss: null });
+
+	assert.match(document.html, /<style>p \{ color: red; background-image: url\("data:image\/png;base64,/);
+	assert.match(document.html, /<p style="color: blue">x<\/p>/);
+});
+
+test('S4: foreign and opaque embedded markup is rejected without echoing it', () => {
+	for (const html of [
+		'<svg><circle r="1"></circle></svg>',
+		'<math><mi>x</mi></math>',
+		'<iframe srcdoc="<p>inline</p>"></iframe>',
+		'<noscript><p>fallback</p></noscript>',
+		'<meta http-equiv="refresh" content="0">',
+	]) {
+		assert.throws(
+			() => composeDocument({ renderedHtml: html, templateCss: null, themeCss: null }),
+			(error) => {
+				assert.equal(codeOf(error), 'PDF_STUDIO_TEMPLATE_INVALID', `${html} reported ${error.code}`);
+				assert.doesNotMatch(error.message, /circle|inline|refresh|noscript/);
+				return true;
+			},
+		);
+	}
+});
+
+test('S4: malformed CSS fails closed instead of reaching the engine', () => {
+	for (const input of [
+		{ renderedHtml: '<p>x</p>', templateCss: 'p { color red; }', themeCss: null },
+		{ renderedHtml: '<p style="color: red; broken">x</p>', templateCss: null, themeCss: null },
+	]) {
+		assert.throws(() => composeDocument(input), (error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_TEMPLATE_INVALID');
+			assert.doesNotMatch(error.message, /color red|broken/);
+			return true;
+		});
+	}
+});
+
+test('S4: template markup is normalized to well-formed HTML after sanitizing', () => {
+	const document = composeDocument({ renderedHtml: '<p>hola', templateCss: null, themeCss: null });
+
+	assert.match(document.html, /<p>hola<\/p>/);
+});
+
+test('S4: reference-bearing markup inside a template element is still validated', () => {
+	assert.throws(
+		() => composeDocument({
+			renderedHtml: '<template><img src="https://cdn.example/x.png"></template>',
+			templateCss: null,
+			themeCss: null,
+		}),
+		(error) => {
+			assert.equal(codeOf(error), 'PDF_STUDIO_REMOTE_RESOURCE');
+			assert.doesNotMatch(error.message, /cdn\.example/);
+			return true;
+		},
+	);
+});
+
+test('S1: a template preserves language metadata on ordinary HTML', () => {
+
+  const document = composeDocument({
+
+    renderedHtml: '<p xml:lang="es">Hola</p>',
+
+    templateCss: null,
+
+    themeCss: null,
+
+  });
+
+
+
+  assert.ok(document.html.includes('<p xml:lang="es">Hola</p>'));
+
+});
+
+test('S1: shared stylesheets are built and validated once while inline styles stay checked per record', () => {
+	assert.equal(typeof documentApi.createDocumentComposer, 'function');
+
+	let reads = 0;
+	const font = {
+		name: 'inter-variable.ttf',
+		family: 'inter',
+		get familyName() {
+			reads += 1;
+
+			return 'Inter';
+		},
+		contentType: 'font/ttf',
+		weight: '100 900',
+		style: 'normal',
+		bytes: new Uint8Array(0),
+	};
+	const compose = documentApi.createDocumentComposer({
+		templateCss: '@font-face { font-family: "Inter"; src: url("inter-variable.ttf") format("truetype"); }',
+		themeCss: 'body { margin: 0; }',
+		fonts: [font],
+	});
+
+	const first = compose({ renderedHtml: '<p style="color: blue">1</p>' });
+	const readsAfterFirst = reads;
+	const second = compose({ renderedHtml: '<p style="color: red">2</p>' });
+
+	assert.ok(readsAfterFirst > 0);
+	assert.equal(reads, readsAfterFirst, 'the second record reuses the shared stylesheet build');
+	assert.deepEqual(second.assets.map((asset) => asset.name), ['global.css', 'theme.css', 'template.css', 'fonts.css']);
+	assert.match(first.html, /style="color: blue"/);
+	assert.match(second.html, /style="color: red"/);
+	assert.throws(
+		() => compose({ renderedHtml: '<p style="background-image: url(https://cdn.example/x.png)">x</p>' }),
+		(error) => error.code === 'PDF_STUDIO_REMOTE_RESOURCE',
+	);
+});
+
+test('S1: shared stylesheet validation uses the delivered font inventory, not a previous generation', () => {
+	assert.equal(typeof documentApi.createDocumentComposer, 'function');
+
+	const css = '@font-face { font-family: "Inter"; src: url("inter-variable.ttf") format("truetype"); }';
+	const font = {
+		name: 'inter-variable.ttf',
+		family: 'inter',
+		familyName: 'Inter',
+		contentType: 'font/ttf',
+		weight: '100 900',
+		style: 'normal',
+		bytes: new Uint8Array(0),
+	};
+	const withFonts = documentApi.createDocumentComposer({ templateCss: css, fonts: [font] });
+
+	assert.doesNotThrow(() => withFonts({ renderedHtml: '<p>1</p>' }));
+	assert.doesNotThrow(() => withFonts({ renderedHtml: '<p>2</p>' }));
+
+	const withoutFonts = documentApi.createDocumentComposer({ templateCss: css });
+
+	assert.throws(
+		() => withoutFonts({ renderedHtml: '<p>1</p>' }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_ASSET_MISSING');
+			assert.match(error.message, /inter-variable\.ttf/);
+			return true;
+		},
+	);
 });

@@ -86,6 +86,10 @@ deliberately.
 
   A second start reports `created 0 …, seeded 0 row(s), skipped 4 existing collection(s)`: initialization is
   idempotent and never duplicates the preset themes or settings default row, and never seeds example templates.
+- Existing installations keep operator-owned metadata on upgrade: an edited collection note (including an
+  explicitly empty or null note) and existing field notes and widths are preserved, while managed labels, sort
+  fields, flags and constraints still reconcile through partial metadata patches. Seeded notes apply only when a
+  collection or field is created.
 - `pdf_settings` has exactly one row. Installation seeds it only while the collection has no row,
   with `gotenberg_url` `http://gotenberg:3000`, an empty `filename_prefix`, `batch_size` `10`,
   `timeout_seconds` `30`, `color_mode` `color`, `optimize` `true` and `optimize_passes`

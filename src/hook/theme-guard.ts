@@ -17,9 +17,11 @@ import { isReady } from '../shared/readiness.ts';
  *
  * Two consequences of that division are deliberate:
  *
- * - A closed readiness gate skips the read and lets the delete through. Initialization
- *   has not vouched for the collections or their fields yet, so the preflight has
- *   nothing trustworthy to query, and the FK still refuses the delete.
+ * - A closed readiness gate refuses the delete without reading. Initialization has not
+ *   vouched for the collections or verified the owned `RESTRICT` foreign key yet, so the
+ *   preflight has nothing trustworthy to query and an upgraded instance could still carry
+ *   the legacy `SET NULL` behavior. Failing closed keeps theme references intact until
+ *   initialization succeeds; the database FK stays the invariant.
  * - A failed preflight read is an error, never a silent delete: skipping the check
  *   would turn a broken read into a raw database failure instead of a diagnosis.
  */
@@ -92,7 +94,9 @@ async function assertThemesUnreferenced(payload: unknown, context: ThemeGuardCon
 	const keys = selectedKeys(payload);
 
 	if (keys.length === 0) return payload;
-	if (!isReady()) return payload;
+	// Fail closed while the gate is closed: before initialization verifies the owned FK it
+	// may still be the legacy SET NULL, so the delete must not reach the database.
+	if (!isReady()) throw themeInUse();
 	if (await anyTemplateReferences(keys, context)) throw themeInUse();
 
 	return payload;

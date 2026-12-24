@@ -41,7 +41,7 @@ test('S2: a collection without an assignment is refused even when exactly one te
 
 	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
-		assert.match(error.message, /Collection "invoices" has no PDF Studio template assigned/);
+		assert.match(error.message, /Collection "invoices" has no readable PDF Studio template assigned/);
 		assert.match(error.message, /collection configuration \(PDF Template\)/, 'the English message names the field in English');
 		assert.doesNotMatch(error.message, /Plantilla PDF/, 'the Spanish field label never leaks into the English message');
 		return true;
@@ -56,15 +56,72 @@ test('S2: an unreadable collection assignment fails closed and fetches no templa
 
 	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
-		assert.match(error.message, /assignment of collection "invoices" could not be read/);
-		assert.doesNotMatch(error.message, /permissions/, 'the assignment read is system-scoped, not a caller permission fault');
+		assert.match(error.message, /Collection "invoices" has no readable PDF Studio template assigned/);
+		assert.doesNotMatch(error.message, /could not be read/, 'the public message does not distinguish an unreadable assignment');
 		return true;
 	});
 
 	assert.deepEqual(data.calls.templatesById, [], 'no template is read when the assignment cannot be read');
 });
 
-test('S2: a conflicting template query value is refused before the template is fetched even when it is readable', async () => {
+test('S1/S2: absent, unreadable and inaccessible assignments share one public configuration failure', async () => {
+	const cases = [
+		{
+			label: 'unassigned',
+			reads: [],
+			data: () => fakeDataPort({ collectionTemplate: { state: 'unassigned' }, templatesForCollection: [TEMPLATE] }),
+			request: { collection: 'invoices' },
+		},
+		{
+			label: 'unreadable assignment',
+			reads: [],
+			data: () => fakeDataPort({ collectionTemplate: { state: 'unreadable' }, templatesById: { 7: TEMPLATE } }),
+			request: { collection: 'invoices' },
+		},
+		{
+			label: 'unreadable assigned template',
+			reads: ['7'],
+			data: () => fakeDataPort({ ...assigned(7), templatesById: {} }),
+			request: { collection: 'invoices' },
+		},
+		{
+			label: 'unassigned with a restatement',
+			reads: [],
+			data: () => fakeDataPort({ collectionTemplate: { state: 'unassigned' }, templatesForCollection: [TEMPLATE] }),
+			request: { collection: 'invoices', templateId: '9' },
+		},
+		{
+			label: 'unreadable assigned template with a restatement',
+			reads: ['7'],
+			data: () => fakeDataPort({ ...assigned(7), templatesById: {} }),
+			request: { collection: 'invoices', templateId: '9' },
+		},
+	];
+	const english = new Set();
+	const spanish = new Set();
+
+	for (const { label, reads, data, request } of cases) {
+		const plainData = data();
+		const plain = await rejection(() => loadTemplate(plainData, request));
+		const mexican = await rejection(() => loadTemplate(data(), { ...request, locale: 'es-MX' }));
+
+		assert.equal(plain.code, 'PDF_STUDIO_INVALID_CONFIGURATION', label);
+		assert.equal(describeFailure(plain).status, 500, label);
+		assert.equal(mexican.code, plain.code, `${label}: the diagnostic code never changes with the locale`);
+		assert.doesNotMatch(plain.message, /\b(7|9)\b/, `${label}: no template id is disclosed`);
+		assert.match(plain.message, /Collection "invoices" has no readable PDF Studio template assigned/, label);
+		assert.match(mexican.message, /La colección "invoices" no tiene ninguna plantilla de PDF Studio legible asignada/, label);
+		assert.deepEqual(plainData.calls.templatesById, reads, `${label}: only the caller-scoped authorization read is attempted`);
+
+		english.add(plain.message);
+		spanish.add(mexican.message);
+	}
+
+	assert.equal(english.size, 1, 'every assignment failure has the same public English message');
+	assert.equal(spanish.size, 1, 'every assignment failure has the same public Spanish message');
+});
+
+test('S2: a conflicting template query value is refused after the assigned template is authorized', async () => {
 	const data = fakeDataPort({ ...assigned(7), templatesById: { 7: TEMPLATE, 9: { ...TEMPLATE, id: 9 } } });
 
 	await assert.rejects(() => loadTemplate(data, { collection: 'invoices', templateId: '9' }), (error) => {
@@ -75,7 +132,7 @@ test('S2: a conflicting template query value is refused before the template is f
 		return true;
 	});
 
-	assert.deepEqual(data.calls.templatesById, [], 'the conflicting template is never fetched');
+	assert.deepEqual(data.calls.templatesById, ['7'], 'the assigned template is read for authorization; the conflicting id is never fetched');
 });
 
 test('S2: a template query value that matches the assignment is allowed', async () => {
@@ -92,7 +149,7 @@ test('S2: an assigned template that was deleted or is unreadable fails closed', 
 
 	await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
-		assert.match(error.message, /The PDF Studio template assigned to collection "invoices" was not found or is not readable/);
+		assert.match(error.message, /Collection "invoices" has no readable PDF Studio template assigned/);
 		assert.doesNotMatch(error.message, /\b7\b/, 'the configured template id never leaves the server');
 		return true;
 	});
@@ -117,25 +174,26 @@ test('S14: the four template-resolution diagnostics follow the requester locale'
 			code: 'PDF_STUDIO_INVALID_CONFIGURATION',
 			data: () => fakeDataPort({ collectionTemplate: { state: 'unassigned' }, templatesForCollection: [TEMPLATE] }),
 			input: { collection: 'invoices' },
-			english: /Collection "invoices" has no PDF Studio template assigned\. An administrator must choose a template in the collection configuration \(PDF Template\)/,
-			spanish: /La colección "invoices" no tiene ninguna plantilla de PDF Studio asignada\. Un administrador debe elegir una plantilla en la configuración de la colección \(Plantilla PDF\)/,
+			english: /Collection "invoices" has no readable PDF Studio template assigned\. An administrator must assign a readable template in the collection configuration \(PDF Template\)/,
+			spanish: /La colección "invoices" no tiene ninguna plantilla de PDF Studio legible asignada\. Un administrador debe asignar una plantilla legible en la configuración de la colección \(Plantilla PDF\)/,
+			forbidden: /\b7\b/,
 		},
 		{
 			label: 'unreadable assignment',
 			code: 'PDF_STUDIO_INVALID_CONFIGURATION',
 			data: () => fakeDataPort({ collectionTemplate: { state: 'unreadable' } }),
 			input: { collection: 'invoices' },
-			english: /The PDF Studio template assignment of collection "invoices" could not be read/,
-			spanish: /No se pudo leer la asignación de plantilla de PDF Studio de la colección "invoices"/,
-			forbidden: /permissions|permisos/i,
+			english: /Collection "invoices" has no readable PDF Studio template assigned\. An administrator must assign a readable template in the collection configuration \(PDF Template\)/,
+			spanish: /La colección "invoices" no tiene ninguna plantilla de PDF Studio legible asignada\. Un administrador debe asignar una plantilla legible en la configuración de la colección \(Plantilla PDF\)/,
+			forbidden: /\b7\b/,
 		},
 		{
 			label: 'stale assignment',
 			code: 'PDF_STUDIO_INVALID_CONFIGURATION',
 			data: () => fakeDataPort({ ...assigned(7), templatesById: {} }),
 			input: { collection: 'invoices' },
-			english: /The PDF Studio template assigned to collection "invoices" was not found or is not readable/,
-			spanish: /La plantilla de PDF Studio asignada a la colección "invoices" no se encontró o no es legible/,
+			english: /Collection "invoices" has no readable PDF Studio template assigned\. An administrator must assign a readable template in the collection configuration \(PDF Template\)/,
+			spanish: /La colección "invoices" no tiene ninguna plantilla de PDF Studio legible asignada\. Un administrador debe asignar una plantilla legible en la configuración de la colección \(Plantilla PDF\)/,
 			forbidden: /\b7\b/,
 		},
 		{

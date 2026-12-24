@@ -90,6 +90,8 @@ export type ConvertInput = {
 	label?: string;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
+	/** Cancels the in-flight request when the caller disconnects or the run stops. */
+	signal?: AbortSignal;
 };
 
 /** Converts one composed document and returns the PDF bytes. */
@@ -131,6 +133,7 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		timeoutMs: input.timeoutMs,
 		label: input.label ?? 'the document',
 		locale: input.locale,
+		signal: input.signal,
 	});
 }
 
@@ -147,6 +150,8 @@ export type MergeInput = {
 	stages?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
+	/** Cancels the in-flight merge when the caller disconnects. */
+	signal?: AbortSignal;
 };
 
 /** Merges the converted PDFs in one document through the engine's merge stage. */
@@ -171,6 +176,7 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		timeoutMs: input.timeoutMs,
 		label: 'the merge',
 		locale: input.locale,
+		signal: input.signal,
 	});
 }
 
@@ -181,29 +187,80 @@ type PostInput = {
 	timeoutMs: number;
 	label: string;
 	locale?: string | null;
+	signal?: AbortSignal;
 };
 
 async function post(input: PostInput): Promise<Uint8Array> {
-	const signal = AbortSignal.timeout(input.timeoutMs);
-
-	let response: HttpResponse;
+	const combined = combineSignals(input.timeoutMs, input.signal);
+	const { signal, timeoutSignal } = combined;
 
 	try {
-		response = await input.http({ url: input.url, form: input.form, signal });
-	} catch (error) {
-		throw transportFailure(error, input, signal.aborted);
+		let response: HttpResponse;
+
+		try {
+			if (input.signal?.aborted === true) throw abortError();
+			response = await input.http({ url: input.url, form: input.form, signal });
+		} catch (error) {
+			const cancelled = input.signal?.aborted === true && !timeoutSignal.aborted;
+
+			throw transportFailure(error, input, timeoutSignal.aborted, cancelled);
+		}
+
+		if (!response.ok) throw engineFailed(describeRejection(response, input.label), input.locale);
+
+		if (!isPdf(response.bytes)) {
+			throw engineFailed(
+				`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
+				input.locale,
+			);
+		}
+
+		return response.bytes;
+	} finally {
+		combined.release();
+	}
+}
+
+type CombinedSignals = {
+	signal: AbortSignal;
+	timeoutSignal: AbortSignal;
+	release(): void;
+};
+
+/** Combines the per-call timeout with an optional caller cancellation signal. */
+function combineSignals(timeoutMs: number, external?: AbortSignal): CombinedSignals {
+	const timeoutSignal = AbortSignal.timeout(timeoutMs);
+
+	if (external === undefined) {
+		return { signal: timeoutSignal, timeoutSignal, release: () => {} };
 	}
 
-	if (!response.ok) throw engineFailed(describeRejection(response, input.label), input.locale);
+	const controller = new AbortController();
+	const abort = (): void => controller.abort();
 
-	if (!isPdf(response.bytes)) {
-		throw engineFailed(
-			`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
-			input.locale,
-		);
+	if (timeoutSignal.aborted || external.aborted) controller.abort();
+	else {
+		timeoutSignal.addEventListener('abort', abort, { once: true });
+		external.addEventListener('abort', abort, { once: true });
 	}
 
-	return response.bytes;
+	let released = false;
+
+	return {
+		signal: controller.signal,
+		timeoutSignal,
+		release: () => {
+			if (released) return;
+
+			released = true;
+			timeoutSignal.removeEventListener('abort', abort);
+			external.removeEventListener('abort', abort);
+		},
+	};
+}
+
+function abortError(): Error {
+	return Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
 }
 
 function describeRejection(response: HttpResponse, label: string): string {
@@ -216,12 +273,12 @@ function traceSuffix(traceId: string | null): string {
 	return traceId === null || traceId === '' ? '' : ` (trace id: ${traceId})`;
 }
 
-function transportFailure(error: unknown, input: PostInput, aborted: boolean): Error {
+function transportFailure(error: unknown, input: PostInput, timedOut: boolean, cancelled: boolean): Error {
 	const name = error instanceof Error ? error.name : '';
 
 	// A timeout is the one failure the operator can fix from pdf_settings, so it never
-	// gets reported as a generic engine error.
-	if (aborted || name === 'AbortError' || name === 'TimeoutError') {
+	// gets reported as a generic engine error. Cancellation by the caller is not a timeout.
+	if (timedOut || (!cancelled && (name === 'AbortError' || name === 'TimeoutError'))) {
 		return engineTimeout(input.timeoutMs / 1000, input.label, input.locale);
 	}
 

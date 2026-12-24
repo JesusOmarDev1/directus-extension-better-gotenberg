@@ -57,9 +57,9 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
 - **Never weaken a test to make it pass.** No skipped tests, no loosened assertions, no deleted
   cases. When a pinned shape changes by design (a field list, an exact stylesheet string), update
   the assertion and say so in the log entry.
-- **No new dependency without a stated reason.** `valibot` is the only runtime dependency; it
-  is a `dependency` rather than a `devDependency` so it is bundled into `dist/api.js`. A new
-  package needs its reason in the feature document's log, not just in a commit message.
+- **No new dependency without a stated reason.** `valibot` validates inputs; `parse5` and
+  `css-tree` parse the HTML and CSS that the extension checks before conversion. These packages
+  are bundled into `dist/api.js`. A new package needs its reason in the feature document's log.
 - **Don't regress the shell contract.** PDF Studio owns `<!DOCTYPE>`, the `<head>`, the
   stylesheet links (order included) and the `<body>` wrapper. A template supplies body markup
   only.

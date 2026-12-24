@@ -121,14 +121,6 @@ export function stepPreviewZoom(zoom: number, direction: 1 | -1): number {
 	return Math.min(PREVIEW_MAX_ZOOM, Math.max(PREVIEW_MIN_ZOOM, rounded));
 }
 
-export function safePreviewDocument(html: string): string {
-	const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`;
-
-	return /<head(?:\s[^>]*)?>/i.test(html)
-		? html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${policy}`)
-		: `<!doctype html><html><head>${policy}</head><body>${html}</body></html>`;
-}
-
 export function suggestedFilename(disposition: string | null): string {
 	if (!disposition) return 'document.pdf';
 

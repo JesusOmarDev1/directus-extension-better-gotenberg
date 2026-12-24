@@ -1,7 +1,6 @@
-import { templateInvalid, templateOverrideRefused, themeUnavailable } from './diagnostics.ts';
+import { templateAssignmentUnavailable, templateInvalid, templateOverrideRefused, themeUnavailable } from './diagnostics.ts';
 import { loadLogo } from './logo.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
-import { invalidConfiguration } from '../shared/errors.ts';
 import { t } from '../shared/i18n/index.ts';
 import type { LoadedLogo } from './logo.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
@@ -12,7 +11,10 @@ import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
  * The template of a collection is the one an administrator assigned to that collection
  * in its configuration (`directus_collections.pdf_studio_template`). Resolution never
  * looks for a template of its own: a collection without an assignment is refused even
- * when readable templates exist, and a request may only restate the assigned id.
+ * when readable templates exist, and a request may only restate the assigned id. The
+ * assigned template is read with the caller's permissions before a restatement is
+ * compared, and an absent or unreadable assignment shares one uniform public refusal
+ * with an unreadable assigned template; the internal cause stays in the server log.
  * Resolution is decided here and reads nothing itself, so every refusal is
  * unit-testable without a host. Every message is neutral and says what to change.
  */
@@ -33,8 +35,8 @@ export type LoadedTemplate = {
 export type LoadTemplateInput = {
 	collection: string;
 	/**
-	 * The `template` query value. It may only repeat the assigned id; any other value is
-	 * refused before a template is fetched (S2).
+	 * The `template` query value. It may only repeat the assigned id; a valid value is
+	 * compared only after the assigned template is read with the caller's permissions (S2).
 	 */
 	templateId?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
@@ -45,30 +47,34 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 	const collection = input.collection;
 	const assignment = await data.readCollectionTemplate(collection);
 
-	if (assignment.state === 'unreadable') {
-		throw invalidConfiguration(t(input.locale, 'template.assignment_unreadable', { collection }));
+	// Assignment state is not disclosed before the caller-scoped template read: absent
+	// and unreadable assignments answer the same uniform configuration error as an
+	// assigned template the requester cannot read.
+	if (assignment.state === 'unassigned') {
+		throw templateAssignmentUnavailable(collection, 'unassigned', input.locale);
 	}
 
-	if (assignment.state === 'unassigned') {
-		throw invalidConfiguration(t(input.locale, 'template.unassigned_for_collection', { collection }));
+	if (assignment.state === 'unreadable') {
+		throw templateAssignmentUnavailable(collection, 'assignment-unreadable', input.locale);
 	}
 
 	const assigned = assignment.templateId;
-	const requested = input.templateId === null || input.templateId === undefined ? '' : String(input.templateId).trim();
-
-	// The override is refused before the template is fetched, so a conflicting id can
-	// never be read — not even one the requester is allowed to see (S2).
-	if (requested !== '' && requested !== String(assigned)) {
-		throw templateOverrideRefused(requested, collection, input.locale);
-	}
-
 	const template = await data.readTemplateById(assigned);
 
-	// A stale or deleted assignment, or one the requester cannot read, fails closed:
-	// there is no implicit fallback to another template. The diagnostic never names the
-	// assigned id, so an unprivileged caller learns nothing about the configuration.
+	// A stale or deleted assignment, or one the requester cannot read, fails closed with
+	// the same uniform diagnostic: there is no implicit fallback to another template and
+	// the assigned id never leaves the server.
 	if (template === null) {
-		throw invalidConfiguration(t(input.locale, 'template.assigned_unreadable', { collection }));
+		throw templateAssignmentUnavailable(collection, 'assigned-template-unreadable', input.locale);
+	}
+
+	// A valid restatement is compared only after the assigned template was read with the
+	// caller's permissions, so a caller who cannot read it learns nothing about whether
+	// the value matched. The conflicting id itself is never fetched (S2).
+	const requested = input.templateId === null || input.templateId === undefined ? '' : String(input.templateId).trim();
+
+	if (requested !== '' && requested !== String(assigned)) {
+		throw templateOverrideRefused(requested, collection, input.locale);
 	}
 
 	const base = validated(template, input.locale);

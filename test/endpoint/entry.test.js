@@ -25,23 +25,28 @@ function fakeRouter() {
 
 /** The pieces of an express response this endpoint uses. */
 function fakeResponse() {
+	const listeners = new Map();
 	const res = {
 		statusCode: 200,
 		headers: {},
 		body: undefined,
 		headersSent: false,
 		destroyed: false,
+		writes: 0,
 		status(code) {
+			res.writes += 1;
 			res.statusCode = code;
 
 			return res;
 		},
 		setHeader(name, value) {
+			res.writes += 1;
 			res.headers[name.toLowerCase()] = value;
 
 			return res;
 		},
 		end(body) {
+			res.writes += 1;
 			res.headersSent = true;
 			res.body = body;
 
@@ -49,6 +54,28 @@ function fakeResponse() {
 		},
 		destroy() {
 			res.destroyed = true;
+		},
+		on(event, listener) {
+			const entries = listeners.get(event) ?? [];
+			entries.push(listener);
+			listeners.set(event, entries);
+
+			return res;
+		},
+		off(event, listener) {
+			const entries = listeners.get(event) ?? [];
+			listeners.set(event, entries.filter((entry) => entry !== listener));
+
+			return res;
+		},
+		removeListener(event, listener) {
+			return res.off(event, listener);
+		},
+		emit(event) {
+			for (const listener of [...(listeners.get(event) ?? [])]) listener();
+		},
+		listenerCount(event) {
+			return (listeners.get(event) ?? []).length;
 		},
 	};
 
@@ -275,6 +302,7 @@ test('S6/S7: the preview answers text/html, reads with the request accountabilit
 	assert.equal(res.headers['content-length'], String(Buffer.byteLength(res.body, 'utf8')));
 	assert.match(res.headers['content-security-policy'], /default-src 'none'/);
 	assert.equal(res.headers['x-content-type-options'], 'nosniff');
+	assert.equal(res.headers['cache-control'], 'no-store');
 	assert.match(res.body, /<h1>Uno<\/h1>/);
 
 	assert.ok(host.created.length > 0);
@@ -312,6 +340,8 @@ test('S6: one record streams one PDF, with the content type and download name th
 	assert.equal(res.headers['content-type'], 'application/pdf');
 	assert.equal(res.headers['content-disposition'], 'attachment; filename="acme-Uno.pdf"; filename*=UTF-8\'\'acme-Uno.pdf');
 	assert.equal(res.headers['content-length'], String(pdfBytes('out').byteLength));
+	assert.equal(res.headers['cache-control'], 'no-store');
+	assert.equal(res.headers['x-content-type-options'], 'nosniff');
 	assert.deepEqual([...res.body], [...pdfBytes('out')], 'the body is the generated document and nothing else');
 	assert.equal(transport.calls.length, 1);
 	assert.ok(
@@ -592,7 +622,7 @@ test('S2: a template query value that matches the assignment is accepted', async
 	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
 });
 
-test('S2: every route refuses a conflicting template parameter before fetching any template', async () => {
+test('S2: every route authorizes the assigned template before refusing a conflicting template parameter', async () => {
 	resetReadiness();
 	markReady();
 
@@ -617,7 +647,7 @@ test('S2: every route refuses a conflicting template parameter before fetching a
 		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_REQUEST_INVALID', path);
 		assert.match(JSON.parse(res.body).errors[0].message, /template query parameter "9" is refused/, path);
 		assert.doesNotMatch(res.body, /\b7\b/, `${path} never reveals the configured template id`);
-		assert.deepEqual(host.readOneCalls, [], `${path} fetches no template or theme`);
+		assert.deepEqual(host.readOneCalls, ['pdf_templates:7'], `${path} authorizes the assigned template and fetches no conflicting template`);
 	}
 });
 
@@ -641,7 +671,7 @@ test('S2: every route refuses a collection without an assignment, even with exac
 
 		assert.equal(res.statusCode, 500, path);
 		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_INVALID_CONFIGURATION', path);
-		assert.match(JSON.parse(res.body).errors[0].message, /Collection "invoices" has no PDF Studio template assigned/, path);
+		assert.match(JSON.parse(res.body).errors[0].message, /Collection "invoices" has no readable PDF Studio template assigned/, path);
 		assert.match(JSON.parse(res.body).errors[0].message, /\(PDF Template\)/, `${path} names the field in English`);
 		assert.doesNotMatch(res.body, /Plantilla PDF/, `${path} keeps the Spanish field label out of the English message`);
 		assert.deepEqual(host.readOneCalls, [], `${path} never selects the single template implicitly`);
@@ -667,8 +697,9 @@ test('S2: every route fails closed when the assignment or the assigned template 
 		const refused = await call(router, path, request({ params, query }));
 
 		assert.equal(refused.statusCode, 500, `${path} fails closed on an unreadable configuration`);
-		assert.match(JSON.parse(refused.body).errors[0].message, /could not be read/, path);
-		assert.doesNotMatch(refused.body, /permissions/, `${path} does not blame the caller for a system-scoped read`);
+		assert.equal(JSON.parse(refused.body).errors[0].extensions.code, 'PDF_STUDIO_INVALID_CONFIGURATION', path);
+		assert.match(JSON.parse(refused.body).errors[0].message, /Collection "invoices" has no readable PDF Studio template assigned/, path);
+		assert.doesNotMatch(refused.body, /Internal collection note/, `${path} leaks no metadata`);
 		assert.deepEqual(unreadable.readOneCalls, [], `${path} fetches no template`);
 
 		const stale = fakeHost({ templates: [], assignedTemplate: 11 });
@@ -679,10 +710,51 @@ test('S2: every route fails closed when the assignment or the assigned template 
 		const missing = await call(staleRouter, path, request({ params, query }));
 
 		assert.equal(missing.statusCode, 500, `${path} fails closed on a deleted template`);
-		assert.match(JSON.parse(missing.body).errors[0].message, /The PDF Studio template assigned to collection "invoices" was not found or is not readable/, path);
+		assert.equal(JSON.parse(missing.body).errors[0].extensions.code, 'PDF_STUDIO_INVALID_CONFIGURATION', path);
+		assert.equal(
+			JSON.parse(missing.body).errors[0].message,
+			JSON.parse(refused.body).errors[0].message,
+			`${path} answers the same uniform configuration message`,
+		);
 		assert.doesNotMatch(missing.body, /\b11\b/, `${path} never reveals the configured template id`);
 		assert.deepEqual(stale.readOneCalls, ['pdf_templates:11'], `${path} fetches only the assigned template`);
 	}
+});
+
+test('S1/S2: absent, unreadable and inaccessible assignments log a safe internal cause but answer one uniform error', async () => {
+	resetReadiness();
+	markReady();
+
+	const cases = [
+		{ label: 'unassigned', config: { templates: [TEMPLATE], assignedTemplate: null }, cause: /assignment:unassigned/ },
+		{ label: 'unreadable assignment', config: { templates: [TEMPLATE], collectionConfigUnreadable: true }, cause: /assignment:assignment-unreadable/ },
+		{ label: 'assigned template unreadable', config: { templates: [], assignedTemplate: 11 }, cause: /assignment:assigned-template-unreadable/ },
+	];
+	const bodies = new Set();
+
+	for (const { label, config, cause } of cases) {
+		const host = fakeHost(config);
+		const router = fakeRouter();
+
+		mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		const res = await call(router, '/preview/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+		const body = JSON.parse(res.body);
+
+		assert.equal(res.statusCode, 500, label);
+		assert.equal(body.errors[0].extensions.code, 'PDF_STUDIO_INVALID_CONFIGURATION', label);
+		assert.match(body.errors[0].message, /Collection "invoices" has no readable PDF Studio template assigned/, label);
+		assert.doesNotMatch(res.body, /\b(7|11)\b|Internal collection note/, `${label}: no template id or metadata reaches the caller`);
+		bodies.add(body.errors[0].message);
+
+		const line = host.logged.at(-1);
+
+		assert.match(line, /^\[pdf-studio\] PDF_STUDIO_INVALID_CONFIGURATION:/, `${label}: the failure is logged`);
+		assert.match(line, cause, `${label}: the safe internal cause stays in the log`);
+		assert.doesNotMatch(line, /\b(7|11)\b|Internal collection note/, `${label}: the log line carries no template id or metadata`);
+	}
+
+	assert.equal(bodies.size, 1, 'every state answers the same public message');
 });
 
 test('S6: a generation failure answers a neutral error and never a half written document', async () => {
@@ -727,4 +799,362 @@ test('S7: a request without an identity is refused before any read, so no system
 	}
 
 	assert.deepEqual(host.created, [], 'no service is built without an accountability');
+});
+
+test('S1: a literal comma in a record id path stays one record while query ids keep splitting', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		records: { 'r1,2': { title: 'Comma' }, r1: { title: 'Uno' }, r2: { title: 'Dos' } },
+	});
+	const pathTransport = fakeHttp();
+	const pathRouter = fakeRouter();
+
+	mountEndpoint(pathRouter, host.context, { http: pathTransport.http, fonts: emptyFonts() });
+
+	const literal = await call(
+		pathRouter,
+		'/document/:collection/:id',
+		request({ params: { collection: 'invoices', id: 'r1,2' } }),
+	);
+
+	assert.equal(literal.statusCode, 200);
+	assert.equal(literal.headers['content-type'], 'application/pdf');
+	assert.match(literal.headers['content-disposition'], /Comma/);
+	assert.equal(pathTransport.calls.length, 1, 'the comma path id is one literal record');
+
+	const queryTransport = fakeHttp();
+	const queryRouter = fakeRouter();
+
+	mountEndpoint(queryRouter, host.context, { http: queryTransport.http, fonts: emptyFonts() });
+
+	const batch = await call(
+		queryRouter,
+		'/document/:collection',
+		request({ params: { collection: 'invoices' }, query: { id: 'r1,r2' } }),
+	);
+
+	assert.equal(batch.statusCode, 200);
+	assert.equal(batch.headers['content-type'], 'application/zip');
+	assert.equal(queryTransport.calls.length, 2, 'the id query parameter still splits on commas');
+});
+
+test('S1: disconnecting the requester aborts in-flight HTTP, removes the close listener and sends nothing', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE], records: { r1: { title: 'Uno' } } });
+	const router = fakeRouter();
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	let seen;
+
+	const http = ({ signal }) => {
+		seen = signal;
+		markStarted();
+
+		return new Promise((resolve, reject) => {
+			signal.addEventListener(
+				'abort',
+				() => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })),
+				{ once: true },
+			);
+		});
+	};
+
+	mountEndpoint(router, host.context, { http, fonts: emptyFonts() });
+
+	const res = fakeResponse();
+	const pending = router.routes.get('/document/:collection/:id')(
+		request({ params: { collection: 'invoices', id: 'r1' } }),
+		res,
+	);
+
+	await started;
+	res.destroyed = true;
+	res.emit('close');
+
+	let timer;
+	const bounded = new Promise((resolve, reject) => {
+		timer = setTimeout(() => reject(new Error('the handler did not finish after the disconnect')), 1000);
+	});
+
+	try {
+		await Promise.race([pending, bounded]);
+	} finally {
+		clearTimeout(timer);
+	}
+
+	assert.equal(seen.aborted, true, 'the in-flight HTTP request sees the abort signal');
+	assert.equal(res.writes, 0, 'nothing is written to the closed response');
+	assert.equal(res.listenerCount('close'), 0, 'the close listener is removed');
+});
+
+test('S1: a response destroyed while generation finishes receives no headers or body', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE], records: { r1: { title: 'Uno' } } });
+	const router = fakeRouter();
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+
+	const http = async () => {
+		markStarted();
+		await gate;
+
+		return { status: 200, ok: true, traceId: null, bytes: pdfBytes('out'), message: '' };
+	};
+
+	mountEndpoint(router, host.context, { http, fonts: emptyFonts() });
+
+	const res = fakeResponse();
+	const pending = router.routes.get('/document/:collection/:id')(
+		request({ params: { collection: 'invoices', id: 'r1' } }),
+		res,
+	);
+
+	await started;
+	res.destroyed = true;
+	release();
+	await pending;
+
+	assert.equal(res.writes, 0, 'a destroyed response receives no header, status or body write');
+	assert.equal(res.listenerCount('close'), 0, 'the close listener is removed after completion');
+});
+
+test('the HTTP boundary localizes invalid requests and missing identity without changing the error contract', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+	const engine = fakeHttp();
+	mountEndpoint(router, host.context, { http: engine.http, fonts: emptyFonts() });
+
+	const preview = '/preview/:collection/:id';
+	const document = '/document/:collection';
+	const cases = [
+		[preview, { params: { id: 'r1' } }, 'La vista previa necesita una colección en la ruta: /pdf-studio/preview/:collection/:id.'],
+		[preview, { params: { collection: 'invoices' } }, 'La vista previa necesita un ID de registro en la ruta: /pdf-studio/preview/:collection/:id.'],
+		[document, { params: {}, query: { id: 'r1' } }, 'El endpoint necesita una colección en la ruta: /pdf-studio/document/:collection/:id.'],
+		[document, { query: {} }, 'El endpoint necesita al menos un ID de registro: agrégalo en la ruta (/pdf-studio/document/:collection/:id) o en el parámetro de consulta id, repetido o separado por comas.'],
+		[document, { query: { id: 'r1', output: 'pdf' } }, 'El parámetro de consulta output debe ser "zip" o "merged".'],
+		[document, { query: { id: 'r1', template: 'invalid' } }, 'El parámetro de consulta template debe ser un solo ID entero de plantilla; omítelo para usar la plantilla asignada a la colección.'],
+		[document, { accountability: null }, 'PDF Studio necesita la identidad de la solicitud para leer un registro: envía una solicitud autenticada. No se leyó nada.', 401],
+	];
+
+	for (const [route, overrides, message, status = 400] of cases) {
+		const res = await call(router, route, {
+			accountability: ACCOUNTABILITY,
+			params: { collection: 'invoices', id: 'r1' },
+			query: { id: 'r1' },
+			headers: { 'directus-locale': 'es-MX' },
+			...overrides,
+		});
+		const code = status === 401 ? 'PDF_STUDIO_UNIDENTIFIED_REQUEST' : 'PDF_STUDIO_REQUEST_INVALID';
+		assert.equal(res.statusCode, status);
+		assert.deepEqual(JSON.parse(res.body), { errors: [{ message, extensions: { code } }] });
+		assert.equal(res.headers['cache-control'], 'no-store');
+		assert.equal(res.headers['x-content-type-options'], 'nosniff');
+		assert.equal(res.headers['content-length'], String(Buffer.byteLength(res.body, 'utf8')));
+	}
+
+	for (const headers of [{}, { 'directus-locale': 'fr-FR' }]) {
+		const res = await call(router, document, {
+			accountability: ACCOUNTABILITY,
+			params: { collection: 'invoices' },
+			query: { id: 'r1', output: 'pdf' },
+			headers,
+		});
+		assert.equal(res.statusCode, 400);
+		assert.deepEqual(JSON.parse(res.body), { errors: [{
+			message: 'The output query parameter must be "zip" or "merged".',
+			extensions: { code: 'PDF_STUDIO_REQUEST_INVALID' },
+		}] });
+	}
+
+	assert.deepEqual(host.created, []);
+	assert.deepEqual(engine.calls, []);
+});
+
+test('S1: path ids stay one literal record while query ids split commas and drop repeats', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [TEMPLATE],
+		records: { 'r1,2': { title: 'Comma Uno' }, r1: { title: 'Uno' }, r2: { title: 'Dos' } },
+	});
+	const pathTransport = fakeHttp();
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: pathTransport.http, fonts: emptyFonts() });
+
+	const literal = await call(router, '/document/:collection/:id', request({ params: { collection: 'invoices', id: 'r1,2' } }));
+
+	assert.equal(literal.statusCode, 200);
+	assert.equal(literal.headers['content-type'], 'application/pdf');
+	assert.match(literal.headers['content-disposition'], /filename="acme-Comma-Uno\.pdf"/, 'the comma path id addresses one literal record');
+	assert.equal(pathTransport.calls.length, 1, 'the comma in the path never becomes a selection separator');
+
+	const queryTransport = fakeHttp();
+	const queryRouter = fakeRouter();
+
+	mountEndpoint(queryRouter, host.context, { http: queryTransport.http, fonts: emptyFonts() });
+
+	const selection = await call(
+		queryRouter,
+		'/document/:collection',
+		request({ params: { collection: 'invoices' }, query: { id: ['r1,r1', 'r2', ' , ', 'r1'] } }),
+	);
+
+	assert.equal(selection.statusCode, 200);
+	assert.equal(selection.headers['content-type'], 'application/zip');
+	assert.match(selection.headers['content-disposition'], /filename="acme-2-documents\.zip"/, 'repeats and blanks are dropped after splitting commas');
+	assert.equal(queryTransport.calls.length, 2, 'each unique id converts exactly once');
+});
+
+test('S1: a disconnect aborts in-flight conversions, removes listeners and never writes a destroyed response for document and preview', async () => {
+	resetReadiness();
+	markReady();
+
+	const bounded = (pending, label) => {
+		let timer;
+		const timeout = new Promise((resolve, reject) => {
+			timer = setTimeout(() => reject(new Error(`${label} did not finish after the disconnect`)), 1000);
+		});
+
+		return Promise.race([pending, timeout]).finally(() => clearTimeout(timer));
+	};
+
+	const host = fakeHost({ templates: [TEMPLATE], records: { r1: { title: 'Uno' }, r2: { title: 'Dos' } } });
+	const router = fakeRouter();
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	const seen = [];
+	const http = ({ signal }) => {
+		seen.push(signal);
+
+		if (seen.length === 2) markStarted();
+
+		return new Promise((resolve, reject) => {
+			signal.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })), { once: true });
+		});
+	};
+
+	mountEndpoint(router, host.context, { http, fonts: emptyFonts() });
+
+	const requestListeners = new Map();
+	const requestLike = {
+		...request({ params: { collection: 'invoices' }, query: { id: ['r1', 'r2'] } }),
+		on(event, listener) {
+			const list = requestListeners.get(event) ?? [];
+			list.push(listener);
+			requestListeners.set(event, list);
+
+			return this;
+		},
+		off(event, listener) {
+			const list = requestListeners.get(event) ?? [];
+			requestListeners.set(event, list.filter((entry) => entry !== listener));
+
+			return this;
+		},
+		emit(event) {
+			for (const listener of [...(requestListeners.get(event) ?? [])]) listener();
+		},
+		listenerCount(event) {
+			return (requestListeners.get(event) ?? []).length;
+		},
+	};
+	const response = fakeResponse();
+	const pending = router.routes.get('/document/:collection')(requestLike, response);
+
+	await started;
+	response.destroyed = true;
+	requestLike.emit('aborted');
+	await bounded(pending, 'document selection');
+
+	assert.equal(seen.length, 2);
+	assert.ok(seen.every((signal) => signal.aborted), 'the in-flight conversions receive the abort signal');
+	assert.equal(response.writes, 0, 'a destroyed response receives no header, status or body write');
+	assert.equal(response.listenerCount('close'), 0, 'the response close listener is removed');
+	assert.equal(requestLike.listenerCount('aborted'), 0, 'the request aborted listener is removed');
+
+	const previewHost = fakeHost({ templates: [TEMPLATE], records: { r1: { title: 'Uno' } } });
+	let markPreviewStarted;
+	const previewStarted = new Promise((resolve) => {
+		markPreviewStarted = resolve;
+	});
+	let releasePreview;
+	const previewGate = new Promise((resolve) => {
+		releasePreview = resolve;
+	});
+	class GatedItemsService extends previewHost.context.services.ItemsService {
+		async readMany(keys) {
+			if (this.collection === 'invoices') {
+				markPreviewStarted();
+				await previewGate;
+			}
+
+			return super.readMany(keys);
+		}
+	}
+	const previewRouter = fakeRouter();
+
+	mountEndpoint(
+		previewRouter,
+		{ ...previewHost.context, services: { ...previewHost.context.services, ItemsService: GatedItemsService } },
+		{ http: fakeHttp().http, fonts: emptyFonts() },
+	);
+
+	const previewResponse = fakeResponse();
+	const previewPending = previewRouter.routes.get('/preview/:collection/:id')(
+		request({ params: { collection: 'invoices', id: 'r1' } }),
+		previewResponse,
+	);
+
+	await previewStarted;
+	previewResponse.destroyed = true;
+	previewResponse.emit('close');
+	releasePreview();
+	await bounded(previewPending, 'preview');
+
+	assert.equal(previewResponse.writes, 0, 'a destroyed preview response receives no write');
+	assert.equal(previewResponse.headersSent, false, 'a destroyed preview response never starts');
+	assert.equal(previewResponse.listenerCount('close'), 0, 'the preview leaves no close listener behind');
+});
+
+test('S2/S51: the server preview route registers and answers text/html; charset=utf-8', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	endpoint.handler(router, host.context);
+
+	assert.ok(router.routes.has('/preview/:collection/:id'), 'the server HTML preview route stays registered');
+
+	const res = await call(router, '/preview/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' } }));
+
+	assert.equal(res.statusCode, 200);
+	assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+	assert.match(res.headers['cache-control'], /no-store/);
+	assert.match(res.body, /^<!DOCTYPE html>/);
+	assert.match(res.body, /<h1>Uno<\/h1>/);
+	assert.deepEqual(host.created.filter((entry) => entry.collection === 'directus_files'), []);
 });

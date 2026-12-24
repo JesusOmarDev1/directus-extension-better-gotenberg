@@ -279,6 +279,8 @@ export default defineComponent({
 		let renderFrame: number | null = null;
 		/** Incremented on every open/close so a late open cannot resurrect a closed dialog. */
 		let previewRequestId = 0;
+		/** Incremented on every action run, record change or unmount so late outcomes are ignored. */
+		let actionRequestId = 0;
 		/** Incremented on every render so a late layout or paint from an older render is dropped. */
 		let renderToken = 0;
 
@@ -557,6 +559,7 @@ export default defineComponent({
 
 		onBeforeUnmount(() => {
 			previewRequestId++;
+			actionRequestId += 1;
 			window.removeEventListener('resize', handleWindowResize);
 			compactQuery?.removeEventListener('change', handleCompactChange);
 			previewOpen.value = false;
@@ -585,6 +588,8 @@ export default defineComponent({
 
 		/** Native dialog close (button, Escape or `close()`): release the renderer and blob URL. */
 		function closePreview(): void {
+			const element = dialog.value;
+			if (element?.open) element.close();
 			previewRequestId++;
 			previewOpen.value = false;
 			sidebarOpen.value = false;
@@ -682,9 +687,23 @@ export default defineComponent({
 			compactLayout.value = event.matches;
 		}
 
+		// A different record invalidates any in-flight action and clears its busy state so a
+		// late result or finally from the previous record cannot win over the new one.
+		watch(
+			() => [props.collection, props.primaryKey] as const,
+			() => {
+				actionRequestId += 1;
+				closePreview();
+				loading.value = false;
+				status.value = '';
+				error.value = '';
+			},
+			{ flush: 'sync' },
+		);
+
 		async function run(action: ItemAction): Promise<void> {
 			if (!ready.value || !actionsAvailable.value || loading.value) return;
-			const requestId = previewRequestId;
+			const requestId = ++actionRequestId;
 			loading.value = true;
 			error.value = '';
 			status.value = action === 'preview' ? ui('interface.loading_preview') : ui('interface.generating_pdf');
@@ -699,7 +718,7 @@ export default defineComponent({
 					action: 'download',
 					locale,
 				});
-				if (action === 'preview' && requestId !== previewRequestId) return;
+				if (requestId !== actionRequestId) return;
 
 				if (action === 'preview') {
 					const filename = filenameToast(result);
@@ -712,11 +731,14 @@ export default defineComponent({
 					window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 				}
 			} catch (cause) {
+				if (requestId !== actionRequestId) return;
 				error.value = messageFor(cause, action);
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
-				loading.value = false;
-				status.value = '';
+				if (requestId === actionRequestId) {
+					loading.value = false;
+					status.value = '';
+				}
 			}
 		}
 
