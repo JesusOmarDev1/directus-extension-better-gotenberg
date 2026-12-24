@@ -1,3 +1,5 @@
+import { migratedPasses } from '../passes.ts';
+import { RETIRED_TRANSLATIONS } from './definition.ts';
 import type { FieldCondition, FieldTranslation, CollectionTranslation } from './types.ts';
 import type { SchemaPort } from './apply.ts';
 import type {
@@ -82,6 +84,8 @@ type FieldRecord = {
 		sort?: number | null;
 		translations?: unknown;
 		conditions?: unknown;
+		validation?: unknown;
+		validation_message?: string | null;
 		searchable?: boolean;
 		hidden?: boolean;
 		readonly?: boolean;
@@ -307,9 +311,22 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			await itemsService(collection).createMany(rows.map((row) => ({ ...row })));
 		},
 
-		async ensureTranslations(rows: readonly TranslationSeed[]): Promise<void> {
+		async ensureTranslations(rows: readonly TranslationSeed[]): Promise<number> {
 			const service = itemsService('directus_translations');
-			const existing = await service.readByQuery({ limit: -1, fields: ['key', 'language'] });
+			const existing = await service.readByQuery({ limit: -1, fields: ['id', 'key', 'language', 'value'] });
+			let renamed = 0;
+
+			for (const row of existing) {
+				const entry = row as { id?: unknown; key?: unknown; language?: unknown; value?: unknown };
+				const matches = (seed: TranslationSeed): boolean => seed.key === entry.key && seed.language === entry.language;
+				const current = RETIRED_TRANSLATIONS.some((seed) => matches(seed) && seed.value === entry.value) ? rows.find(matches) : undefined;
+
+				if (current) {
+					await service.updateOne(entry.id, { value: current.value });
+					renamed += 1;
+				}
+			}
+
 			const seen = new Set(existing.map((row) => {
 				const entry = row as { key?: unknown; language?: unknown };
 
@@ -318,6 +335,32 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			const missing = rows.filter((row) => !seen.has(`${row.language}:${row.key}`));
 
 			if (missing.length > 0) await service.createMany(missing.map((row) => ({ ...row })));
+
+			return renamed;
+		},
+
+		/**
+		 * Rewrites an empty or object-shaped `optimize_passes` as the list the checkboxes
+		 * store. Only that column is written, and a value a rewrite would lose is left alone.
+		 */
+		async migrateOptimizePasses(): Promise<number> {
+			if (!(await refresh()).collections.pdf_settings) return 0;
+
+			const settings = itemsService('pdf_settings');
+			const rows = await settings.readByQuery({ limit: -1, fields: ['id', 'optimize_passes'] });
+			let migrated = 0;
+
+			for (const row of rows) {
+				const entry = row as { id?: unknown; optimize_passes?: unknown };
+				const passes = entry.id === undefined || entry.id === null ? null : migratedPasses(entry.optimize_passes);
+
+				if (passes) {
+					await settings.updateOne(entry.id, { optimize_passes: passes });
+					migrated += 1;
+				}
+			}
+
+			return migrated;
 		},
 
 		/**
@@ -466,6 +509,8 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			sort: field.meta?.sort ?? null,
 			translations: toFieldTranslations(field.meta?.translations),
 			conditions: toFieldConditions(field.meta?.conditions),
+			validation: toFieldValidation(field.meta?.validation),
+			validationMessage: field.meta?.validation_message ?? null,
 			searchable: field.meta?.searchable ?? true,
 			hidden: field.meta?.hidden ?? false,
 			readonly: field.meta?.readonly ?? false,
@@ -496,6 +541,8 @@ function updateFieldMeta(update: FieldUpdate): Record<string, unknown> {
 	if (definition.note !== undefined) meta.note = definition.note;
 	if (definition.translations !== undefined) meta.translations = definition.translations;
 	if (definition.conditions !== undefined) meta.conditions = definition.conditions;
+	if (definition.validation !== undefined) meta.validation = definition.validation;
+	if (definition.validationMessage !== undefined) meta.validation_message = definition.validationMessage;
 	if (definition.hidden !== undefined) meta.hidden = definition.hidden;
 	if (definition.readonly !== undefined) meta.readonly = definition.readonly;
 	if (definition.required !== undefined) meta.required = definition.required;
@@ -504,6 +551,20 @@ function updateFieldMeta(update: FieldUpdate): Record<string, unknown> {
 	if (definition.sort !== undefined) meta.sort = definition.sort;
 
 	return meta;
+}
+
+function toFieldValidation(value: unknown): Record<string, unknown> | null {
+	let parsed = value;
+
+	if (typeof parsed === 'string') {
+		try {
+			parsed = JSON.parse(parsed);
+		} catch {
+			return null;
+		}
+	}
+
+	return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
 }
 
 function toFieldTranslations(value: unknown): FieldTranslation[] | null {
@@ -610,11 +671,13 @@ function fieldMeta(definition: DesiredField, sort: number | null): Record<string
 		note: definition.note ?? null,
 		translations: definition.translations ?? null,
 		...(definition.conditions !== undefined ? { conditions: definition.conditions } : {}),
+		...(definition.validation !== undefined ? { validation: definition.validation, validation_message: definition.validationMessage ?? null } : {}),
 		hidden: definition.hidden ?? false,
 		readonly: definition.readonly ?? false,
 		required: definition.required ?? false,
 		searchable: definition.searchable ?? true,
 		width: definition.width ?? 'full',
+		...(definition.group ? { group: definition.group } : {}),
 		...(metaSort === undefined ? {} : { sort: metaSort }),
 	};
 }

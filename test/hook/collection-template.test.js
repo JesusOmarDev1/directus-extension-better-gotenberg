@@ -321,6 +321,9 @@ function fakePort(state, writes) {
 			state.items[collection] = [...rows];
 		},
 		async ensureTranslations() {},
+		async migrateOptimizePasses() {
+			return 0;
+		},
 		async ensureThemeDeleteRestricted() {},
 	};
 }
@@ -333,6 +336,8 @@ function fieldState(field) {
 		options: field.options ?? null,
 		note: field.note ?? null,
 		translations: field.translations ?? null,
+		validation: field.validation ?? null,
+		validationMessage: field.validationMessage ?? null,
 		searchable: field.searchable ?? true,
 		hidden: field.hidden ?? false,
 		readonly: field.readonly ?? false,

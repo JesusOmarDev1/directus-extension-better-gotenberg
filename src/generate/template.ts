@@ -2,6 +2,7 @@ import { templateAssignmentUnavailable, templateInvalid, templateOverrideRefused
 import { loadLogo } from './logo.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
 import { t } from '../shared/i18n/index.ts';
+import { isLanguageTag } from '../shared/validation.ts';
 import type { LoadedLogo } from './logo.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
 
@@ -30,6 +31,11 @@ export type LoadedTemplate = {
 	theme: string | number | null;
 	/** The validated template logo, read once per request (S2); `null` when none is assigned. */
 	logo: LoadedLogo | null;
+	/** Ask the engine for a tagged PDF; true whenever bookmarks are (S29). */
+	tagged: boolean;
+	bookmarks: boolean;
+	/** A validated language tag, or `null`. */
+	language: string | null;
 };
 
 export type LoadTemplateInput = {
@@ -77,10 +83,15 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 		throw templateOverrideRefused(requested, collection, input.locale);
 	}
 
-	const base = validated(template, input.locale);
+	return withLogo(data, template, input.locale);
+}
+
+/** A template that already was read with the caller's permissions, validated and with its logo. */
+export async function withLogo(data: DataPort, template: TemplateRow, locale?: string | null): Promise<LoadedTemplate> {
+	const base = validated(template, locale);
 	// The logo belongs to the template configuration: it is validated on every request
 	// even when the markup has no {{logo}} marker, and reused by all paths and records.
-	const logo = await loadLogo(data, template.logo ?? null, input.locale);
+	const logo = await loadLogo(data, template.logo ?? null, locale);
 
 	return { ...base, logo };
 }
@@ -102,7 +113,18 @@ function validated(template: TemplateRow, locale?: string | null): LoadedTemplat
 	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html', locale);
 	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html', locale);
 
+	const language = typeof template.pdf_language === 'string' ? template.pdf_language.trim() : '';
+
+	if (language !== '' && !isLanguageTag(language)) {
+		throw templateInvalid(t(locale, 'template.language_invalid', { id: template.id }));
+	}
+
+	const bookmarks = template.pdf_bookmarks === true;
+
 	return {
+		tagged: bookmarks || template.pdf_tagged === true,
+		bookmarks,
+		language: language === '' ? null : language,
 		id: template.id,
 		html,
 		headerHtml,

@@ -26,6 +26,7 @@ export const PDF_STUDIO_CODES = [
 	'PDF_STUDIO_PAYLOAD_INVALID',
 	'PDF_STUDIO_ENGINE_FAILED',
 	'PDF_STUDIO_ENGINE_TIMEOUT',
+	'PDF_STUDIO_ENGINE_BUSY',
 	'PDF_STUDIO_TEMPLATE_SYNTAX',
 	'PDF_STUDIO_TEMPLATE_VALUE',
 	'PDF_STUDIO_INTERNAL_ERROR',
@@ -36,8 +37,12 @@ export type PdfStudioErrorCode = (typeof PDF_STUDIO_CODES)[number];
 export class PdfStudioError extends Error {
 	readonly code: PdfStudioErrorCode;
 
-	constructor(code: PdfStudioErrorCode, message: string) {
+	/** The unreadable ids of a `PDF_STUDIO_RECORD_UNREADABLE`, all of them sent by the caller. */
+	readonly records?: readonly string[];
+
+	constructor(code: PdfStudioErrorCode, message: string, records?: readonly string[]) {
 		super(message);
+		this.records = records;
 		this.name = 'PdfStudioError';
 		this.code = code;
 	}

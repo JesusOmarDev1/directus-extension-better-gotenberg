@@ -139,6 +139,7 @@ export async function previewRecord(
 		footerHtml: footer,
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
+		language: template.language,
 		locale: requester.locale,
 	});
 
@@ -253,7 +254,7 @@ export function parseSelection(value: unknown): string[] {
 /** One error payload entry, in the shape the Directus API itself answers with. */
 export type FailureEntry = {
 	message: string;
-	extensions: { code: string };
+	extensions: { code: string; records?: readonly string[] };
 };
 
 export type Failure = {
@@ -289,6 +290,7 @@ export const STATUS_BY_CODE: Record<PdfStudioErrorCode, number> = {
 	PDF_STUDIO_PAYLOAD_INVALID: 500,
 	PDF_STUDIO_ENGINE_FAILED: 502,
 	PDF_STUDIO_ENGINE_TIMEOUT: 504,
+	PDF_STUDIO_ENGINE_BUSY: 503,
 	PDF_STUDIO_TEMPLATE_SYNTAX: 500,
 	PDF_STUDIO_TEMPLATE_VALUE: 500,
 	PDF_STUDIO_INTERNAL_ERROR: 500,
@@ -301,7 +303,12 @@ export function describeFailure(error: unknown): Failure {
 	if (error instanceof PdfStudioError) {
 		return {
 			status: STATUS_BY_CODE[error.code],
-			body: { errors: [{ message: error.message, extensions: { code: error.code } }] },
+			body: {
+				errors: [{
+					message: error.message,
+					extensions: { code: error.code, ...(error.records && { records: error.records }) },
+				}],
+			},
 		};
 	}
 

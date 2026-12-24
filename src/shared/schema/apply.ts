@@ -13,8 +13,11 @@ export type SchemaPort = {
 	updateCollection(update: CollectionUpdate): Promise<void>;
 	createRelation(relation: DesiredRelation): Promise<void>;
 	seedItems(collection: string, rows: readonly SeedRow[]): Promise<void>;
-	ensureTranslations(rows: readonly TranslationSeed[]): Promise<void>;
+	/** Creates missing rows and returns how many retired labels it renamed. */
+	ensureTranslations(rows: readonly TranslationSeed[]): Promise<number>;
 	ensureThemeDeleteRestricted(): Promise<void>;
+	/** Returns how many settings rows had their optimization passes rewritten as a list. */
+	migrateOptimizePasses(): Promise<number>;
 };
 
 /**

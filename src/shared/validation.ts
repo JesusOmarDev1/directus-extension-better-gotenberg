@@ -48,15 +48,6 @@ const positiveInteger = v.pipe(v.number(), v.integer(), v.minValue(1));
 /** One stage the engine executes after conversion or merge (S34). */
 export type EngineStage = { op: string; [key: string]: unknown };
 
-/** The optimizer's five lossless passes; the engine runs an absent pass. */
-const optimizePassesSchema = v.object({
-	object_streams: v.optional(v.nullable(v.boolean())),
-	dedup: v.optional(v.nullable(v.boolean())),
-	recompress_images: v.optional(v.nullable(v.boolean())),
-	compress_streams: v.optional(v.nullable(v.boolean())),
-	subset_fonts: v.optional(v.nullable(v.boolean())),
-});
-
 /**
  * The `pdf_settings` row.
  *
@@ -69,9 +60,10 @@ export const pdfSettingsSchema = v.object({
 	filename_prefix: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
 	batch_size: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_BATCH_RECORDS)))),
 	timeout_seconds: v.optional(v.nullable(positiveInteger)),
-	color_mode: v.optional(v.nullable(v.picklist(['color', 'gray']))),
+	color_mode: v.optional(v.nullable(v.picklist(['color', 'gray', 'cmyk', 'rgb']))),
 	optimize: v.optional(v.nullable(v.boolean())),
-	optimize_passes: v.optional(v.nullable(optimizePassesSchema)),
+	// Any stored shape is accepted: `activePasses` reads it, so it never stops a generation.
+	optimize_passes: v.optional(v.unknown()),
 });
 
 export type PdfSettings = v.InferOutput<typeof pdfSettingsSchema>;
@@ -84,9 +76,8 @@ const SETTINGS_REQUIREMENTS: Record<string, string> = {
 	filename_prefix: 'it must be text of at most 64 characters',
 	batch_size: `it must be a positive whole number no greater than ${MAX_BATCH_RECORDS}`,
 	timeout_seconds: 'it must be a positive whole number',
-	color_mode: 'it must be "color" or "gray"',
+	color_mode: 'it must be "color", "gray", "cmyk" or "rgb"',
 	optimize: 'it must be true or false',
-	optimize_passes: 'each pass must be true or false',
 };
 
 /** Parses the settings row, or refuses it with the first invalid field path named. */
@@ -101,6 +92,16 @@ export function parsePdfSettings(input: unknown): PdfSettings {
 }
 
 // #endregion
+
+/**
+ * A language tag as `<html lang>` and the PDF take it: language, optional script, region
+ * and variants (`es`, `es-MX`, `zh-Hant-TW`). The Studio field validation uses the same source.
+ */
+export const LANGUAGE_TAG_PATTERN = '^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?(-([A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*$';
+
+export function isLanguageTag(value: string): boolean {
+	return new RegExp(LANGUAGE_TAG_PATTERN).test(value);
+}
 
 // #region Gotenberg payload
 

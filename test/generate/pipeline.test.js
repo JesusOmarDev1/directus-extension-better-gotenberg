@@ -875,8 +875,6 @@ test('S33: a malformed quality setting is refused at the settings boundary befor
 	const cases = [
 		{ override: { color_mode: 'sepia' }, field: /color_mode/ },
 		{ override: { optimize: 'yes' }, field: /optimize/ },
-		{ override: { optimize_passes: 'all' }, field: /optimize_passes/ },
-		{ override: { optimize_passes: { dedup: 'si' } }, field: /optimize_passes\.dedup/ },
 	];
 
 	for (const { override, field } of cases) {

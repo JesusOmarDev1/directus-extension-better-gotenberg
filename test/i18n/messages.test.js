@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 import { DEFAULT_LOCALE, enUS, esMX, resolveLocale, SUPPORTED_LOCALES, t } from '../../src/shared/i18n/index.ts';
 
@@ -306,18 +307,29 @@ test('S52: the mobile preview sidebar copy is catalogued in both locales and kee
 	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
 });
 
+test('S11: the short fit labels shown on phones are catalogued in both locales', () => {
+	for (const key of ['interface.fit_page_short', 'interface.fit_width_short']) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
+	}
+
+	assert.equal(t('en-US', 'interface.fit_page_short'), 'Page');
+	assert.equal(t('es-MX', 'interface.fit_page_short'), 'Página');
+	assert.equal(t('en-US', 'interface.fit_width_short'), 'Width');
+	assert.equal(t('es-MX', 'interface.fit_width_short'), 'Ancho');
+});
+
 test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 	const keys = [
 		'layout.pdf.title',
 		'layout.pdf.hint',
-		'layout.pdf.selected',
+		'layout.pdf.status_single',
+		'layout.pdf.status_many',
 		'layout.pdf.merge',
 		'layout.pdf.zip',
 		'layout.pdf.zip_hint',
 		'layout.pdf.failed',
-		'layout.pdf.output_single',
-		'layout.pdf.output_merged',
-		'layout.pdf.output_zip',
 		'layout.pdf.batch_too_large',
 	];
 
@@ -327,10 +339,11 @@ test('S18: collection sidebar copy is catalogued in es-MX and en-US', () => {
 		if (key !== 'layout.pdf.title') assert.notEqual(t('es-MX', key), t('en-US', key), `${key} has a Spanish translation`);
 	}
 
-	assert.equal(t('es-MX', 'layout.pdf.title'), 'Configuración PDF');
+	assert.equal(t('es-MX', 'layout.pdf.title'), 'Acciones PDF Studio');
+	assert.equal(t('en-US', 'layout.pdf.title'), 'PDF Studio actions');
 	assert.equal(t('es-MX', 'layout.pdf.merge'), 'Combinar y descargar PDF');
 	assert.equal(t('es-MX', 'layout.pdf.zip'), 'Descargar ZIP');
-	assert.match(t('en-US', 'layout.pdf.output_zip', { count: 4 }), /4 documents/);
+	assert.match(t('en-US', 'layout.pdf.status_many', { count: 4 }), /4 in a ZIP/);
 	assert.match(t('es-MX', 'layout.pdf.batch_too_large', { count: 101, maximum: 100 }), /101.*100/);
 
 	for (const removed of [
@@ -384,6 +397,57 @@ test('S1: the cumulative PDF budget diagnostic is localized and actionable', () 
 	assert.equal(t('fr-FR', 'batch.too.large.output', { maximum: 128 }), english, 'unknown locales fall back to en-US');
 	assert.ok('batch.too.large.output' in enUS);
 	assert.ok('batch.too.large.output' in esMX);
+});
+
+test('S7: the thumbnail preview copy is catalogued in both locales', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const keys = [
+		'interface.show_thumbnails',
+		'interface.thumbnails',
+		'interface.go_to_page',
+		'interface.preview_generating',
+		'interface.retry',
+		'interface.preview_fit',
+		'interface.preview_zoom',
+		'interface.preview_document',
+	];
+
+	for (const key of keys) {
+		assert.ok(key in enUS, `${key} exists in en-US`);
+		assert.ok(key in esMX, `${key} exists in es-MX`);
+		assert.ok(enUS[key].trim() !== '', `${key} has English copy`);
+		assert.ok(esMX[key].trim() !== '', `${key} has Spanish copy`);
+		assert.equal(t('fr-FR', key), t('en-US', key), `${key} falls back to en-US`);
+		// `interface.preview_zoom` is the artboard's own label and reads the same in both.
+		if (key !== 'interface.preview_zoom') {
+			assert.notEqual(t('es-MX', key, { page: 3 }), t('en-US', key, { page: 3 }), `${key} has a Spanish translation`);
+		}
+	}
+
+	assert.equal(t('en-US', 'interface.preview_zoom'), 'Zoom');
+	assert.equal(t('es-MX', 'interface.preview_zoom'), 'Zoom');
+	assert.equal(t('en-US', 'interface.preview_fit'), 'Fit');
+	assert.equal(t('es-MX', 'interface.preview_fit'), 'Ajuste');
+	assert.equal(t('en-US', 'interface.thumbnails'), 'Thumbnails');
+	assert.equal(t('es-MX', 'interface.thumbnails'), 'Miniaturas');
+
+	assert.equal(t('en-US', 'interface.show_thumbnails'), 'Show thumbnails');
+	assert.equal(t('es-MX', 'interface.show_thumbnails'), 'Mostrar miniaturas');
+	assert.equal(t('en-US', 'interface.preview_generating'), 'Generating preview…');
+	assert.equal(t('es-MX', 'interface.preview_generating'), 'Generando vista previa…');
+	assert.equal(t('en-US', 'interface.retry'), 'Retry');
+	assert.equal(t('es-MX', 'interface.retry'), 'Reintentar');
+	assert.equal(t('en-US', 'interface.go_to_page', { page: 3 }), 'Go to page 3');
+	assert.equal(t('es-MX', 'interface.go_to_page', { page: 3 }), 'Ir a la página 3');
+
+	// Every catalog key the item preview renders exists in both locales.
+	const referenced = [...new Set([...component.matchAll(/interface\.[a-z_]+/g)].map((match) => match[0]))];
+	assert.ok(referenced.length > 0);
+	for (const key of referenced) {
+		assert.ok(key in enUS, `${key} is catalogued in en-US`);
+		assert.ok(key in esMX, `${key} is catalogued in es-MX`);
+		assert.ok(esMX[key].trim() !== '', `${key} has Spanish copy`);
+	}
 });
 
 test('S3: the collection template selector keeps the shared template-list copy in both catalogs', () => {

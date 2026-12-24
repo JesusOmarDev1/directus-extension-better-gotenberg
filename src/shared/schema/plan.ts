@@ -167,7 +167,7 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 		};
 	}
 
-	if (!system && desired.interface && existing.interface !== desired.interface) {
+	if (!system && desired.interface && existing.interface !== desired.interface && existing.interface !== (desired.retiredInterface ?? desired.interface)) {
 		return {
 			collection,
 			field: desired.field,
@@ -212,6 +212,10 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 		note: existing.note,
 		translations,
 		...(conditions !== undefined ? { conditions } : {}),
+		...(desired.validation ? {
+			validation: existing.validation ?? desired.validation,
+			validationMessage: existing.validationMessage ?? (existing.validation ? null : desired.validationMessage),
+		} : {}),
 		searchable: desired.searchable ?? existing.searchable,
 		hidden: desired.hidden ?? existing.hidden,
 		readonly: desired.readonly ?? existing.readonly,
@@ -280,6 +284,11 @@ function sameFieldMeta(definition: DesiredField, existing: FieldSnapshot): boole
 
 	if (!sameJson(existing.options ?? null, definition.options ?? null)) return false;
 	if (!sameJson(existingConditions(existing), definition.conditions ?? null)) return false;
+	if (definition.validation !== undefined) {
+		if (!sameJson(existing.validation ?? null, definition.validation)) return false;
+		if ((definition.validationMessage ?? null) !== (existing.validationMessage ?? null)) return false;
+	}
+
 	if ((definition.note ?? null) !== (existing.note ?? null)) return false;
 	if ((definition.width ?? null) !== (existing.width ?? null)) return false;
 	if ((definition.sort ?? null) !== (existing.sort ?? null)) return false;

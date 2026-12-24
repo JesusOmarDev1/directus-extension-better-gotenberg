@@ -13,13 +13,7 @@ const SETTINGS_DEFAULTS = {
 	timeout_seconds: 30,
 	color_mode: 'color',
 	optimize: true,
-	optimize_passes: {
-		object_streams: true,
-		dedup: true,
-		recompress_images: false,
-		compress_streams: true,
-		subset_fonts: false,
-	},
+	optimize_passes: ['object_streams', 'dedup', 'compress_streams'],
 };
 
 /**
@@ -40,6 +34,9 @@ function installedSnapshot() {
 				options: field.options ?? null,
 				note: field.note ?? null,
 				translations: field.translations ?? null,
+				conditions: field.conditions ?? null,
+				validation: field.validation ?? null,
+				validationMessage: field.validationMessage ?? null,
 				searchable: field.searchable ?? true,
 				hidden: field.hidden ?? false,
 				readonly: field.readonly ?? false,
@@ -145,6 +142,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 
 	assert.deepEqual(fields.pdf_templates, [
 		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'theme', 'logo',
+		'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_themes, [
@@ -175,7 +173,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 35, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 40, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',
@@ -538,7 +536,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'theme', 'logo', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'theme', 'logo', 'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 
@@ -891,6 +889,8 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 	assert.deepEqual(colorMode.options?.choices, [
 		{ text: '$t:pdf_studio.field.settings.color_mode.color', value: 'color' },
 		{ text: '$t:pdf_studio.field.settings.color_mode.gray', value: 'gray' },
+		{ text: '$t:pdf_studio.field.settings.color_mode.cmyk', value: 'cmyk' },
+		{ text: '$t:pdf_studio.field.settings.color_mode.rgb', value: 'rgb' },
 	]);
 	assert.equal(colorMode.note, '$t:pdf_studio.field.settings.color_mode.note');
 
@@ -902,13 +902,11 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 	assert.equal(optimize.note, '$t:pdf_studio.field.settings.optimize.note');
 
 	assert.equal(passes.type, 'json');
-	assert.equal(passes.interface, 'input-code');
-	assert.equal(passes.options?.language, 'json');
+	assert.equal(passes.interface, 'select-multiple-checkbox');
 	assert.equal(passes.nullable, true);
 	assert.equal(passes.searchable, false);
 	assert.equal(passes.defaultValue, null);
 	assert.equal(passes.note, '$t:pdf_studio.field.settings.optimize_passes.note');
-	assert.equal(passes.options?.placeholder, '$t:pdf_studio.field.settings.optimize_passes.placeholder');
 
 	const labels = {
 		color_mode: ['Modo de color', 'Color mode'],
@@ -941,8 +939,8 @@ test('S33: pdf_settings carries color_mode, optimize and optimize_passes with bi
 		}
 	}
 
-	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'es-MX')?.value, 'Blanco/Negro');
-	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'en-US')?.value, 'White/Black');
+	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'es-MX')?.value, 'Grises');
+	assert.equal(TRANSLATION_STRINGS.find((row) => row.key === 'pdf_studio.field.settings.color_mode.gray' && row.language === 'en-US')?.value, 'Gray');
 });
 
 test('S1: a clean install seeds the default pdf_settings row alongside the nine presets', () => {

@@ -215,7 +215,7 @@ test('S4: an unreachable engine reports the cause without the request body', asy
 });
 
 test('S4: the merge stage is reported with its own label', async () => {
-	const { http } = fakeHttp(() => ({ status: 503, ok: false, traceId: null, bytes: new Uint8Array(), message: 'unavailable' }));
+	const { http } = fakeHttp(() => ({ status: 500, ok: false, traceId: null, bytes: new Uint8Array(), message: 'unavailable' }));
 
 	await assert.rejects(
 		() => mergePdfs({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, files: [{ name: '0001.pdf', bytes: pdfBytes() }] }),
@@ -481,4 +481,25 @@ test('S1: an engine answer over the 64 MiB bound becomes a neutral engine failur
 
 	assert.equal(reads, 0, 'the declared size is refused before reading the body');
 	assert.equal(cancelled, 1, 'the reader is cancelled on overflow');
+});
+
+test('S30: a 429 or 503 answer is a distinct retryable failure that quotes nothing from the engine or settings', async () => {
+	const baseUrl = 'http://user:SECRET@engine.internal:3000';
+
+	for (const status of [429, 503]) {
+		const answer = () => ({ status, ok: false, traceId: 'trace-busy', bytes: new Uint8Array(), message: 'queue full at /srv/engine' });
+		const merge = (locale) => mergePdfs({ http: fakeHttp(answer).http, baseUrl, timeoutMs: 1000, files: [{ name: '0001.pdf', bytes: pdfBytes('a') }], locale });
+
+		for (const run of [(locale) => convert(fakeHttp(answer).http, { baseUrl, locale }), merge]) {
+			const english = await rejection(() => run());
+			const spanish = await rejection(() => run('es-MX'));
+
+			assert.equal(english.code, 'PDF_STUDIO_ENGINE_BUSY', String(status));
+			assert.equal(english.message, 'The PDF generator is busy or the document took too long. No file was generated. Try again in a moment.');
+			assert.equal(spanish.code, english.code);
+			assert.equal(spanish.message, 'El generador de PDF está ocupado o el documento tardó demasiado. No se generó ningún archivo. Vuelve a intentarlo en unos momentos.');
+			// Only the server log keeps what identifies the engine's answer.
+			assert.equal(english.name, `PdfStudioError [engine:${status} trace:trace-busy]`);
+		}
+	}
 });

@@ -19,6 +19,12 @@ export type TemplateRow = {
 	theme: string | number | null;
 	/** Optional template logo, a native Directus Files UUID (S1, S2). */
 	logo: string | null;
+	/** Tagged PDF, off unless true (S29). */
+	pdf_tagged?: boolean | null;
+	/** Outline from the headings; implies tagging (S29). */
+	pdf_bookmarks?: boolean | null;
+	/** Language tag of the document; empty means none (S29). */
+	pdf_language?: string | null;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */

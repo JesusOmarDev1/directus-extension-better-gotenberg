@@ -117,6 +117,10 @@ function fakeDirectus(initial = {}) {
 				}
 			},
 
+			async migrateOptimizePasses() {
+				return 0;
+			},
+
 			async ensureThemeDeleteRestricted() {
 				if (failOn === 'ensureThemeDeleteRestricted') throw new Error(failure);
 			},
@@ -134,6 +138,9 @@ function fieldState(field) {
 		options: field.options ?? null,
 		note: field.note ?? null,
 		translations: field.translations ?? null,
+		conditions: field.conditions ?? null,
+		validation: field.validation ?? null,
+		validationMessage: field.validationMessage ?? null,
 		searchable: field.searchable ?? true,
 		hidden: field.hidden ?? false,
 		readonly: field.readonly ?? false,
@@ -186,13 +193,7 @@ const SETTINGS_DEFAULTS = {
 	timeout_seconds: 30,
 	color_mode: 'color',
 	optimize: true,
-	optimize_passes: {
-		object_streams: true,
-		dedup: true,
-		recompress_images: false,
-		compress_streams: true,
-		subset_fonts: false,
-	},
+	optimize_passes: ['object_streams', 'dedup', 'compress_streams'],
 };
 
 function captureLogger() {
@@ -670,7 +671,7 @@ test('S33: an existing pdf_settings gains the quality fields additively and the 
 	assert.equal(fields.color_mode.interface, 'select-radio');
 	assert.equal(fields.color_mode.nullable, true);
 	assert.equal(fields.optimize.type, 'boolean');
-	assert.equal(fields.optimize_passes.interface, 'input-code');
+	assert.equal(fields.optimize_passes.interface, 'select-multiple-checkbox');
 	assert.deepEqual(directus.state.items.pdf_settings, before, 'the existing settings row is untouched');
 	assert.equal(isReady(), true);
 

@@ -76,6 +76,7 @@ export function recordUnreadable(total: number, missing: readonly string[], loca
 	return new PdfStudioError(
 		'PDF_STUDIO_RECORD_UNREADABLE',
 		t(locale, 'records.unreadable', { missing: missing.length, total, list: missing.join(', ') }),
+		missing,
 	);
 }
 
@@ -123,6 +124,19 @@ export function assetInvalid(detail: string, locale?: string | null): PdfStudioE
  */
 export function engineFailed(detail: string, locale?: string | null): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_ENGINE_FAILED', t(locale, 'engine.failed', { detail }));
+}
+
+/**
+ * The engine answered 429 (its queue is full) or 503 (unavailable, or its own time limit
+ * ran out), so trying again may work and neither cause is claimed. Nothing the engine sent
+ * reaches the message; `cause` is kept only in the error name, which the endpoint logs.
+ */
+export function engineBusy(cause: string, locale?: string | null): PdfStudioError {
+	const error = new PdfStudioError('PDF_STUDIO_ENGINE_BUSY', t(locale, 'engine.busy'));
+
+	error.name = `PdfStudioError [engine:${cause}]`;
+
+	return error;
 }
 
 /** The engine did not answer in time. */

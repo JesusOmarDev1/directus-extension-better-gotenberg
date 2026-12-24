@@ -36,6 +36,8 @@ export type FieldSnapshot = {
 	note?: string | null;
 	translations?: readonly FieldTranslation[] | null;
 	conditions?: readonly FieldCondition[] | null;
+	validation?: Record<string, unknown> | null;
+	validationMessage?: string | null;
 	searchable?: boolean;
 	hidden?: boolean;
 	readonly?: boolean;
@@ -79,6 +81,11 @@ export type DesiredField = {
 	type: string;
 	/** Studio interface the field must expose, for example `input-code`. */
 	interface?: string;
+	/** An interface an earlier release created this field with; it is adopted, not a conflict. */
+	retiredInterface?: string;
+	/** Directus field validation; an existing rule and message are the operator's. */
+	validation?: Record<string, unknown>;
+	validationMessage?: string | null;
 	options?: Record<string, unknown>;
 	special?: readonly string[];
 	/** Seeded note for a new field; an existing field keeps the operator's note. */
@@ -96,6 +103,8 @@ export type DesiredField = {
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
 	width?: string | null;
+	/** The group field this one is created inside; an existing field stays where the operator put it. */
+	group?: string;
 	/** Explicit Directus field order, used to place managed fields deterministically. */
 	sort?: number;
 };

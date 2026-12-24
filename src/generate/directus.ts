@@ -222,6 +222,9 @@ function toTemplate(row: unknown): TemplateRow | null {
 		css: text(record.css),
 		theme: (record.theme as string | number | null) ?? null,
 		logo: optionalId(record.logo),
+		pdf_tagged: record.pdf_tagged === true,
+		pdf_bookmarks: record.pdf_bookmarks === true,
+		pdf_language: text(record.pdf_language),
 	};
 }
 

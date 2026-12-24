@@ -5,7 +5,7 @@ import endpoint, { mountEndpoint } from '../../src/endpoint/index.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { emptyFonts, fakeHttp, pdfBytes } from '../generate/support.js';
 
-const ROUTES = ['/preview/:collection/:id', '/document/:collection/:id', '/document/:collection'];
+const ROUTES = ['/preview/:collection/:id', '/thumbnail/:id', '/document/:collection/:id', '/document/:collection'];
 
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 
