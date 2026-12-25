@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createDataPort } from '../../src/generate/directus.ts';
 import { createAccountableDataPort } from '../../src/generate/accountable.ts';
+import { createRecordRenderer } from '../../src/generate/record.ts';
 
 /**
  * A stand-in for the host's `ItemsService`: it records the collection and options it
@@ -372,32 +373,46 @@ test('S3/S4: looped lists are read without the host row limit', async () => {
 	assert.deepEqual(fake.queries[0].query, { ...BASE_QUERY, deep: { lines: { _limit: -1, taxes: { _limit: -1 } } } });
 });
 
-test('S5: a deep field the host refuses is named instead of making every record unreadable', async () => {
+test('S5: a refused deep query answers base rows, keeping the limit, and only evaluated markers fail', async () => {
 	const { context } = fakeContext({ schema: SCHEMA });
-	const refusal = 'You don\'t have permission to access field "secret" in collection "addresses" or it does not exist. Queried in "customer.address".';
+	const row = { id: 'a', customer: { name: 'N', address: 5 }, lines: [] };
+	let queries = [];
 	const port = (rows) => {
 		context.services.ItemsService = class {
 			async readMany(keys, query) {
-				if (query.fields.length > 2) throw Object.assign(new Error(refusal), { code: 'FORBIDDEN' });
+				queries.push(query);
+				if (query.fields.length > 2) throw Object.assign(new Error('no'), { code: 'FORBIDDEN' });
 
 				return rows;
 			}
 		};
 		return createDataPort(context);
 	};
-	const deep = reads(['customer.address.secret']);
+	const deep = reads(['customer.address.secret'], ['customer.orders']);
+	const [record] = await port([row]).readRecords('invoices', ['a'], deep);
 
-	await assert.rejects(() => port([{ id: 'a' }]).readRecords('invoices', ['a'], deep), (error) => {
-		assert.equal(error.code, 'PDF_STUDIO_FIELD_UNAVAILABLE');
-		assert.match(error.message, /field "secret" in collection "addresses"/);
-		assert.match(error.message, /customer\.address/);
-		assert.doesNotMatch(error.message, /\.\./);
-		return true;
-	});
-	// The read is refused for the whole selection, so no single record is blamed.
-	await assert.rejects(() => port([{ id: 'a' }]).readRecords('invoices', ['a', 'b'], deep), /record a, b:/);
-	// Records that are unreadable even with the base query keep the existing answer.
+	assert.deepEqual(queries[1], { ...BASE_QUERY, deep: { customer: { orders: { _limit: -1 } } } });
 	assert.deepEqual(await port([]).readRecords('invoices', ['a'], deep), [null]);
+
+	const render = (parts) => createRecordRenderer(
+		{ html: '', headerHtml: null, footerHtml: null, watermark: null, logo: null, ...parts },
+		{ watermark: true },
+	)(record, 'a');
+	const marker = '{{ $customer.address.secret }}';
+
+	assert.equal(render({ html: `{{#if $lines}}${marker}{{/if}}ok` }).renderedHtml, 'ok');
+	for (const parts of [
+		{ html: marker },
+		{ html: '{{#if $customer.address.secret}}x{{/if}}' },
+		{ html: '{{#each $customer.address.secret}}x{{/each}}' },
+		{ html: `{{#each $lines}}x{{else}}${marker}{{/each}}` },
+		{ html: `{{#each $lines padTo=1}}x{{blank}}${marker}{{/each}}` },
+		{ headerHtml: marker },
+		{ footerHtml: marker },
+		{ watermark: marker },
+	]) {
+		assert.throws(() => render(parts), { code: 'PDF_STUDIO_FIELD_UNAVAILABLE' }, JSON.stringify(parts));
+	}
 });
 
 test('S2: the accountable port hands the template reads to the requester read', async () => {

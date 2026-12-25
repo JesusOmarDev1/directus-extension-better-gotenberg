@@ -104,10 +104,11 @@ A second relation, or more:
 ```
 
 - A field the collection does not have fails at its marker with `PDF_STUDIO_FIELD_UNAVAILABLE`.
-  A field hidden from the user on a deeper path gives the same code, quoting Directus, which
-  names the field and the path; this happens even if the marker sits in a branch that is not
-  taken. When a whole related collection is not readable, the relation arrives as its bare key
-  and the path fails at its marker.
+  A field hidden from the user on a deeper path gives the same code only if the template
+  evaluates it. No deeper field is read in that case, so evaluating any path past the first
+  relation hop fails too, and a relation such as `{{ $customer.address }}` prints its key.
+  When a whole related collection is not readable, the relation arrives as its bare key and the
+  path fails at its marker.
 - A relation that is also read deeper is an object: with `{{ $customer.address.city }}` in the
   template, `{{ $customer.address }}` can be tested with `{{#if}}` but no longer prints.
 

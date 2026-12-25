@@ -1,6 +1,5 @@
 import { narrowedPasses } from '../shared/passes.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
-import { fieldUnavailable } from './diagnostics.ts';
 import type { TemplateReads } from '../render/index.ts';
 import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
@@ -233,16 +232,9 @@ export function createDataPort(context: DataContext): DataPort {
 				rows = await service.readMany(ids, query);
 			} catch (error) {
 				if (!isForbidden(error)) throw error;
-				rows = [];
-
-				// The host refuses the whole query over one unknown or hidden deep field. When
-				// the records themselves are readable, the host's message names that field.
-				if ((query.fields.length > base.fields.length || query.deep) && (await read(base)).length > 0) {
-					const reason = (error as Error).message.replace(/\.$/, '');
-
-					// One query serves the whole selection, so no single record is blamed.
-					throw fieldUnavailable(ids.join(', '), new Error(reason));
-				}
+				// One unknown or hidden deep field refuses the whole query, even one in a branch never
+				// taken. Read without the deeper fields; the renderer fails on a marker that needs one.
+				rows = await read({ ...base, ...(query.deep && { deep: query.deep }) });
 			}
 
 			const byKey = new Map<string, RecordRow>();
