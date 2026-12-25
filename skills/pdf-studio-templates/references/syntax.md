@@ -24,7 +24,22 @@ Applies to `html`, `header_html`, `footer_html` and `pdf_watermark`. Paths are c
 {{#if $paid}}<p>Paid</p>{{/if}}
 ```
 
-Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There are no comparisons (`==`, `>`), `else if` or negation; use `{{else}}`.
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation, parentheses or arithmetic.
+
+## Comparisons
+
+```html body
+{{#if $paid == false and $total > 0}}<p>Due: {{ $total }}</p>{{/if}}
+{{#if $number == 'OS-104' or $notes == null}}<p>{{ $number }}</p>{{/if}}
+<ul>{{#each $lines}}{{#if @item.quantity >= 2}}<li>{{ @item.product }}</li>{{/if}}{{/each}}</ul>
+{{#if $customer != null and $customer.name != ""}}<p>{{ $customer.name }}</p>{{/if}}
+```
+
+- `== != > >= < <=`, joined with `and` / `or` (`and` first). Operands: `$path`, `@item.path`, a quoted string, a number, `true`, `false`, `null`.
+- Numbers and numeric strings (decimal fields) compare as exact decimals: `"5" == 5`.
+- Other text is case-sensitive; ordering two strings is character by character, so ISO dates work.
+- `null` equals only `null`, booleans only booleans; neither is ordered. A list or object compares only with `null`.
+- Evaluation stops early; a missing or unreadable field that is read is an error.
 
 ## Loops
 

@@ -1,3 +1,4 @@
+import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
 import { parseTemplate } from './syntax.ts';
@@ -98,7 +99,8 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 
 			case 'if': {
 				const inner: Scope = { ...scope, block: node.block };
-				const branch = isPresent(resolveValue(node.path, inner, node)) ? node.consequent : (node.alternate ?? []);
+				const holds = evaluateCondition(node.condition, (path) => resolveValue(path, inner, node), node);
+				const branch = holds ? node.consequent : (node.alternate ?? []);
 
 				html += renderNodes(branch, inner);
 				break;
@@ -177,15 +179,6 @@ function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition)
 	}
 
 	return value;
-}
-
-/** The presence list of the approved contract. */
-function isPresent(value: unknown): boolean {
-	if (value === null || value === undefined || value === false || value === '') return false;
-	if (typeof value === 'string') return value.trim() !== '';
-	if (Array.isArray(value)) return value.length > 0;
-
-	return true;
 }
 
 /** The one fixed decorative logo element; its source is escaped like any attribute. */

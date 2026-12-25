@@ -1,12 +1,14 @@
 import { TemplateError, TEMPLATE_SYNTAX } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
+import { conditionEnd, parseCondition } from './conditions.ts';
+import type { Condition } from './conditions.ts';
 
 /**
  * The approved marker contract:
  *
  * - `{{ $field }}` reads the selected record; a dot walks into nested values.
  * - `{{ @item.field }}` reads the related item of the enclosing `#each` body.
- * - `{{#if <path>}}…{{else}}…{{/if}}` and `{{#each <path>}}…{{else}}…{{/each}}`.
+ * - `{{#if <condition>}}…{{else}}…{{/if}}` (see `conditions.ts`) and `{{#each <path>}}…{{else}}…{{/each}}`.
  * - Loops nest one level; inside the inner loop `@item` is the innermost element.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
  *   `N - items` times after the real rows, and never truncates a real item.
@@ -38,7 +40,7 @@ export type LogoNode = { kind: 'logo' };
 
 export type IfNode = {
 	kind: 'if';
-	path: ValuePath;
+	condition: Condition;
 	/** 1-based number of the block in source order, counting every block. */
 	block: number;
 	line: number;
@@ -143,12 +145,12 @@ export function parseTemplate(source: string): TemplateNode[] {
 		const [kind, ...args] = spec.split(/\s+/).filter((part) => part.length > 0);
 
 		if (kind === 'if') {
-			if (args.length !== 1) throw new TemplateError(TEMPLATE_SYNTAX, 'the if block needs a path', position);
+			if (args.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'the if block needs a path', position);
 
 			blockCount += 1;
 			const node: IfNode = {
 				kind: 'if',
-				path: readPath(args[0], position),
+				condition: parseCondition(spec.slice(kind.length), (text) => readPath(text, position), position),
 				block: blockCount,
 				line: position.line,
 				column: position.column,
@@ -372,7 +374,10 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (char === '{' && source[cursor + 1] === '{') {
 			flushText(cursor);
 
-			const close = source.indexOf('}}', cursor + 2);
+			// A quoted `}}` in a condition does not end its marker.
+			const condition = /\s*#if\s/y;
+			condition.lastIndex = cursor + 2;
+			const close = condition.test(source) ? conditionEnd(source, cursor + 2) : source.indexOf('}}', cursor + 2);
 
 			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed marker', positionAt(cursor));
 

@@ -199,7 +199,38 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   {{#if $value}}shown{{/if}}
   ```
 
-- The condition accepts a dotted path.
+- The condition accepts a dotted path, or comparisons.
+
+### Comparisons
+
+```html
+{{#if $status == "paid"}}Paid{{/if}}
+{{#if $status == "paid" and $total > 0}}Paid {{ $total }}{{else}}Pending{{/if}}
+{{#each $lines}}{{#if @item.quantity >= 10 or @item.product == 'Gift'}}{{ @item.product }};{{/if}}{{/each}}
+{{#if $customer != null and $customer.name != ""}}{{ $customer.name }}{{/if}}
+```
+
+- Operators: `==`, `!=`, `>`, `>=`, `<`, `<=`. Join tests with `and` and `or`; `and` binds tighter.
+- Operands: `$path`, `@item.path` inside a loop, a string in double or single quotes, a number
+  (`-12.50`), `true`, `false` or `null`. A string stays on one line and has no escapes: to hold one
+  kind of quote, wrap it in the other. It may contain `and`, `>` or `}}`.
+- A path on its own, also next to `and` / `or`, follows the presence rule above.
+- **Numbers**: when both sides are numbers or numeric strings (digits, an optional leading `-` and
+  decimal part), they compare as exact decimals, so `"5" == 5` and `"1250.50" == 1250.5` hold.
+  This applies to two strings too: `"007" == "7"` holds.
+- **Text**: otherwise `==` and `!=` compare exactly, case and spaces included. `>`, `<` and the
+  like order two strings character by character, which orders ISO dates written the same way
+  (`$date >= "2026-01-01"`); time zones are not converted.
+- **`null`** equals only `null` (an empty string is not `null`). **Booleans** equal only booleans
+  (`"true" == true` does not hold). Ordering `null`, a boolean, or a number against other text is
+  false.
+- A list or an object can only be compared with `null`; anything else is a template error.
+- Tests are read left to right and stop as soon as the result is known. A missing or unreadable
+  field that is read is an error, never false; `null == null` needs the field to exist.
+- Every path in a condition is requested with the record, also one that is never reached.
+- There are no parentheses, no negation and no arithmetic.
+- `&gt;`, `&lt;`, `&quot;`, `&#39;` and `&amp;`, as an HTML editor may store them, are read as the
+  characters they stand for, also inside a string.
 
 ### Loops
 
@@ -290,6 +321,8 @@ A template is validated **before any record is read**, so a structural mistake c
 - `{{blank}}` outside a loop with `padTo`;
 - a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
+- an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value
+  on its own, or two tests without `and` / `or`;
 - a marker with no field name (`{{ $ }}`);
 - `{{logo}}` inside a `<style>` element;
 - a block that opens or closes a `<style>` element without containing all of it;

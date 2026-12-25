@@ -203,6 +203,7 @@ This is a complete template, and the exact fixture the tests render:
 | `{{ $customer.name }}` | Nested value, same scope; longer paths follow further relations. |
 | `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
+| `{{#if $status == "paid" and $total > 0}}…{{/if}}` | Compares values (`== != > >= < <=`, `and`, `or`); see [Comparisons](docs/template-syntax.md#comparisons). |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
 | `{{#each $tags}}{{ @item.tags_id.name }}{{/each}}` | Many-to-many: the target's field through the junction. |
 | `{{#each $lines}}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}` | One nested loop; `@item` is the innermost item. |
