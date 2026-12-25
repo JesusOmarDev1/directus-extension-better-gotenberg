@@ -304,6 +304,8 @@ export async function requestItemDocument(
 		action: ItemAction;
 		/** The resolved UI locale, sent as `Directus-Locale` (S22). */
 		locale?: string | null;
+		/** Cancels the request, which also stops the server's work (S18). */
+		signal?: AbortSignal;
 	},
 ): Promise<{ response: ApiResponse }> {
 	if (!request.id || request.id === '+') throw new ItemActionError('unsaved');
@@ -315,6 +317,7 @@ export async function requestItemDocument(
 		const response = await api.get(url, {
 			responseType: request.action === 'preview' ? 'text' : 'blob',
 			headers: { 'Directus-Locale': locale },
+			...(request.signal && { signal: request.signal }),
 		});
 
 		return { response };

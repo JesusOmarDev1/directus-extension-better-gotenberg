@@ -86,7 +86,11 @@ const selectedLabel = computed(() => {
 });
 const drawing = computed(() => ids.value.some((id) => thumbnails[id]?.status === 'loading'));
 /** Every picture failed because the generator did not answer. */
-const down = computed(() => ids.value.length > 0 && ids.value.every((id) => thumbnails[id]?.status === 'down'));
+const down = computed(() => {
+	const asked = ids.value.filter((id) => thumbnails[id] !== undefined);
+
+	return asked.length > 0 && asked.every((id) => thumbnails[id]?.status === 'down');
+});
 
 function themeLabel(id: number): string {
 	const name = themes.value.get(id);
@@ -118,7 +122,6 @@ function openPicker(): void {
 	draft.value = selected.value;
 	query.value = '';
 	open.value = true;
-	void store.load(ids.value);
 }
 
 function closePicker(): void {
@@ -134,10 +137,45 @@ function useDraft(): void {
 	closePicker();
 }
 
-function forget(): void {
-	store.release();
-	for (const id of Object.keys(thumbnails)) delete thumbnails[Number(id)];
+function forget(keep: readonly number[] = []): void {
+	for (const id of store.release(keep)) delete thumbnails[id];
 }
+
+/** Only the cards on screen ask for their picture (S22). */
+const cards = ref<HTMLElement | null>(null);
+let cardObserver: IntersectionObserver | null = null;
+
+function observeCards(): void {
+	cardObserver?.disconnect();
+	cardObserver = null;
+
+	if (!open.value || cards.value === null) return;
+
+	if (typeof IntersectionObserver === 'undefined') {
+		void store.load(matches.value.map((option) => option.value));
+
+		return;
+	}
+
+	cardObserver = new IntersectionObserver((entries) => {
+		const visible = entries.filter((entry) => entry.isIntersecting).map((entry) => Number((entry.target as HTMLElement).dataset.id));
+
+		if (visible.length > 0) void store.load(visible);
+	});
+	for (const card of cards.value.children) cardObserver.observe(card);
+}
+
+watch([cards, matches], observeCards, { flush: 'post' });
+watch(open, (isOpen) => {
+	if (isOpen) return;
+
+	cardObserver?.disconnect();
+	const chosen = selected.value === null ? [] : [selected.value];
+
+	forget(chosen);
+	// An unfinished picture of the chosen template was dropped with the rest.
+	void store.load(chosen);
+});
 
 async function load(collection: string): Promise<void> {
 	forget();
@@ -174,6 +212,7 @@ watch(selected, (id) => {
 	if (id !== null && ids.value.includes(id)) void store.load([id]);
 });
 onBeforeUnmount(forget);
+onBeforeUnmount(() => cardObserver?.disconnect());
 </script>
 
 <template>
@@ -220,8 +259,8 @@ onBeforeUnmount(forget);
 					{{ copy('interface.picker_no_results', { query }) }}
 					<template #append><v-button secondary @click="query = ''">{{ copy('interface.picker_clear_search') }}</v-button></template>
 				</v-info>
-				<div v-else class="cards" role="radiogroup" :aria-label="copy('interface.choose_template')">
-					<label v-for="option in matches" :key="option.value" class="card" :class="{ picked: draft === option.value }">
+				<div v-else ref="cards" class="cards" role="radiogroup" :aria-label="copy('interface.choose_template')">
+					<label v-for="option in matches" :key="option.value" :data-id="option.value" class="card" :class="{ picked: draft === option.value }">
 						<input v-model="draft" type="radio" name="pdf-studio-template" :value="option.value">
 						<span v-if="thumbnails[option.value]?.status === 'ready'" class="paper"><img :src="(thumbnails[option.value] as { url: string }).url" alt="" @load="frame"></span>
 						<v-skeleton-loader v-else-if="thumbnails[option.value]?.status === 'loading'" class="paper" type="block" />

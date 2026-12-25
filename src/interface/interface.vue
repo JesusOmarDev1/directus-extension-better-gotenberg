@@ -345,7 +345,7 @@ import './pdf-text-layer.css';
 import FailureState from '../shared/failure-state.vue';
 import { collectionConfigurationPath, isAdminUser, readApiFailure } from '../shared/failure.ts';
 import type { ApiFailure, FailureStores } from '../shared/failure.ts';
-import { findMatches, highlightMatches } from './search.ts';
+import { findMatches, highlightMatches, readSearchPages } from './search.ts';
 import type { SearchMatch, TextItem } from './search.ts';
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
@@ -416,6 +416,8 @@ export default defineComponent({
 		const searchPages = shallowRef<TextItem[][] | null>(null);
 		const searchReading = ref(false);
 		const searchFailed = ref(false);
+		/** True when the document holds more text than a search keeps (S24). */
+		const searchTruncated = ref(false);
 		const matches = shallowRef<SearchMatch[]>([]);
 		const matchIndex = ref(0);
 		/** Set while the stage still has to scroll to the current match, painted or not. */
@@ -462,7 +464,9 @@ export default defineComponent({
 				failed: 'interface.search_failed',
 				ready: null,
 			};
-			const key = notes[searchState.value];
+			const key = notes[searchState.value]
+				?? (searchTruncated.value ? 'interface.search_truncated' : null);
+			if (searchTruncated.value && searchState.value === 'no_results') return ui('interface.search_truncated');
 
 			return key ? ui(key) : '';
 		});
@@ -497,6 +501,8 @@ export default defineComponent({
 		let previewRequestId = 0;
 		/** Incremented on every action run, record change or unmount so late outcomes are ignored. */
 		let actionRequestId = 0;
+		/** Cancels the request in flight when its preview, record or component goes away (S18). */
+		let runController: AbortController | null = null;
 		/** Incremented whenever the document is replaced or destroyed; late paints are dropped. */
 		let renderToken = 0;
 		let rotationPending = false;
@@ -703,15 +709,15 @@ export default defineComponent({
 			searchFailed.value = false;
 
 			try {
-				const read: TextItem[][] = [];
+				const read = await readSearchPages(
+					pageCount.value,
+					(page) => engine.text(page),
+					() => token === renderToken && engine === pdfEngine,
+				);
+				if (!read) return;
 
-				for (let page = 1; page <= pageCount.value; page += 1) {
-					const items = await engine.text(page);
-					if (token !== renderToken || engine !== pdfEngine) return;
-					read.push(items);
-				}
-
-				searchPages.value = read;
+				searchTruncated.value = read.truncated;
+				searchPages.value = read.pages;
 				searchReading.value = false;
 				updateMatches();
 			} catch {
@@ -747,6 +753,7 @@ export default defineComponent({
 			searchPages.value = null;
 			searchReading.value = false;
 			searchFailed.value = false;
+			searchTruncated.value = false;
 			matches.value = [];
 			matchIndex.value = 0;
 			revealPending = false;
@@ -1156,6 +1163,7 @@ export default defineComponent({
 		onBeforeUnmount(() => {
 			previewRequestId++;
 			actionRequestId += 1;
+			runController?.abort();
 			window.removeEventListener('resize', handleWindowResize);
 			compactQuery?.removeEventListener('change', handleCompactChange);
 			previewOpen.value = false;
@@ -1185,6 +1193,7 @@ export default defineComponent({
 		function closePreview(): void {
 			const element = dialog.value;
 			if (element?.open) element.close();
+			runController?.abort();
 			previewRequestId++;
 			previewOpen.value = false;
 			previewError.value = '';
@@ -1301,6 +1310,8 @@ export default defineComponent({
 		async function run(action: ItemAction): Promise<void> {
 			if (!ready.value || !actionsAvailable.value || loading.value) return;
 			const requestId = ++actionRequestId;
+			const controller = new AbortController();
+			runController = controller;
 			loading.value = true;
 			error.value = '';
 			status.value = action === 'preview' ? ui('interface.preview_generating') : ui('interface.generating_pdf');
@@ -1319,6 +1330,7 @@ export default defineComponent({
 					id: String(props.primaryKey),
 					action: 'download',
 					locale,
+					signal: controller.signal,
 				});
 				if (requestId !== actionRequestId) return;
 
@@ -1333,6 +1345,8 @@ export default defineComponent({
 				}
 			} catch (cause) {
 				if (requestId !== actionRequestId) return;
+				// A cancelled request is not a failure.
+				if (controller.signal.aborted) return;
 				error.value = messageFor(cause, action);
 				if (action === 'preview' && previewOpen.value) {
 					const read = cause instanceof ItemActionError ? await readApiFailure(cause.cause) : null;

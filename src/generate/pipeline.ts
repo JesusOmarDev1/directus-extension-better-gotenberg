@@ -1,14 +1,15 @@
 import { activePasses } from '../shared/passes.ts';
 import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
-import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
+import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS, MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS } from '../shared/limits.ts';
 import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { batchTooLarge, batchTooLargePdf, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
 import { createDocumentComposer } from './document.ts';
-import { loadFonts } from './fonts.ts';
+import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
+import { abortError, createSlots } from './slots.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
@@ -60,6 +61,8 @@ export type FontsDependencies = {
 	/** The directory to scan; `fonts` by default. */
 	root?: string;
 };
+
+const withConversionSlot = createSlots(MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS, 'conversion queue full');
 
 export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
 	const locale = request.locale;
@@ -117,11 +120,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const logo = template.logo?.dataUri ?? null;
 
-	let compose: ReturnType<typeof createDocumentComposer> | null = null;
-
-	const documents = records.map((record, index) => {
+	const rendered = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
-		const label = `record ${recordIdentifier}`;
 		const render = (nodes: CompiledTemplate): string => {
 			try {
 				return renderCompiledTemplate(nodes, record, { logo });
@@ -129,25 +129,35 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
 			}
 		};
-		const renderedHtml = render(compiled.body);
-		// A header or footer is optional and never blocks a run when it is empty (S10).
-		const headerHtml = compiled.header === null ? null : render(compiled.header);
-		const footerHtml = compiled.footer === null ? null : render(compiled.footer);
-
-		compose ??= createDocumentComposer({
-			templateCss: template.css,
-			themeCss: theme?.css ?? null,
-			fonts,
-			language: template.language,
-			locale,
-		});
 
 		return {
-			label,
-			name: internalName(index + 1, records.length),
-			...compose({ renderedHtml, headerHtml, footerHtml }),
+			label: `record ${recordIdentifier}`,
+			renderedHtml: render(compiled.body),
+			// A header or footer is optional and never blocks a run when it is empty (S10).
+			headerHtml: compiled.header === null ? null : render(compiled.header),
+			footerHtml: compiled.footer === null ? null : render(compiled.footer),
 		};
 	});
+
+	const themeCss = theme?.css ?? null;
+	const compose = createDocumentComposer({
+		templateCss: template.css,
+		themeCss,
+		// Only the families the documents name are uploaded (S19).
+		fonts: referencedFonts(fonts, [
+			template.css,
+			themeCss,
+			...rendered.flatMap((part) => [part.renderedHtml, part.headerHtml, part.footerHtml]),
+		]),
+		language: template.language,
+		locale,
+	});
+
+	const documents = rendered.map(({ label, ...body }, index) => ({
+		label,
+		name: internalName(index + 1, records.length),
+		...compose(body),
+	}));
 
 	const multiRecord = records.length > 1;
 	let accumulatedPdfBytes = 0;
@@ -187,6 +197,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			return bytes;
 		},
 		dependencies.signal,
+		locale,
 	);
 	const files: { name: string; bytes: Uint8Array }[] = documents.map((document, index) => ({
 		name: document.name,
@@ -288,6 +299,7 @@ async function convertDocuments<T>(
 	documents: readonly T[],
 	convert: (document: T, signal: AbortSignal) => Promise<Uint8Array>,
 	signal?: AbortSignal,
+	locale?: string | null,
 ): Promise<Uint8Array[]> {
 	const results = new Array<Uint8Array>(documents.length);
 	const state: { failed: boolean; error: unknown } = { failed: false, error: undefined };
@@ -308,7 +320,8 @@ async function convertDocuments<T>(
 			if (index >= documents.length) return;
 
 			try {
-				results[index] = await convert(documents[index] as T, cancellation.signal);
+				results[index] = await withConversionSlot(locale, cancellation.signal, () =>
+					convert(documents[index] as T, cancellation.signal));
 			} catch (error) {
 				if (!state.failed) {
 					state.failed = true;
@@ -330,10 +343,6 @@ async function convertDocuments<T>(
 	if (signal?.aborted === true) throw abortError();
 
 	return results;
-}
-
-function abortError(): Error {
-	return Object.assign(new Error('The request was aborted.'), { name: 'AbortError' });
 }
 
 function recordId(record: RecordRow, id: string | undefined, index: number): string {

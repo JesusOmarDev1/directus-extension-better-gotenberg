@@ -404,7 +404,11 @@ test('S10: a null header and footer do not block generation', async () => {
 test('S13: the font tree is scanned once per run and sent with every document', async () => {
 	const fonts = fakeFontTree({ inter: ['inter-variable.ttf'], lato: ['lato-bold.ttf'] });
 	const { data, http, calls } = deps({
-		config: { records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }] },
+		config: {
+			records: [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }],
+			// Only named families are sent (S19).
+			templatesForCollection: [{ ...TEMPLATE, css: `${TEMPLATE.css} h1{font-family:Inter} p{font-family:Lato}` }],
+		},
 		fonts: { fs: fonts },
 	});
 

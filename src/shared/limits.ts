@@ -14,9 +14,15 @@ export const MAX_TIMEOUT_SECONDS = 3600;
 /** The largest number of conversions one run keeps in flight (S28). */
 export const MAX_CONCURRENT_CONVERSIONS = 4;
 
+/** Conversions in flight across one API process, and how many may wait (S17). */
+export const MAX_PROCESS_CONVERSIONS = 6;
+export const MAX_QUEUED_CONVERSIONS = 32;
+
 /** Template thumbnails rendered at once by one API process, and how many may wait (S31). */
 export const MAX_CONCURRENT_THUMBNAILS = 2;
 export const MAX_QUEUED_THUMBNAILS = 32;
+/** Pictures one API process keeps in memory (S22). */
+export const MAX_CACHED_THUMBNAILS = 100;
 /** A thumbnail is a convenience, so it never waits as long as a document may. */
 export const THUMBNAIL_TIMEOUT_SECONDS = 15;
 

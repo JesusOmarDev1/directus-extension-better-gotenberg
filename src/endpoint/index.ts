@@ -176,11 +176,21 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
+			// Stored by the browser but revalidated every time, after the permission checks.
+			response.setHeader('ETag', image.etag);
+			response.setHeader('Cache-Control', 'private, no-cache');
+
+			if (headerValue(request.headers, 'If-None-Match') === image.etag) {
+				response.status(304);
+				response.end();
+
+				return;
+			}
+
 			response.status(200);
 			response.setHeader('Content-Type', image.contentType);
 			response.setHeader('Content-Length', String(image.bytes.byteLength));
 			response.setHeader('X-Content-Type-Options', 'nosniff');
-			response.setHeader('Cache-Control', 'no-store');
 			response.end(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength));
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;

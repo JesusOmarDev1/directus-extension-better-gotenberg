@@ -11,6 +11,34 @@ export type MatchPart = { item: number; start: number; end: number };
 
 export type SearchMatch = { page: number; parts: MatchPart[] };
 
+/** The most text a search keeps, counting one character per item on top of its own. */
+export const MAX_SEARCH_CHARS = 2_000_000;
+
+/**
+ * The text of the leading pages that fit in `MAX_SEARCH_CHARS`; `null` once the preview
+ * is no longer current.
+ */
+export async function readSearchPages(
+	count: number,
+	read: (page: number) => Promise<TextItem[]>,
+	stillCurrent: () => boolean,
+): Promise<{ pages: TextItem[][]; truncated: boolean } | null> {
+	const pages: TextItem[][] = [];
+	let size = 0;
+
+	for (let page = 1; page <= count; page += 1) {
+		const items = await read(page);
+		if (!stillCurrent()) return null;
+
+		for (const item of items) size += item.str.length + 1;
+		if (size > MAX_SEARCH_CHARS) return { pages, truncated: true };
+
+		pages.push(items);
+	}
+
+	return { pages, truncated: false };
+}
+
 /** Case- and accent-insensitive form of a text. */
 export function foldText(value: string): string {
 	return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

@@ -213,6 +213,11 @@ discarded and nothing is returned. Raise `timeout_seconds` when a single convers
 legitimately slow — a large template, many fonts, a small engine container. It is not a fix
 for concurrent load, which appears as every request in flight timing out at once.
 
+**One API process converts at most six documents at once** (a single run keeps at most four in
+flight) and lets 32 more wait. A conversion that finds the queue full fails its run with
+`PDF_STUDIO_ENGINE_BUSY` (`503`). The wait does not count against `timeout_seconds`, and closing
+the preview or leaving the page gives the place up.
+
 **Engine-side limits are outside this bundle.** How many conversions the engine accepts at a
 time, and its own request ceiling, belong to Gotenberg's configuration, not to
 `pdf_settings`: this bundle sets no engine limit and cannot raise one. Keep the engine's own
@@ -333,11 +338,14 @@ next generation carries them.
 - **What is read.** The first level of subdirectories under that path, one family per directory,
   and only `.ttf`, `.otf`, `.woff` and `.woff2` files. Names may use letters, digits, dot,
   underscore and hyphen; anything else (this includes the README, dotfiles and nested
-  directories) is skipped. The tree is scanned once per generation request.
+  directories) is skipped. The tree is listed once per generation request; a file's bytes are read
+  again only when its modification time or size changes.
 - **A missing directory is not an error.** The document is generated with no font part and the
   request succeeds.
-- **What is sent.** A `fonts.css` part, after the stylesheets, with one `@font-face` per file and
-  one `--font-<directory>` variable per family, plus each file as a binary multipart part. Inside
+- **What is sent.** Only the families that the CSS or the rendered markup names, by family name,
+  `--font-<directory>` or file name: a `fonts.css` part, after the stylesheets, with one
+  `@font-face` per file and one `--font-<directory>` variable per family, plus each file as a
+  binary multipart part. Inside
   the document a font is addressed by its **bare file name**, the name the engine writes the part
   under, so `fonts.css` says `src: url("inter-variable.ttf")` and a theme or template stylesheet
   uses the same `url()`. Nothing is fetched from a network: a remote `url()` in a stylesheet is

@@ -47,7 +47,7 @@ test('S31: a readable template becomes one JPEG from the screenshot route, body 
 	const port = engine();
 	const result = await renderThumbnail({ templateId: '7' }, { data: data(), http: port.http });
 
-	assert.deepEqual(result, { bytes: JPEG, contentType: 'image/jpeg' });
+	assert.deepEqual(result, { bytes: JPEG, contentType: 'image/jpeg', etag: result.etag });
 	assert.equal(port.calls[0].url, 'http://engine.internal:3000/forms/chromium/screenshot/html');
 	const form = port.calls[0].form;
 	assert.equal(form.get('format'), 'jpeg');

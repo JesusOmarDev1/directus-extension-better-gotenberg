@@ -1158,3 +1158,26 @@ test('S2/S51: the server preview route registers and answers text/html; charset=
 	assert.match(res.body, /<h1>Uno<\/h1>/);
 	assert.deepEqual(host.created.filter((entry) => entry.collection === 'directus_files'), []);
 });
+
+test('S22: a thumbnail answers with an ETag and 304 when the browser already holds it', async () => {
+	markReady();
+	let calls = 0;
+	const http = async () => { calls += 1; return { status: 200, ok: true, traceId: null, bytes: new Uint8Array([0xff, 0xd8, 0xff]), message: '' }; };
+	const host = fakeHost({ templates: [TEMPLATE], themes: [{ id: 3, css: 'h1{color:red}' }] });
+	const router = fakeRouter();
+	mountEndpoint(router, host.context, { http, fonts: emptyFonts() });
+	const ask = async (headers) => {
+		const res = fakeResponse();
+		await router.routes.get('/thumbnail/:id')({ params: { id: '7' }, query: {}, headers, accountability: ACCOUNTABILITY }, res);
+
+		return res;
+	};
+
+	const first = await ask({});
+	assert.equal(first.statusCode, 200, String(first.body));
+	assert.equal(first.headers['cache-control'], 'private, no-cache');
+	const second = await ask({ 'if-none-match': first.headers.etag });
+	assert.equal(second.statusCode, 304);
+	assert.equal(second.body, undefined);
+	assert.equal(calls, 1);
+});

@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDF_WORKER_SOURCE } from './pdf-worker-source.js';
+import { createRenderQueue } from './render-queue.ts';
 import type { TextItem } from './search.ts';
 
 /** PDF points are 72 dpi; CSS pixels are 96 dpi. */
@@ -93,7 +94,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 	// Keyed by the canvas, not the page: the sheet and the rail thumbnail of one page are
 	// two targets and must never cancel each other's in-flight render (S9).
 	const slots = new Map<HTMLCanvasElement, Slot>();
-	let activeWork: Promise<void> = Promise.resolve();
+	const queue = createRenderQueue();
 
 	const ensureAlive = (): void => {
 		if (destroyed) throw new Error('The PDF renderer was destroyed.');
@@ -240,19 +241,11 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		if (previousSlot) cancel(previousSlot);
 		const slot: Slot = { canvas, token, renderTask: null, textLayer: null };
 		slots.set(canvas, slot);
-		// Pages queue one after another so a long document does not paint all at once, but
-		// each page keeps its own token: a newer render of another page never drops this one.
-		const previous = activeWork;
-
-		const run = async (): Promise<void> => {
-			await previous.catch(() => {});
+		// Each page keeps its own token: a newer render of another page never drops this one.
+		return queue.add(async () => {
 			if (!isCurrent(slot, token)) return;
 			await drawPage(slot, token, page, requestedRotation, scale, canvas, textLayer);
-		};
-
-		activeWork = run();
-
-		return activeWork;
+		});
 	}
 
 	function destroy(): Promise<void> {
@@ -261,7 +254,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		destroyed = true;
 		for (const slot of slots.values()) cancel(slot);
 		slots.clear();
-		const pending = activeWork.catch(() => {});
+		const pending = queue.idle();
 
 		destroyPromise = (async () => {
 			await pending;
