@@ -85,10 +85,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
-	// The engine stages the validated settings ask for (S34). Default settings ask for
-	// none, so every request stays exactly what it was before the settings existed.
-	const settingsStages = qualityStages(settings);
-	const conversionStages = settingsStages.length === 0 ? undefined : JSON.stringify(settingsStages);
+	const stages = stageLists(settings);
+	const conversionStages = stages.perRecord.length === 0 ? undefined : JSON.stringify(stages.perRecord);
 
 	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
 	const theme = await loadTheme(dependencies.data, template.theme);
@@ -197,8 +195,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			baseUrl,
 			timeoutMs,
 			files,
-			// The merge stage first, then the same settings stages (S34).
-			stages: JSON.stringify([{ op: 'merge' }, ...settingsStages]),
+			stages: JSON.stringify(stages.final),
 			signal: dependencies.signal,
 		});
 
@@ -219,13 +216,20 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 }
 
 /**
- * The engine stages the validated settings ask for (S34).
+ * The engine stages of a run (S34): `perRecord` runs after each conversion, `final`
+ * runs once over the merged file, starting with the merge itself. A ZIP or a single
+ * record has no merged file, so only `perRecord` applies.
  *
- * Only what the settings name is sent: `convert-colors` for a `color_mode` other than
- * "color", and `optimize` for `optimize: true`, with the passes `shared/passes.ts`
- * reads from the row. A default row yields an empty list, so the engine request carries no
- * stage field at all.
+ * The quality stages are in both on purpose: after a merge, `optimize` still deduplicates
+ * what the separate documents repeat. A default row yields no stage beyond the merge.
  */
+function stageLists(settings: PdfSettings): { perRecord: EngineStage[]; final: EngineStage[] } {
+	const quality = qualityStages(settings);
+
+	return { perRecord: quality, final: [{ op: 'merge' }, ...quality] };
+}
+
+/** Only what the settings name: a color conversion, and the optimizer with its passes. */
 function qualityStages(settings: PdfSettings): EngineStage[] {
 	const stages: EngineStage[] = [];
 
