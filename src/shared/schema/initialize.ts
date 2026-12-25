@@ -96,7 +96,7 @@ async function initializationPass(port: SchemaPort, options: InitializationOptio
 	// logged and the generator still opens (S12).
 	const renamed = await optionalStep('translation labels', () => port.ensureTranslations(TRANSLATION_STRINGS), logger);
 	const migrated = await optionalStep('optimization passes migration', () => port.migrateOptimizePasses(), logger);
-	const assigned = await optionalStep('template assignment migration', () => port.migrateCollectionTemplates(), logger, 'the old values are kept and the next start tries again');
+	const assigned = await optionalStep('template assignment migration', () => port.migrateCollectionTemplates(), logger, 'collections keep using their old template, although the PDF Template field looks empty, until it is saved. Choosing a template, or saving it empty, replaces the old one for good. The next start tries again');
 	markReady();
 	if (assigned) logger?.info(`${PREFIX} moved the template assignment of ${assigned} collection(s).`);
 	if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);

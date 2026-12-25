@@ -57,7 +57,7 @@ Optional variables and mounts are in [Installation](installation.md).
 
 | Path | Role |
 | --- | --- |
-| `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion. |
+| `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion, drops the old template value when the PDF Template field is saved. |
 | `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
 | `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |

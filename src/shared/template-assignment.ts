@@ -40,6 +40,7 @@ export function templateAssignmentId(value: unknown): number | null {
 /**
  * The template a collection's metadata assigns. The earlier integer counts only while the
  * new value is empty, so an assignment the startup migration could not move keeps working.
+ * The hook clears it whenever the new field is saved, so emptying the field unassigns.
  */
 export function collectionTemplateId(meta: unknown): number | null {
 	if (meta === null || typeof meta !== 'object') return null;
