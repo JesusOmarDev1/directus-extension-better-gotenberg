@@ -881,8 +881,8 @@ async function openSidebar() {
 	const trigger = page.locator('.pdf-collection-sidebar .accordion-trigger').first();
 	await trigger.waitFor({ timeout: 15000 });
 	if ((await trigger.getAttribute('data-state')) !== 'open') await trigger.click();
-	await page.locator('.pdf-collection-sidebar .pdf-section-body').waitFor({ timeout: 15000 });
-	await page.locator('.pdf-collection-sidebar .pdf-section-body[aria-busy="false"]').waitFor({ timeout: 15000 });
+	await page.locator('.pdf-collection-sidebar .pdf-section-body').first().waitFor({ timeout: 15000 });
+	await page.locator('.pdf-collection-sidebar .pdf-section-body[aria-busy="false"]').first().waitFor({ timeout: 15000 });
 }
 
 async function downloadWith(buttonName) {
