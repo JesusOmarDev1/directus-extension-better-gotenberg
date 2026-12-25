@@ -90,6 +90,11 @@ test('S17: the label is catalogued and both surfaces wire the selector', async (
 	assert.match(item, /closest\('\.preview-language'\)[\s\S]{0,80}'Escape'/, 'dialog shortcuts leave the focused select alone');
 	assert.match(item, /function changeLanguage[\s\S]{0,300}viewer\.cancelRun\(\)/);
 	assert.match(sidebar, /class="pdf-language"/);
+	assert.match(
+		sidebar,
+		/\[props\.collection, templateId\.value, actionsAvailable\.value, visible\.value\],\s*\(\) => \{\s*resetLanguages\(\);\s*void loadLanguages\(\);/,
+		'everything that enables the list also reloads it',
+	);
 	assert.match(sidebar, /language: language\.value/);
 });
 

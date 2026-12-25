@@ -241,7 +241,7 @@ export default defineComponent({
 				.filter((key) => key !== ''),
 		);
 		watch(
-			() => [props.collection, templateId.value, actionsAvailable.value],
+			() => [props.collection, templateId.value, actionsAvailable.value, visible.value],
 			() => {
 				resetLanguages();
 				void loadLanguages();
