@@ -147,7 +147,7 @@ function assertRenderable(
 		if (error instanceof TemplateError) {
 			const where = field === null ? '' : `pdf_templates.${field}: `;
 
-			const position = error.line === null ? '' : t(locale, 'template.position', { line: error.line, column: error.column ?? 0 });
+			const position = error.line == null ? '' : t(locale, 'template.position', { line: error.line, column: error.column ?? 0 });
 
 			throw templateInvalid(t(locale, 'template.unrenderable', { id, field: where, detail: error.message, position }));
 		}
