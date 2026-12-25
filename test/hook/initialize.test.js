@@ -860,3 +860,35 @@ test('S14: an operator-changed interface opens the gate, warns and is left as st
 	assert.equal(directus.state.collections.pdf_themes.fields.css.interface, 'input-multiline');
 	assert.ok(entries.some((entry) => /warning: pdf_themes\.css.*input-multiline/.test(entry.message)));
 });
+
+test('S9: two concurrent initializations on one database both finish ready and seed once', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+	const collisions = [];
+	// Like the database: the second create of the same collection fails.
+	const instance = () => {
+		const port = directus.port();
+
+		return {
+			...port,
+			async createCollection(definition) {
+				if (directus.state.collections[definition.collection]) {
+					collisions.push(definition.collection);
+					throw new Error(`relation "${definition.collection}" already exists`);
+				}
+				return port.createCollection(definition);
+			},
+		};
+	};
+
+	await Promise.all([
+		runInitialization(instance(), { retryDelaysMs: [0, 0] }),
+		runInitialization(instance(), { retryDelaysMs: [0, 0] }),
+	]);
+
+	assert.ok(collisions.length > 0, 'the two passes really overlapped');
+	assert.equal(isReady(), true);
+	assert.equal(directus.state.items.pdf_themes.length, THEME_SEEDS.length);
+	assert.equal(directus.state.items.pdf_settings.length, 1);
+});

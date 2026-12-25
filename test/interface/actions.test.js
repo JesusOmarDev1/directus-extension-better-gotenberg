@@ -2,27 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import {
-	canOpenInTab,
-	clampPage,
-	computePreviewScale,
-	endpointUrl,
-	isReadyForRecordActions,
-	ItemActionError,
-	nextRotation,
-	normalizeRotation,
-	notifyToast,
-	PREVIEW_FIT_MARGIN_PX,
-	previewPageFromScroll,
-	previewShortcut,
-	previewStageBox,
-	releasePageCanvas,
-	previewZoomPercent,
-	requestItemDocument,
-	stepPreviewZoom,
-	suggestedFilename,
-	versionMismatchAdvisory,
-} from '../../src/interface/actions.ts';
+import { canOpenInTab, clampPage, computePreviewScale, endpointUrl, isReadyForRecordActions, ItemActionError, nextRotation, normalizeRotation, notifyToast, PREVIEW_FIT_MARGIN_PX, previewPageFromScroll, previewShortcut, previewStageBox, releasePageCanvas, previewZoomPercent, requestItemDocument, stepPreviewZoom, suggestedFilename, versionMismatchAdvisory } from '../../src/interface/actions.ts';
+import { parseSelection } from '../../src/endpoint/handler.ts';
+import { isPartName } from '../../src/shared/validation.ts';
+import { collectionDocumentUrl, requestCollectionDocument } from '../../src/layout/actions.ts';
+import { pdfBytes } from '../generate/support.js';
 
 test('S2: record actions are ready for saved records regardless of edit permission, but not for unsaved items', () => {
 	assert.equal(isReadyForRecordActions('invoices', 42), true);
@@ -689,4 +673,40 @@ test('S27: only an application/pdf blob can be opened in a new tab', async () =>
 
 	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 	assert.match(source, /v-if="openableInTab"\s+class="open-tab"/);
+});
+
+test('S30: shared selection and part-name rules, and generation clients never fetch a template list', async () => {
+	assert.deepEqual(parseSelection([[[['deep']]]]), []);
+	assert.deepEqual(parseSelection([' r1, r2 ', 7, null, 'r1', '7']), ['r1', 'r2', '7']);
+	assert.equal(isPartName('.hidden.ttf'), true);
+	for (const bad of ['.', '..', '', 'a/b', 'a b']) assert.equal(isPartName(bad), false, bad);
+
+	// S2: the template comes from the collection configuration, read on the server. No
+	// client builds a template query or lists pdf_templates, so there is no list to pick
+	// from and no override to send.
+	const requests = [];
+	const api = {
+		async get(url, config) {
+			requests.push({ url, config });
+			return { data: new Blob([pdfBytes('out')]), headers: { 'content-disposition': 'attachment; filename="doc.pdf"' } };
+		},
+	};
+
+	const previewUrl = endpointUrl('', 'preview', 'orders', '1');
+	const documentUrl = endpointUrl('', 'document', 'orders', '1');
+	const collectionUrl = collectionDocumentUrl('orders', ['1', '2'], 'merged');
+
+	for (const url of [previewUrl, documentUrl, collectionUrl]) {
+		assert.doesNotMatch(url, /[?&]template=/, `${url} carries no template override`);
+		assert.doesNotMatch(url, /pdf_templates/, `${url} never addresses a template list`);
+	}
+
+	await requestItemDocument(api, { collection: 'orders', id: '1', action: 'document' });
+	await requestCollectionDocument(api, { collection: 'orders', ids: ['1', '2'], output: 'merged' });
+
+	assert.deepEqual(requests.map((entry) => entry.url), [documentUrl, collectionUrl]);
+	assert.ok(
+		requests.every((entry) => !/pdf_templates/.test(entry.url) && !/[?&]template=/.test(entry.url)),
+		'no generation client ever requests a template list or a template override',
+	);
 });

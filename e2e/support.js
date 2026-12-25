@@ -14,6 +14,12 @@ export const E2E_EMAIL = process.env.PDF_STUDIO_E2E_EMAIL ?? '';
 export const E2E_PASSWORD = process.env.PDF_STUDIO_E2E_PASSWORD ?? '';
 
 export function assertE2EConfig() {
+	// S29: the suite changes settings, collections and users, so the host must be declared disposable.
+	if (process.env.PDF_STUDIO_E2E_DISPOSABLE !== '1') {
+		throw new Error(
+			'Refusing to run: the E2E suite changes the host it targets. Set PDF_STUDIO_E2E_DISPOSABLE=1 only for a disposable Directus host.',
+		);
+	}
 	if (E2E_EMAIL === '' || E2E_PASSWORD === '') {
 		throw new Error(
 			'Set PDF_STUDIO_E2E_URL, PDF_STUDIO_E2E_EMAIL and PDF_STUDIO_E2E_PASSWORD to run the E2E suite against a disposable Directus 12 host.',
@@ -99,6 +105,24 @@ export async function createTemplate(api, template) {
 	const id = response?.data?.id;
 	if (id === undefined || id === null) throw new Error(`Creating template ${template.name ?? '(unnamed)'} returned no id.`);
 	return id;
+}
+
+/** Creates the `pdf_audit_records` record collection (two rows and the item actions) on a fresh host. */
+export async function ensureAuditCollection(api) {
+	const existing = await api.get('/collections');
+	if (existing.data.some((row) => row.collection === 'pdf_audit_records')) return;
+
+	await api.post('/collections', {
+		collection: 'pdf_audit_records',
+		meta: {},
+		schema: {},
+		fields: [
+			{ field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } },
+			{ field: 'title', type: 'string', meta: { interface: 'input' }, schema: {} },
+			{ field: 'pdf_actions', type: 'alias', meta: { interface: 'pdf-studio-actions', special: ['alias', 'no-data'] } },
+		],
+	});
+	await api.post('/items/pdf_audit_records', [{ title: 'Audit record one' }, { title: 'Audit record two' }]);
 }
 
 /** Makes a fresh host usable: creates the settings row only when the singleton has no Gotenberg URL. */

@@ -6,6 +6,7 @@ import * as documentApi from '../../src/generate/document.ts';
 const { composeDocument } = documentApi;
 import { loadFonts } from '../../src/generate/fonts.ts';
 import { fakeFontTree } from './support.js';
+import { createDocumentComposer } from '../../src/generate/document.ts';
 
 /** A 1x1 PNG, the smallest useful permitted image. */
 const PNG_DATA_URI =
@@ -613,4 +614,68 @@ test('S6: pre and textarea keep the template whitespace, including a leading bla
 	}
 
 	assert.ok(composeDocument({ renderedHtml: '<pre>e\n\n</pre>' }).html.includes('<pre>e\n\n</pre>'));
+});
+
+test('S1: shared theme and template CSS are built once with independent per-call asset arrays while inline styles are validated per record', () => {
+	let themeReads = 0;
+	let templateReads = 0;
+	const compose = createDocumentComposer({
+		get themeCss() {
+			themeReads += 1;
+
+			return 'body { color: black; }';
+		},
+		get templateCss() {
+			templateReads += 1;
+
+			return 'h1 { color: navy; }';
+		},
+	});
+
+	const first = compose({ renderedHtml: '<p style="color: blue">1</p>' });
+	const second = compose({ renderedHtml: '<p style="color: red">2</p>' });
+
+	assert.equal(themeReads, 1, 'the shared theme stylesheet is built once');
+	assert.equal(templateReads, 1, 'the shared template stylesheet is built once');
+	assert.match(first.html, /style="color: blue"/);
+	assert.match(second.html, /style="color: red"/);
+
+	assert.notEqual(first.assets, second.assets, 'every call receives its own asset array');
+	assert.notEqual(first.assets[0], second.assets[0], 'every call receives its own asset objects');
+
+	first.assets.pop();
+	first.assets[0].text = 'tampered';
+
+	assert.deepEqual(second.assets.map((asset) => asset.name), ['global.css', 'theme.css', 'template.css']);
+	assert.match(second.assets[0].text, /@page \{ size: A4 portrait; margin: 12mm; \}/, 'the next call keeps the untouched shared assets');
+	assert.equal(second.assets[1].text, 'body { color: black; }');
+	assert.equal(second.assets[2].text, 'h1 { color: navy; }');
+
+	assert.throws(
+		() => compose({ renderedHtml: '<p style="background-image: url(https://cdn.example/late.png)">x</p>' }),
+		(error) => {
+			assert.equal(error.code, 'PDF_STUDIO_REMOTE_RESOURCE');
+			return true;
+		},
+	);
+
+	const third = compose({ renderedHtml: '<p style="color: green">3</p>' });
+
+	assert.match(third.html, /style="color: green"/);
+});
+
+test('S4: active, embedded and local-file vectors are each refused', () => {
+	for (const [input, code] of [
+		[{ renderedHtml: '<a href="javascript:alert(1)">x</a>' }, 'PDF_STUDIO_REMOTE_RESOURCE'],
+		[{ renderedHtml: '<svg><use href="#a"></use></svg>' }, 'PDF_STUDIO_TEMPLATE_INVALID'],
+		[{ renderedHtml: '<iframe></iframe>' }, 'PDF_STUDIO_TEMPLATE_INVALID'],
+		[{ renderedHtml: '<object></object>' }, 'PDF_STUDIO_TEMPLATE_INVALID'],
+		[{ renderedHtml: '<embed>' }, 'PDF_STUDIO_TEMPLATE_INVALID'],
+		[{ renderedHtml: `<img src="${PNG_DATA_URI}" srcset="https://cdn.example/a.png 2x">` }, 'PDF_STUDIO_REMOTE_RESOURCE'],
+		[{ renderedHtml: '<p>x</p>', templateCss: '@import url(https://cdn.example/a.css);' }, 'PDF_STUDIO_REMOTE_RESOURCE'],
+		[{ renderedHtml: '<img src="file:///etc/passwd">' }, 'PDF_STUDIO_REMOTE_RESOURCE'],
+		[{ renderedHtml: '<p>x</p>', templateCss: 'body { background: url(file:///etc/passwd); }' }, 'PDF_STUDIO_REMOTE_RESOURCE'],
+	]) {
+		assert.throws(() => composeDocument(input), { code }, JSON.stringify(input));
+	}
 });

@@ -702,8 +702,8 @@ function sizedPdf(byteLength) {
 	return { length: 5, byteLength, 0: 0x25, 1: 0x50, 2: 0x44, 3: 0x46, 4: 0x2d };
 }
 
-function abortError() {
-	return Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+function abortError(name = 'AbortError') {
+	return Object.assign(new Error('The operation was aborted'), { name });
 }
 
 test('S1: first conversion failure aborts the other in-flight conversions and keeps the first error', async () => {
@@ -914,4 +914,273 @@ test('S33: a malformed quality setting is refused at the settings boundary befor
 		assert.deepEqual(data.calls.records, [], 'no record is read for a malformed settings row');
 		assert.equal(calls.length, 0, 'nothing reaches the engine');
 	}
+});
+
+function htmlOf(call) {
+	const part = call.parts.find((entry) => entry.filename === 'index.html');
+
+	assert.ok(part, 'the conversion carries index.html');
+
+	return new TextDecoder().decode(part.bytes);
+}
+
+function zipEntries(bytes) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const entries = [];
+	let offset = 0;
+
+	while (offset + 4 <= bytes.length && view.getUint32(offset, true) === 0x04034b50) {
+		const size = view.getUint32(offset + 18, true);
+		const nameLength = view.getUint16(offset + 26, true);
+		const extraLength = view.getUint16(offset + 28, true);
+		const name = new TextDecoder().decode(bytes.subarray(offset + 30, offset + 30 + nameLength));
+		const start = offset + 30 + nameLength + extraLength;
+
+		entries.push({ name, bytes: bytes.slice(start, start + size) });
+		offset = start + size;
+	}
+
+	return entries;
+}
+
+function harness(config = {}, respond = () => undefined) {
+	const data = fakeDataPort({ themesById: THEME, templatesForCollection: [TEMPLATE], records: [], ...config });
+	const transport = fakeHttp(respond);
+
+	return { data, http: transport.http, calls: transport.calls };
+}
+
+test('S1: the first failure cancels peers and preserves the timeout error', async () => {
+	const records = Array.from({ length: MAX_CONCURRENT_CONVERSIONS + 1 }, (unused, index) => ({
+		id: `r${index + 1}`,
+		title: `Record ${index + 1}`,
+	}));
+	const calls = [];
+	const http = ({ signal }) => {
+		const index = calls.length;
+
+		calls.push({ signal });
+
+		if (index === 0) return Promise.reject(abortError('TimeoutError'));
+
+		return new Promise((resolve, reject) => {
+			signal.addEventListener('abort', () => reject(abortError()), { once: true });
+		});
+	};
+	const { data } = harness({ records });
+
+	const error = await rejection(() =>
+		generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http }),
+	);
+
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
+	assert.match(error.message, /did not answer within 30 seconds/);
+	assert.match(error.message, /record r1/);
+	assert.doesNotMatch(error.message, /failed before an answer arrived/, 'the peer cancellation never replaces the first error');
+	assert.equal(calls.length, MAX_CONCURRENT_CONVERSIONS, 'no conversion starts after the first failure');
+	assert.ok(calls.slice(1).every((call) => call.signal.aborted), 'every other in-flight conversion is cancelled');
+});
+
+test('S1: external cancellation cancels pending conversions and is not reported as a timeout', async () => {
+	const controller = new AbortController();
+	const records = Array.from({ length: MAX_CONCURRENT_CONVERSIONS + 1 }, (unused, index) => ({
+		id: `r${index + 1}`,
+		title: `Record ${index + 1}`,
+	}));
+	const calls = [];
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	const http = ({ signal }) => {
+		calls.push({ signal });
+
+		if (calls.length === MAX_CONCURRENT_CONVERSIONS) markStarted();
+
+		return new Promise((resolve, reject) => {
+			signal.addEventListener('abort', () => reject(abortError()), { once: true });
+		});
+	};
+	const { data } = harness({ records });
+	const pending = rejection(() =>
+		generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http, signal: controller.signal }),
+	);
+
+	await started;
+	controller.abort();
+
+	const error = await pending;
+
+	assert.equal(calls.length, MAX_CONCURRENT_CONVERSIONS, 'no conversion starts after the abort');
+	assert.ok(calls.every((call) => call.signal.aborted), 'every pending conversion sees the abort');
+	assert.notEqual(error.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
+	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+	assert.doesNotMatch(error.message, /did not answer within|\bseconds\b/, 'external cancellation is not reported as a timeout');
+});
+
+/** Real, iterable PDF-looking bytes whose reported length is the budget size. */
+function bytesPdf(byteLength) {
+	const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+
+	Object.defineProperty(bytes, 'byteLength', { value: byteLength, configurable: true });
+
+	return bytes;
+}
+
+test('S1: the 128 MiB multi-record PDF budget is inclusive, localized, enforced before merge or ZIP, and exempt for one record', async () => {
+	assert.equal(MAX_BATCH_PDF_MIB, 128);
+	const records = [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }];
+	const half = MAX_BATCH_PDF_BYTES / 2;
+
+	const within = harness({ records }, () => ({ bytes: bytesPdf(half) }));
+	const accepted = await generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data: within.data, http: within.http });
+
+	assert.equal(accepted.count, 2, 'exactly 128 MiB is inside the inclusive budget');
+	assert.equal(accepted.contentType, 'application/zip');
+	assert.equal(within.calls.length, 2);
+
+	const english = 'This multi-record run converted more than 128 MiB of PDFs in total. Reduce the selection or split it into smaller batches and try again; nothing was delivered.';
+	const spanish = 'Esta ejecución con varios registros convirtió más de 128 MiB de PDF en total. Reduce la selección o divídela en lotes más pequeños y vuelve a intentarlo; no se entregó nada.';
+
+	for (const [locale, output, expected] of [
+		[undefined, 'merged', english],
+		['es-MX', 'merged', spanish],
+		[undefined, 'zip', english],
+	]) {
+		const over = harness({ records }, () => ({ bytes: bytesPdf(half + 1) }));
+		const error = await rejection(() =>
+			generate(
+				{ collection: 'invoices', ids: ['r1', 'r2'], output, ...(locale === undefined ? {} : { locale }) },
+				{ data: over.data, http: over.http },
+			),
+		);
+
+		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE', String(output));
+		assert.equal(error.message, expected, 'the localized batch-size diagnostic is exact');
+		assert.equal(over.calls.length, 2, 'no request is sent after the two conversions');
+		assert.ok(
+			over.calls.every((call) => call.url.endsWith('/forms/chromium/convert/html')),
+			'the merge step never starts for an over-budget selection',
+		);
+	}
+
+	const oversized = bytesPdf(MAX_BATCH_PDF_BYTES + 1);
+	const single = harness({ records: [records[0]] }, () => ({ bytes: oversized }));
+	const result = await generate({ collection: 'invoices', ids: ['r1'] }, { data: single.data, http: single.http });
+
+	assert.equal(result.count, 1);
+	assert.equal(result.contentType, 'application/pdf');
+	assert.equal(result.bytes, oversized, 'a single-record download is bounded only by the per-response ceiling');
+});
+
+test('S1: ordered ZIP and merge keep per-record payloads after composed HTML references are cleared', async () => {
+	const titles = ['Uno', 'Dos', 'Tres'];
+	const records = titles.map((title, index) => ({ id: `r${index + 1}`, title }));
+	const respond = (call) => {
+		if (call.url.endsWith('/forms/pdf/pipe')) return { bytes: pdfBytes('merged') };
+
+		const html = htmlOf(call);
+		const marker = titles.find((title) => html.includes(`<h1>${title}</h1>`));
+
+		assert.ok(marker, 'each conversion carries its own record body');
+
+		return { bytes: pdfBytes(marker) };
+	};
+	const ids = records.map((record) => record.id);
+
+	const zipped = harness({ records }, respond);
+	const zip = await generate({ collection: 'invoices', ids }, { data: zipped.data, http: zipped.http });
+
+	assert.equal(zip.contentType, 'application/zip');
+
+	const entries = zipEntries(zip.bytes);
+
+	assert.deepEqual(entries.map((entry) => entry.name), ['0001.pdf', '0002.pdf', '0003.pdf']);
+	entries.forEach((entry, index) => {
+		assert.deepEqual([...entry.bytes], [...pdfBytes(titles[index] ?? '')], `ZIP entry ${index + 1} keeps its payload`);
+	});
+
+	const merged = harness({ records }, respond);
+	const result = await generate({ collection: 'invoices', ids, output: 'merged' }, { data: merged.data, http: merged.http });
+
+	assert.equal(result.contentType, 'application/pdf');
+	assert.deepEqual([...result.bytes], [...pdfBytes('merged')]);
+
+	const mergeCall = merged.calls.at(-1);
+
+	assert.ok(mergeCall?.url.endsWith('/forms/pdf/pipe'), 'the last request is the merge');
+
+	const files = mergeCall.parts.filter((part) => /^\d{4}\.pdf$/.test(part.filename));
+
+	assert.deepEqual(files.map((part) => part.filename), ['0001.pdf', '0002.pdf', '0003.pdf']);
+	files.forEach((part, index) => {
+		assert.deepEqual([...part.bytes], [...pdfBytes(titles[index] ?? '')], `merge part ${index + 1} keeps its payload`);
+	});
+
+	const stages = mergeCall.parts.find((part) => part.name === 'stages');
+
+	assert.equal(new TextDecoder().decode(stages?.bytes), JSON.stringify([{ op: 'merge' }]));
+});
+
+async function indexOf(form) {
+	for (const [name, value] of form.entries()) {
+		if (name !== 'files' || typeof value === 'string' || value.name !== 'index.html') continue;
+		const match = /Record (\d+)/.exec(new TextDecoder().decode(new Uint8Array(await value.arrayBuffer())));
+		if (match) return Number(match[1]);
+	}
+	throw new Error('index.html not found');
+}
+
+const dataWith = (config = {}) => fakeDataPort({ themesById: THEME, templatesForCollection: [TEMPLATE], records: [], ...config });
+
+test('S28: out-of-order completions keep order/bytes; failure stops scheduling', async () => {
+	const rows = Array.from({ length: MAX_CONCURRENT_CONVERSIONS + 4 }, (u, i) => ({ id: `r${i + 1}`, title: `Record ${i}` }));
+	let active = 0, peak = 0;
+	const http = async ({ form }) => {
+		const index = await indexOf(form);
+		active += 1; peak = Math.max(peak, active);
+		await new Promise((resolve) => setTimeout(resolve, (rows.length - 1 - index) * 2 + 1));
+		active -= 1;
+		return { status: 200, ok: true, traceId: null, bytes: pdfBytes(`pdf-${index}`), message: '' };
+	};
+	const result = await generate({ collection: 'invoices', ids: rows.map((r) => r.id) }, { data: dataWith({ records: rows }), http });
+	assert.equal(peak, MAX_CONCURRENT_CONVERSIONS);
+	const entries = zipEntries(result.bytes);
+	assert.deepEqual(entries.map((e) => e.name), rows.map((u, i) => `${String(i + 1).padStart(4, '0')}.pdf`));
+	entries.forEach((entry, i) => assert.deepEqual([...entry.bytes], [...pdfBytes(`pdf-${i}`)]));
+
+	let started = 0;
+	const failing = async ({ form }) => {
+		const index = await indexOf(form);
+		started += 1;
+		await new Promise((resolve) => setTimeout(resolve, index === 2 ? 1 : 30));
+		if (index === 2) throw new Error('connection reset');
+		return { status: 200, ok: true, traceId: null, bytes: pdfBytes('ok'), message: '' };
+	};
+	await assert.rejects(
+		() => generate({ collection: 'invoices', ids: rows.map((r) => r.id) }, { data: dataWith({ records: rows }), http: failing }),
+		(error) => error.code === 'PDF_STUDIO_ENGINE_FAILED' && /record r3/.test(error.message),
+	);
+	assert.equal(started, MAX_CONCURRENT_CONVERSIONS);
+});
+
+test('S32: batch ceiling trusts validated batch_size and falls back only when absent', async () => {
+	const rows = Array.from({ length: 101 }, (u, i) => ({ id: `r${i + 1}`, title: `Record ${i}` }));
+	const run = async (batchSize, count, omit = false) => {
+		const row = settings();
+		if (omit) delete row.batch_size; else row.batch_size = batchSize;
+		const data = fakeDataPort({ settings: row, themesById: THEME, templatesForCollection: [TEMPLATE], records: rows.slice(0, count) });
+		const transport = fakeHttp();
+		try {
+			const result = await generate({ collection: 'invoices', ids: rows.slice(0, count).map((r) => r.id) }, { data, http: transport.http });
+			return { ok: true, count: result.count, http: transport.calls.length, settingsReads: data.calls.settings };
+		} catch (error) {
+			return { ok: false, code: error.code, templates: data.calls.templatesForCollection.length, records: data.calls.records.length, http: transport.calls.length };
+		}
+	};
+	assert.deepEqual(await run(null, 100), { ok: true, count: 100, http: 100, settingsReads: 1 });
+	assert.deepEqual(await run(undefined, 101, true), { ok: false, code: 'PDF_STUDIO_BATCH_TOO_LARGE', templates: 0, records: 0, http: 0 });
+	assert.deepEqual(await run(5, 5), { ok: true, count: 5, http: 5, settingsReads: 1 });
+	assert.equal((await run(5, 6)).code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+	for (const invalid of [0, 1.5, 101]) assert.equal((await run(invalid, 1)).code, 'PDF_STUDIO_SETTINGS_INVALID');
 });
