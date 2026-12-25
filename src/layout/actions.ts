@@ -1,10 +1,9 @@
 import { isList } from '../shared/passes.ts';
-import { resolveLocale, t } from '../shared/i18n/index.ts';
+import { t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { suggestedFilename, triggerDownload } from '../interface/actions.ts';
-
-export { triggerDownload };
+import { requestDownload, suggestedFilename } from '../shared/http/download.ts';
+import type { ApiClient, ApiResponse, DownloadError } from '../shared/http/download.ts';
 
 /**
  * The sidebar extension reuses the tabular layout id to join the native sidebar.
@@ -35,7 +34,7 @@ export function dedupeLayoutsById(list: unknown): void {
 
 export type CollectionDocumentOutput = 'merged' | 'zip';
 
-export type CollectionApiClient = {	get(url: string, config?: Record<string, unknown>): Promise<{ data: unknown; headers?: Record<string, string> }>;
+export type CollectionApiClient = ApiClient & {
 	/** Absent on a client that cannot write; the save reports that as a typed failure. */
 	patch?(url: string, body?: unknown): Promise<unknown>;
 };
@@ -101,17 +100,14 @@ export async function requestCollectionDocument(
 	},
 ): Promise<{ blob: Blob; filename: string }> {
 	const url = collectionDocumentUrl(input.collection, input.ids, input.output);
-	const locale = resolveLocale(input.locale);
-	let response: { data: unknown; headers?: Record<string, string> };
+	let response: ApiResponse;
 
 	try {
-		response = await api.get(url, {
-			responseType: 'blob',
-			headers: { 'Directus-Locale': locale },
-			...(input.signal && { signal: input.signal }),
-		});
-	} catch (cause) {
-		throw new CollectionDocumentError(apiFailureStatus(cause), await extractApiErrorMessage(cause), cause);
+		response = await requestDownload(api, url, input);
+	} catch (error) {
+		const failure = error as DownloadError;
+
+		throw new CollectionDocumentError(failure.status, failure.serverMessage, failure.cause);
 	}
 
 	if (!(response.data instanceof Blob)) {

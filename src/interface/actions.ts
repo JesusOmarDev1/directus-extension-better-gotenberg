@@ -1,34 +1,5 @@
-import { resolveLocale } from '../shared/i18n/index.ts';
-import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
-
-/** The Directus app notifications store surface this bundle's toasts use (S42). */
-export type NotificationsStore = {
-	add(notification: { title: string; text?: string; type?: string; dialog?: boolean; alwaysShowText?: boolean }): unknown;
-};
-
-/**
- * The stores object `useStores()` injects: factories, not instances (verified against
- * the live 12.2.0 host), so the toast calls the factory and keeps the add call best
- * effort (S42).
- */
-export type StoresLike = { useNotificationsStore?: () => NotificationsStore };
-
-/** A best-effort toast: the host without the store or an incompatible shape stays silent. */
-export function notifyToast(stores: StoresLike | null | undefined, title: string, text: string, type: 'success' | 'error' | 'warning'): void {
-	try {
-		const factory = stores?.useNotificationsStore;
-
-		if (typeof factory !== 'function') return;
-
-		const store = factory();
-
-		if (typeof store?.add !== 'function') return;
-
-		store.add({ title, text, type, alwaysShowText: true });
-	} catch {
-		// A host without the toast store keeps the inline status text as the only feedback.
-	}
-}
+import { requestDownload } from '../shared/http/download.ts';
+import type { ApiClient, ApiResponse, DownloadError } from '../shared/http/download.ts';
 
 export function isReadyForRecordActions(collection: string, primaryKey: string | number | null | undefined): boolean {
 	return collection !== '' && primaryKey !== null && primaryKey !== undefined && String(primaryKey) !== '' && String(primaryKey) !== '+';
@@ -229,30 +200,7 @@ export function canOpenInTab(blob: Blob): boolean {
 	return blob.type.split(';')[0] === 'application/pdf';
 }
 
-export function suggestedFilename(disposition: string | null): string {
-	if (!disposition) return 'document.pdf';
-
-	const extended = disposition.match(/filename\*\s*=\s*([^;]+)/i)?.[1]?.trim();
-	let name: string | undefined;
-
-	if (extended) {
-		const encoded = extended.replace(/^"|"$/g, '').match(/^UTF-8'[^']*'(.*)$/i)?.[1];
-		if (encoded) {
-			try { name = decodeURIComponent(encoded); } catch { name = undefined; }
-		}
-	}
-
-	if (!name) name = disposition.match(/filename\s*=\s*"?([^";]+)"?/i)?.[1]?.trim();
-	if (!name || /[\\/\u0000-\u001f\u007f]/.test(name) || name === '.' || name === '..') return 'document.pdf';
-
-	return name;
-}
-
 export type ItemAction = 'preview' | 'download';
-export type ApiResponse = { data: unknown; headers?: Record<string, string> };
-export type ApiClient = {
-	get(url: string, config?: Record<string, unknown>): Promise<ApiResponse>;
-};
 
 export class ItemActionError extends Error {
 	readonly reason: 'unsaved' | 'action-failed';
@@ -294,39 +242,13 @@ export async function requestItemDocument(
 ): Promise<{ response: ApiResponse }> {
 	if (!request.id || request.id === '+') throw new ItemActionError('unsaved');
 
-	const locale = resolveLocale(request.locale);
-
 	try {
-		const url = endpointUrl('', 'document', request.collection, request.id);
-		const response = await api.get(url, {
-			responseType: 'blob',
-			headers: { 'Directus-Locale': locale },
-			...(request.signal && { signal: request.signal }),
-		});
-
-		return { response };
+		return { response: await requestDownload(api, endpointUrl('', 'document', request.collection, request.id), request) };
 	} catch (error) {
-		throw new ItemActionError('action-failed', apiFailureStatus(error), await extractApiErrorMessage(error), error);
+		const failure = error as DownloadError;
+
+		throw new ItemActionError('action-failed', failure.status, failure.serverMessage, failure.cause);
 	}
-}
-
-/** Gives the browser a native download for a URL. */
-export function clickDownload(url: string, filename: string): void {
-	const link = document.createElement('a');
-
-	link.href = url;
-	link.download = filename;
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-}
-
-/** Downloads a Blob and releases its object URL afterwards. */
-export function triggerDownload(blob: Blob, filename: string): void {
-	const url = URL.createObjectURL(blob);
-
-	clickDownload(url, filename);
-	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 type Queryable = { querySelector(selector: string): unknown } | null | undefined;

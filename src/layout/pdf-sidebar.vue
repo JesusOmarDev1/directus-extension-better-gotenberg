@@ -147,7 +147,8 @@ import FailureState from '../shared/failure-state.vue';
 import { readApiFailure } from '../shared/failure.ts';
 import type { ApiFailure } from '../shared/failure.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { notifyToast } from '../interface/actions.ts';
+import { triggerDownload } from '../shared/http/download.ts';
+import { notifyToast } from '../shared/notify.ts';
 import {
 	AdvancedSettingsError,
 	advancedPassesSummary,
@@ -162,7 +163,6 @@ import {
 	loadBatchLimit,
 	requestCollectionDocument,
 	saveAdvancedSettings,
-	triggerDownload,
 } from './actions.ts';
 import type {
 	AdvancedPasses,
