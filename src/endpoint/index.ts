@@ -288,6 +288,8 @@ function send(response: Response, result: GenerateResult): void {
 	response.setHeader('Content-Type', result.contentType);
 	response.setHeader('Content-Length', String(body.byteLength));
 	response.setHeader('Content-Disposition', contentDisposition(result.filename));
+	// Tells the Studio dialog that its unencrypted copy is not the file to hand out.
+	if (result.protected) response.setHeader('X-PDF-Studio-Protected', 'true');
 	response.setHeader('X-Content-Type-Options', 'nosniff');
 	response.setHeader('Cache-Control', 'no-store');
 	response.end(body);

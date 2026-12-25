@@ -38,6 +38,8 @@ export const ERROR_CODES = {
 	PDF_STUDIO_THEME_UNAVAILABLE: { status: 403, kind: 'template', target: 'template', retry: false, copyMessage: true },
 	PDF_STUDIO_TEMPLATE_INVALID: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: true },
 	PDF_STUDIO_FIELD_UNAVAILABLE: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },
+	// The record holds no password, so it is fixed in the data and the request can be repeated.
+	PDF_STUDIO_PASSWORD_EMPTY: { status: 422, kind: 'other', retry: true, copyMessage: true },
 	PDF_STUDIO_REMOTE_RESOURCE: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },
 	PDF_STUDIO_ASSET_MISSING: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },
 	PDF_STUDIO_ASSET_INVALID: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },

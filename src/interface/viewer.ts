@@ -30,6 +30,8 @@ export type ViewerState = {
 	previewOpen: boolean;
 	previewUrl: string;
 	openableInTab: boolean;
+	/** The shown copy is unencrypted while its download is not: never hand this one out. */
+	protectedPreview: boolean;
 	previewFilename: string;
 	previewError: string;
 	/** The endpoint's structured failure behind `previewError`; `null` for a local render failure. */
@@ -85,6 +87,7 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		previewOpen: false,
 		previewUrl: '',
 		openableInTab: false,
+		protectedPreview: false,
 		previewFilename: '',
 		previewError: '',
 		failure: null,
@@ -493,6 +496,7 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		previewObjectUrl = null;
 		state.previewUrl = '';
 		state.openableInTab = false;
+		state.protectedPreview = false;
 	}
 
 	/** Stops pending renders and destroys the active engine; safe to call repeatedly. */
@@ -552,7 +556,7 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 	}
 
 	/** Takes the generated blob: publishes one object URL, opens PDF.js and paints the pages. */
-	async function show(blob: Blob, filename: string): Promise<void> {
+	async function show(blob: Blob, filename: string, protectedPreview = false): Promise<void> {
 		const previewId = previewRequestId;
 		if (!state.previewOpen) return;
 
@@ -560,7 +564,8 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		const objectUrl = URL.createObjectURL(blob);
 		previewObjectUrl = objectUrl;
 		state.previewUrl = objectUrl;
-		state.openableInTab = canOpenInTab(blob);
+		state.protectedPreview = protectedPreview;
+		state.openableInTab = !protectedPreview && canOpenInTab(blob);
 		state.previewFilename = filename;
 		state.previewError = '';
 

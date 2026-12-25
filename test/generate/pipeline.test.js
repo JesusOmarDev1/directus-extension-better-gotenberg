@@ -36,6 +36,11 @@ function stagesOf(call) {
 	return part === undefined ? null : JSON.parse(partText(part));
 }
 
+/** The metadata stage every document carries (S3). */
+function titled(title) {
+	return { op: 'set-metadata', title };
+}
+
 async function rejection(run) {
 	try {
 		await run();
@@ -154,7 +159,7 @@ test('S4: a merged PDF goes through the merge stage ordered by internal filename
 	assert.equal(calls.length, 3, 'two conversions and one merge');
 	assert.equal(calls[2].url, 'http://gotenberg:3000/forms/pdf/pipe');
 	assert.deepEqual(filenames(calls[2].parts).filter(Boolean), ['0001.pdf', '0002.pdf']);
-	assert.equal(partText(calls[2].parts.at(-1)), '[{"op":"merge"}]');
+	assert.equal(partText(calls[2].parts.at(-1)), '[{"op":"merge"},{"op":"set-metadata","title":"acme-2-documents"}]');
 	assert.deepEqual([...calls[2].parts[0].bytes], [...pdfBytes('first')], 'the merge carries the first converted PDF');
 	assert.equal(result.contentType, 'application/pdf');
 	assert.equal(result.filename, 'acme-2-documents.pdf');
@@ -216,8 +221,8 @@ test('S4: a readable theme stylesheet is sent with the document', async () => {
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
 	assert.deepEqual(filenames(calls[0].parts).filter(Boolean), ['index.html', 'global.css', 'theme.css', 'template.css']);
-	assert.ok(partText(calls[0].parts[2]).startsWith('@page { size: A4 portrait; margin: 12mm; }'));
-	assert.equal(partText(calls[0].parts[3]), ':root{--pdf-accent:#123;}');
+	assert.ok(partText(calls[0].parts[3]).startsWith('@page { size: A4 portrait; margin: 12mm; }'));
+	assert.equal(partText(calls[0].parts[4]), ':root{--pdf-accent:#123;}');
 });
 
 test('S4: a record the reader cannot see is a diagnostic, not a silent gap', async () => {
@@ -595,9 +600,9 @@ test('S34: default settings leave the conversion and merge requests byte-for-byt
 
 	await generate({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, { data, http });
 
-	assert.equal(stagesPart(calls[0]), undefined, 'no stages field on a conversion without settings stages');
-	assert.equal(stagesPart(calls[1]), undefined);
-	assert.equal(partText(stagesPart(calls[2])), '[{"op":"merge"}]', 'the merge request keeps its merge-only stage list');
+	assert.deepEqual(stagesOf(calls[0]), [titled('acme-Uno')], 'no settings stage on a conversion with default settings');
+	assert.deepEqual(stagesOf(calls[1]), [titled('acme-Dos')]);
+	assert.deepEqual(stagesOf(calls[2]), [{ op: 'merge' }, titled('acme-2-documents')]);
 });
 
 test('S34: color_mode "color" and optimize false keep the requests unchanged', async () => {
@@ -610,7 +615,7 @@ test('S34: color_mode "color" and optimize false keep the requests unchanged', a
 
 	await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
-	assert.equal(stagesPart(calls[0]), undefined);
+	assert.deepEqual(stagesOf(calls[0]), [titled('acme-Uno')]);
 });
 
 test('S34: color_mode "gray" adds the convert-colors stage to every conversion', async () => {
@@ -623,8 +628,8 @@ test('S34: color_mode "gray" adds the convert-colors stage to every conversion',
 
 	await generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http });
 
-	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }]);
-	assert.deepEqual(stagesOf(calls[1]), [{ op: 'convert-colors', target: 'gray' }]);
+	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }, titled('acme-Uno')]);
+	assert.deepEqual(stagesOf(calls[1]), [{ op: 'convert-colors', target: 'gray' }, titled('acme-Dos')]);
 });
 
 test('S34: optimize true sends all five passes as true when optimize_passes is absent, null or empty', async () => {
@@ -649,7 +654,7 @@ test('S34: optimize true sends all five passes as true when optimize_passes is a
 
 		await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
 
-		assert.deepEqual(stagesOf(calls[0]), expected, JSON.stringify(passes));
+		assert.deepEqual(stagesOf(calls[0]), [...expected, titled('acme-Uno')], JSON.stringify(passes));
 	}
 });
 
@@ -672,6 +677,7 @@ test('S34: an explicit false pass travels and an absent or null pass stays true'
 			compressStreams: true,
 			subsetFonts: false,
 		},
+		titled('acme-Uno'),
 	]);
 });
 
@@ -694,8 +700,8 @@ test('S34: a merged run carries the settings stages after the merge stage', asyn
 		subsetFonts: true,
 	};
 
-	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }, optimize]);
-	assert.deepEqual(stagesOf(calls[2]), [{ op: 'merge' }, { op: 'convert-colors', target: 'gray' }, optimize]);
+	assert.deepEqual(stagesOf(calls[0]), [{ op: 'convert-colors', target: 'gray' }, optimize, titled('acme-Uno')]);
+	assert.deepEqual(stagesOf(calls[2]), [{ op: 'merge' }, { op: 'convert-colors', target: 'gray' }, optimize, titled('acme-2-documents')]);
 });
 
 function sizedPdf(byteLength) {
@@ -1119,7 +1125,7 @@ test('S1: ordered ZIP and merge keep per-record payloads after composed HTML ref
 
 	const stages = mergeCall.parts.find((part) => part.name === 'stages');
 
-	assert.equal(new TextDecoder().decode(stages?.bytes), JSON.stringify([{ op: 'merge' }]));
+	assert.equal(new TextDecoder().decode(stages?.bytes), JSON.stringify([{ op: 'merge' }, titled('acme-3-documents')]));
 });
 
 async function indexOf(form) {

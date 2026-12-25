@@ -238,12 +238,16 @@ export async function requestItemDocument(
 		locale?: string | null;
 		/** Cancels the request, which also stops the server's work (S18). */
 		signal?: AbortSignal;
+		/** Asks for the unencrypted copy the preview dialog shows. */
+		preview?: boolean;
 	},
 ): Promise<{ response: ApiResponse }> {
 	if (!request.id || request.id === '+') throw new ItemActionError('unsaved');
 
 	try {
-		return { response: await requestDownload(api, endpointUrl('', 'document', request.collection, request.id), request) };
+		const url = endpointUrl('', 'document', request.collection, request.id);
+
+		return { response: await requestDownload(api, request.preview ? `${url}?output=preview` : url, request) };
 	} catch (error) {
 		const failure = error as DownloadError;
 

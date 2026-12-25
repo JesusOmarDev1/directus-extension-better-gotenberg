@@ -36,6 +36,14 @@ const enUS = {
 		'{missing} of {total} records could not be read with this request\'s permissions ({list}). A record must be readable to be generated, and nothing was generated.',
 	'field.unavailable':
 		'The template could not read a field of record {record}: {cause}. The field may not exist on the collection, or the request\'s permissions may hide it; a hidden field is never rendered as empty.',
+	'password.unreadable':
+		'The PDF password field "{field}" of record {record} could not be read with this request\'s permissions, or it does not exist. Grant read access to that field or correct its name in the template; nothing was generated.',
+	'password.empty':
+		'The record {record} has no usable value in "{field}", the PDF password field of this template. Fill it with text or a number and try again; nothing was generated.',
+	'password.setting_hidden':
+		'This role cannot read pdf_templates.pdf_password_field on template {id}, so PDF Studio cannot tell whether its PDF must be protected. Add that field to the read permission; nothing was generated.',
+	'password.merged':
+		'This template protects each record with its own password, and one file cannot have several passwords. Download a ZIP instead; nothing was generated.',
 	'remote.resource':
 		'The template references a remote resource in {where}. PDF Studio does not load remote resources: send the file with the request and reference it by name, or embed it as a permitted data: image.',
 	'asset.missing':
@@ -276,6 +284,14 @@ const esMX: Record<MessageKey, string> = {
 		'No se pudieron leer {missing} de {total} registros con los permisos de esta solicitud ({list}). Un registro debe ser legible para poder generarse, y no se generó nada.',
 	'field.unavailable':
 		'La plantilla no pudo leer un campo del registro {record}: {cause}. Puede que el campo no exista en la colección o que los permisos de esta solicitud lo oculten; un campo oculto nunca se renderiza vacío.',
+	'password.unreadable':
+		'El campo de contraseña "{field}" del registro {record} no se pudo leer con los permisos de esta solicitud, o no existe. Da acceso de lectura a ese campo o corrige su nombre en la plantilla; no se generó nada.',
+	'password.empty':
+		'El registro {record} no tiene un valor utilizable en "{field}", el campo de contraseña de esta plantilla. Llénalo con texto o un número y vuelve a intentarlo; no se generó nada.',
+	'password.setting_hidden':
+		'Este rol no puede leer pdf_templates.pdf_password_field en la plantilla {id}, así que PDF Studio no puede saber si el PDF debe protegerse. Agrega ese campo al permiso de lectura; no se generó nada.',
+	'password.merged':
+		'Esta plantilla protege cada registro con su propia contraseña y un solo archivo no puede tener varias contraseñas. Descarga un ZIP; no se generó nada.',
 	'remote.resource':
 		'La plantilla hace referencia a un recurso remoto en {where}. PDF Studio no carga recursos remotos: envía el archivo con la solicitud y referéncialo por nombre, o incrústalo como una imagen data: permitida.',
 	'asset.missing':

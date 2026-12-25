@@ -17,6 +17,7 @@ const EXPECTED = {
 	THEME_UNAVAILABLE: [403, 'template', '/content/pdf_templates/7', false, true],
 	TEMPLATE_INVALID: [500, 'template', '/content/pdf_templates/7', false, true],
 	FIELD_UNAVAILABLE: [500, 'template', '/content/pdf_templates/7', false, false],
+	PASSWORD_EMPTY: [422, 'other', null, true, true],
 	REMOTE_RESOURCE: [500, 'template', '/content/pdf_templates/7', false, false],
 	ASSET_MISSING: [500, 'template', '/content/pdf_templates/7', false, false],
 	ASSET_INVALID: [500, 'template', '/content/pdf_templates/7', false, false],

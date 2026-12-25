@@ -90,6 +90,8 @@ export type ConvertInput = {
 	 * run with default settings sends exactly the request it always sent.
 	 */
 	stages?: string | null;
+	/** The stages carry a password, so nothing the engine or transport says is quoted (S4). */
+	secret?: boolean;
 	/** Gotenberg 9 `nativeTaggedPdf`; sent only when true. */
 	tagged?: boolean;
 	/** Gotenberg 9 `nativeBookmarks`, the outline built from the headings; sent only when true. */
@@ -141,6 +143,7 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		timeoutMs: input.timeoutMs,
 		label: input.label ?? 'the document',
 		signal: input.signal,
+		secret: input.secret,
 	});
 }
 
@@ -234,6 +237,7 @@ type PostInput = {
 	timeoutMs: number;
 	label: string;
 	signal?: AbortSignal;
+	secret?: boolean;
 	/** Recognizes the expected answer body; a PDF unless said otherwise. */
 	accepts?: (bytes: Uint8Array) => boolean;
 	/** The diagnostic for an answer over the size bound, when it is not an engine failure. */
@@ -262,7 +266,10 @@ async function post(input: PostInput): Promise<Uint8Array> {
 			throw engineBusy(`${response.status}${trace}`);
 		}
 
-		if (!response.ok) throw engineFailed(describeRejection(response, input.label));
+		if (!response.ok) {
+			// A rejected form can be quoted back, password included.
+			throw engineFailed(describeRejection(input.secret ? { ...response, message: '' } : response, input.label));
+		}
 
 		if (!(input.accepts ?? isPdf)(response.bytes)) {
 			throw engineFailed(
@@ -339,7 +346,7 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
 
 	// `fetch` says only "fetch failed"; what actually went wrong is its cause.
 	const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
-	const detail = `${error instanceof Error ? error.message : String(error)}${cause}`.trim().slice(0, MAX_ENGINE_MESSAGE);
+	const detail = input.secret ? name : `${error instanceof Error ? error.message : String(error)}${cause}`.trim().slice(0, MAX_ENGINE_MESSAGE);
 
 	// Our own size refusal is safe to quote; it is not a transport detail.
 	if (name === RESPONSE_TOO_LARGE) {

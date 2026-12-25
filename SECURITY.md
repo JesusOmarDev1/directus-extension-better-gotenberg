@@ -76,6 +76,16 @@ vulnerability; a report that asks for a different design is a feature request.
   record id that comes back empty is `403`, a field the requester cannot read fails the generation
   instead of rendering as empty, and a template logo is read through Directus `AssetsService` with
   the request accountability (never a null/system fallback or an HTTP `/assets` request).
+- **PDF passwords come from the record.** `pdf_templates.pdf_password_field` names a field read
+  with the requester's accountability; an unreadable or empty value fails closed. The value is
+  sent only in the `encrypt` stage, the last one, to `pdf_settings.gotenberg_url` (keep that link
+  private, because it is plain HTTP by default). It is not stored, cached, logged, or put in a
+  filename, title or diagnostic; engine and transport text is withheld for an encrypted request.
+  The Studio preview dialog, `output=preview` and the HTML preview are unencrypted, and a
+  template that prints the field prints the password. The password protects the delivered file,
+  not the data from users who can read it, and is only as strong as the field's value.
+  A role whose `pdf_templates` read permission omits `pdf_password_field` gets an error, never
+  an unencrypted PDF.
 - **The template logo is bounded and validated.** `pdf_templates.logo` is optional; when set, its
   Directus Files asset is read once per request with a 512 KiB cap while streaming, the stream is
   closed on every exit, the declared MIME must be PNG or JPEG and match the image signature, and

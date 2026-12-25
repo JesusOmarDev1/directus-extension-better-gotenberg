@@ -31,6 +31,12 @@ caller's accountability; there is no system or null-accountability fallback and 
   `PDF_STUDIO_RECORD_UNREADABLE` (403), and nothing is generated or returned.
 - A field the template reads but the editor's permissions hide fails the generation with
   `PDF_STUDIO_FIELD_UNAVAILABLE`. A hidden field is never rendered as empty.
+- A template with `pdf_password_field` needs the editor to read that record field: otherwise
+  `PDF_STUDIO_RECORD_UNREADABLE` (403), also for the Studio preview dialog. A role whose
+  `pdf_templates` read permission lists fields must include `pdf_password_field`, even when
+  no template uses it: without it, generation answers `PDF_STUDIO_INVALID_CONFIGURATION`
+  instead of producing an unprotected PDF. Include `pdf_watermark` too; a hidden watermark is
+  treated as empty.
 - A template without a readable theme fails with `PDF_STUDIO_THEME_UNAVAILABLE` (403).
   Select a readable theme or grant access to the existing one.
 - An absent or unreadable template assignment, or a template the editor cannot read, fails with

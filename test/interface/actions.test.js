@@ -635,3 +635,24 @@ test('S30: shared selection and part-name rules, and generation clients never fe
 		'no generation client ever requests a template list or a template override',
 	);
 });
+
+test('S4: the preview asks for the unencrypted copy; the download does not', async () => {
+	const urls = [];
+	const api = { async get(url) {
+		urls.push(url);
+		return { data: new Blob(['%PDF']), headers: {} };
+	} };
+
+	await requestItemDocument(api, { collection: 'orders', id: '42', preview: true });
+	await requestItemDocument(api, { collection: 'orders', id: '42' });
+
+	assert.deepEqual(urls, ['/pdf-studio/document/orders/42?output=preview', '/pdf-studio/document/orders/42']);
+});
+
+test('S4: the dialog download of a protected preview requests the encrypted document', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(component, /preview: action === 'preview',/);
+	assert.match(component, /headers\?\.\['x-pdf-studio-protected'\] === 'true'/);
+	assert.match(component, /if \(viewer\.state\.protectedPreview\) \{\s*void run\('download'\);\s*return;/);
+});

@@ -25,6 +25,12 @@ export type TemplateRow = {
 	pdf_bookmarks?: boolean | null;
 	/** Language tag of the document; empty means none (S29). */
 	pdf_language?: string | null;
+	/** Text stamped on every page, with the body syntax; empty means none (S3). */
+	pdf_watermark?: string | null;
+	/** Name of the record field whose value encrypts the PDF; empty means none (S4). */
+	pdf_password_field?: string | null;
+	/** The requester's permissions omit `pdf_password_field`, so protection is unknown. */
+	password_field_hidden?: true;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */
@@ -110,4 +116,6 @@ export type GenerateResult = {
 	filename: string;
 	contentType: string;
 	count: number;
+	/** Set when the template names a password field. */
+	protected?: true;
 };

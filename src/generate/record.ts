@@ -24,17 +24,19 @@ import type { DataPort, RecordRow } from './types.ts';
  */
 export function createRecordRenderer(
 	template: LoadedTemplate,
-	options: { shellsFirst?: boolean } = {},
-): (record: RecordRow, id: string) => { renderedHtml: string; headerHtml: string | null; footerHtml: string | null } {
+	options: { shellsFirst?: boolean; watermark?: boolean } = {},
+): (record: RecordRow, id: string) => { renderedHtml: string; headerHtml: string | null; footerHtml: string | null; watermark?: string } {
 	const body = compileTemplate(template.html);
 	const header = template.headerHtml === null ? null : compileTemplate(template.headerHtml);
 	const footer = template.footerHtml === null ? null : compileTemplate(template.footerHtml);
+	// Only the PDF run stamps a watermark; the HTML preview never reads its markers.
+	const watermark = options.watermark !== true || template.watermark === null ? null : compileTemplate(template.watermark);
 	const logo = template.logo?.dataUri ?? null;
 
 	return (record, id) => {
-		const render = (nodes: CompiledTemplate): string => {
+		const render = (nodes: CompiledTemplate, plain = false): string => {
 			try {
-				return renderCompiledTemplate(nodes, record, { logo });
+				return renderCompiledTemplate(nodes, record, { logo, plain });
 			} catch (error) {
 				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
 			}
@@ -51,7 +53,11 @@ export function createRecordRenderer(
 			return { renderedHtml: render(body), ...first };
 		}
 
-		return { renderedHtml: render(body), ...shells() };
+		return {
+			renderedHtml: render(body),
+			...shells(),
+			...(watermark !== null && { watermark: render(watermark, true).trim() }),
+		};
 	};
 }
 

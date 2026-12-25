@@ -9,7 +9,7 @@ const ROUTES = ['/preview/:collection/:id', '/thumbnail/:id', '/document/:collec
 
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 
-const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
+const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3, pdf_password_field: null };
 
 /** A router that keeps the registered handlers instead of matching requests. */
 function fakeRouter() {
@@ -355,7 +355,7 @@ test('S7: an editor without pdf_settings access can still generate and stream a 
 	markReady();
 
 	const host = fakeHost({
-		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 }],
+		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: 3, pdf_password_field: null }],
 		records: { 1: { title: 'Probe' } },
 		settingsRequiresSystem: true,
 	});
@@ -1180,4 +1180,34 @@ test('S22: a thumbnail answers with an ETag and 304 when the browser already hol
 	assert.equal(second.statusCode, 304);
 	assert.equal(second.body, undefined);
 	assert.equal(calls, 1);
+});
+
+test('S4: a protected document is marked, preview is one record only, and the password is never logged', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [{ ...TEMPLATE, pdf_password_field: 'pin' }],
+		records: { r1: { title: 'Uno', pin: 'r1-s3cret' }, r2: { title: 'Dos', pin: '' } },
+	});
+	const router = fakeRouter();
+	const engine = fakeHttp();
+
+	mountEndpoint(router, host.context, { http: engine.http, fonts: emptyFonts() });
+
+	const one = { params: { collection: 'invoices', id: 'r1' } };
+	const preview = await call(router, '/document/:collection/:id', request({ ...one, query: { output: 'preview' } }));
+
+	assert.equal(preview.statusCode, 200);
+	assert.equal(preview.headers['x-pdf-studio-protected'], 'true');
+
+	const selection = { params: { collection: 'invoices' }, query: { id: 'r1', output: 'preview' } };
+	const refused = await call(router, '/document/:collection', request(selection));
+
+	assert.equal(refused.statusCode, 400);
+
+	const failed = await call(router, '/document/:collection', request({ params: { collection: 'invoices' }, query: { id: 'r1,r2' } }));
+
+	assert.equal(failed.statusCode, 422);
+	assert.doesNotMatch(`${failed.body} ${host.logged.join('\n')}`, /s3cret/);
 });

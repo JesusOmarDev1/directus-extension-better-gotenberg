@@ -342,3 +342,16 @@ test('S4: showing a document on a closed preview does nothing', async () => {
 
 	assert.equal(state.previewUrl, '');
 });
+
+test('S4: a protected preview is shown but never offered to a new tab', async (t) => {
+	t.mock.method(URL, 'createObjectURL', () => 'blob:1');
+	const { viewer, state } = setup();
+
+	await viewer.open();
+	await viewer.show(pdf(), 'a.pdf', true);
+
+	assert.deepEqual([state.previewUrl, state.openableInTab, state.protectedPreview, state.pageCount], ['blob:1', false, true, 3]);
+
+	viewer.close();
+	assert.equal(state.protectedPreview, false);
+});

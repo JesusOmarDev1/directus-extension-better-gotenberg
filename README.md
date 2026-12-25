@@ -41,7 +41,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
 

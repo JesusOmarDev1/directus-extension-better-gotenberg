@@ -134,6 +134,10 @@ Every route renders with the template assigned to the record's collection in its
 authorized; a malformed or repeated value is refused before any read, and a valid non-matching
 value is `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. The document routes also accept `?output=zip` (the default) or `?output=merged`.
 A single record always returns one PDF; `merged` combines a multi-record selection into one PDF.
+The one-record document route also accepts `output=preview`, which the Studio dialog uses: the
+same PDF without the password of a [protected template](configuration.md#pdf-title-watermark-and-password-per-template).
+The requester still needs to read the password field, and the response carries
+`X-PDF-Studio-Protected: true`. A merged selection of a protected template is refused.
 The endpoint trims whitespace and ignores letter case in output strings. Blank values and
 non-string values are treated as omitted; unsupported non-blank strings return
 `PDF_STUDIO_REQUEST_INVALID`. A configured template logo is validated once per
@@ -235,6 +239,7 @@ Failures answer JSON in the Directus error shape:
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` (no accountability at all; see below for anonymous requests) |
 | 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
+| 422 | `PDF_STUDIO_PASSWORD_EMPTY` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
 | 503 | `PDF_STUDIO_NOT_READY`, `PDF_STUDIO_ENGINE_BUSY` |

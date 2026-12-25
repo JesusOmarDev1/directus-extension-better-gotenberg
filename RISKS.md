@@ -78,6 +78,8 @@ Each risk below already has its mitigation in the code; the point is to know it 
 
 Details live in the docs; this page only names them.
 
+- **PDF passwords are record data.** Short or guessable values (a tax id, a date) give weak
+  protection, and the Studio preview is not encrypted. [SECURITY.md](SECURITY.md)
 - **No image markers.** A template can embed a literal `data:` image (PNG, JPEG, GIF, WEBP, AVIF);
   there is no syntax for an image field of a record. [README.md](README.md#status-and-limitations)
 - **No page counters.** "Page X of Y" is not available.

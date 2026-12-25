@@ -43,7 +43,7 @@ test('S29: templates without the settings send exactly the previous request', as
 	const off = await convert({ pdf_tagged: false, pdf_bookmarks: false, pdf_language: '  ' });
 
 	for (const result of [before, off]) {
-		assert.deepEqual(result.fields, ['preferCssPageSize']);
+		assert.deepEqual(result.fields, ['preferCssPageSize', 'stages']);
 		assert.ok(result.html.startsWith('<!DOCTYPE html>\n<html>\n<head>\n'));
 	}
 	assert.equal(before.html, off.html);
@@ -52,14 +52,14 @@ test('S29: templates without the settings send exactly the previous request', as
 test('S29: a tagged template sends nativeTaggedPdf only', async () => {
 	const { fields, form } = await convert({ pdf_tagged: true });
 
-	assert.deepEqual(fields, ['preferCssPageSize', 'nativeTaggedPdf']);
+	assert.deepEqual(fields, ['preferCssPageSize', 'nativeTaggedPdf', 'stages']);
 	assert.equal(form.get('nativeTaggedPdf'), 'true');
 });
 
 test('S29: bookmarks imply tagging', async () => {
 	const { fields, form } = await convert({ pdf_tagged: false, pdf_bookmarks: true });
 
-	assert.deepEqual(fields, ['preferCssPageSize', 'nativeTaggedPdf', 'nativeBookmarks']);
+	assert.deepEqual(fields, ['preferCssPageSize', 'nativeTaggedPdf', 'nativeBookmarks', 'stages']);
 	assert.equal(form.get('nativeBookmarks'), 'true');
 });
 
@@ -67,7 +67,7 @@ test('S29: the language becomes the lang attribute of <html> and no form field',
 	const { fields, html } = await convert({ pdf_language: ' es-MX ' });
 
 	assert.ok(html.startsWith('<!DOCTYPE html>\n<html lang="es-MX">\n<head>\n'));
-	assert.deepEqual(fields, ['preferCssPageSize']);
+	assert.deepEqual(fields, ['preferCssPageSize', 'stages']);
 });
 
 test('S29: the preview carries the same lang', async () => {
