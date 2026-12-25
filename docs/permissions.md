@@ -23,7 +23,7 @@ reads made as system configuration, so generation needs no editor permission on
 caller's accountability; there is no system or null-accountability fallback and no HTTP
 `/assets` fallback.
 
-- Template thumbnails (`GET /pdf-studio/thumbnail/:templateId`) read the template, theme and logo
+- Template thumbnails (`GET /pdf-studio/thumbnail/:id`) read the template, theme and logo
   the same way and no record. A missing and an unreadable template get one identical answer.
 - No accountability on the request → `PDF_STUDIO_UNIDENTIFIED_REQUEST` (401). The endpoint
   refuses rather than falling back to a system read.

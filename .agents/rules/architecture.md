@@ -1,7 +1,7 @@
 # Architecture rules
 
 The module boundaries below are rules, not descriptions. A change that needs one of them broken
-is a design change: state it in an `L<n>` entry with its reason before writing the code.
+is a design change: state it, with its reason, to the reviewer before writing the code.
 
 ## `src/render/` — the syntax engine, pure
 
@@ -20,7 +20,7 @@ all it may do.
 - **The syntax contract is closed.** The forms in [`docs/template-syntax.md`](../../docs/template-syntax.md)
   are the whole syntax; every one of them is rendered by a test, and the complete example on that
   page is byte-for-byte the `TEMPLATE` constant in [`test/render/fixture.test.js`](../../test/render/fixture.test.js).
-  Adding a form means adding the test, the doc and the log entry together.
+  Adding a form means adding the test and the doc together.
 - **Escaping is not optional.** Field content prints as text; `<` and `&` never become executable
   markup.
 
@@ -52,7 +52,7 @@ only place allowed to make that decision.
   the assigned template and its theme. No fallback to a system read, ever: an absent identity is
   refused, and an empty result is "not readable", not "empty record".
 - **Do not add another privileged read.** A feature that seems to need one needs a design
-  decision in the feature document first.
+  decision, agreed with the reviewer, first.
 - **There is no files port.** The bundle never writes to `directus_files` or `directus_folders`;
   a generation's output leaves as the response.
 

@@ -86,7 +86,7 @@ Details live in the docs; this page only names them.
 - **Merged output is live-verified but not load-tested.** The merge stage is covered by unit tests
   and the Playwright E2E pass on 12.2.0, including the `{prefix}{count}-documents.pdf`
   filename contract; large merged batches have not been load-tested. The 100-record ceiling still
-  applies. [odd/tasks/pdf-studio-bundle.md](odd/tasks/pdf-studio-bundle.md)
+  applies. [e2e/pdf-studio.e2e.test.js](e2e/pdf-studio.e2e.test.js)
 
 ## If in doubt
 

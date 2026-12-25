@@ -19,16 +19,12 @@ Files or Directus Folders.
 
 ## Where the truth lives
 
-1. **`odd/tasks/pdf-studio-bundle.md` is the spec.** Read it from the top and stop at
-   `## Log`. Its `## Specs` (`S1`…`S9`) are authoritative, and the quoted strings, error
-   messages and examples in them are exact; a later unit (`S10`…`S26`) gets its spec inside the
-   log entry that introduces it. Everything from `## Log` down is append-only
-   history: entries record what was decided, what was observed on a live host, and what was
-   deliberately left out. Read the latest entries before changing behavior — an entry usually
-   explains why the code looks the way it does.
-2. **`src/` and `test/` are the source of truth for behavior.** Where this file, `docs/` or
-   the feature document disagree with them, the code and its tests win, and the disagreement is
-   a documentation bug to fix.
+1. **`src/` and `test/` are the source of truth for behavior.** Where this file or `docs/`
+   disagree with them, the code and its tests win, and the disagreement is a documentation bug to
+   fix.
+2. **`docs/` explains that behavior.** Start at [`docs/development.md`](docs/development.md) for
+   setup, architecture and the data model. Comments and test names cite unit ids (`S1`, `L8`)
+   from local working notes that clones do not carry; the code and tests stand without them.
 3. **`docs/template-syntax.md` is a contract, not prose.** Every form on that page is rendered
    by a test, and the complete example there is byte-for-byte the `TEMPLATE` constant in
    `test/render/fixture.test.js`. Change one side without the other and the contract is broken,
@@ -38,8 +34,8 @@ Files or Directus Folders.
 
 [`.agents/rules/`](.agents/rules/) is the rule set this file defers to: architecture
 boundaries (`architecture.md`), conventions (`code.md`), product rules a refactor must not break
-(`business.md`) and the verification gates (`verification.md`). Precedence is the feature
-document's `## Specs` first, then `.agents/rules/`, then general style. The rules below are the short
+(`business.md`) and the verification gates (`verification.md`). Precedence is behavior pinned by
+`test/` first, then `.agents/rules/`, then general style. The rules below are the short
 form; where both exist, `.agents/rules/` is the detail.
 
 ## Commands
@@ -65,10 +61,10 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
   the reason you expect, then implement. `node --test test/` is the gate for every change.
 - **Never weaken a test to make it pass.** No skipped tests, no loosened assertions, no deleted
   cases. When a pinned shape changes by design (a field list, an exact stylesheet string), update
-  the assertion and say so in the log entry.
+  the assertion and say so in your report.
 - **No new dependency without a stated reason.** `valibot` validates inputs; `parse5` and
   `css-tree` parse the HTML and CSS that the extension checks before conversion. These packages
-  are bundled into `dist/api.js`. A new package needs its reason in the feature document's log.
+  are bundled into `dist/api.js`. A new package needs its reason in the commit message or pull request.
 - **Don't regress the shell contract.** PDF Studio owns `<!DOCTYPE>`, the `<head>`, the
   stylesheet links (order included) and the `<body>` wrapper. A template supplies body markup
   only.
@@ -79,11 +75,10 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
   bundle has no Flow operation. A download is built in memory and returned.
 - **Never commit unless asked.** Leave the working tree for the caller to review; do not stage,
   commit, push or publish.
-- **English** in code, tests, comments and every artifact in this repository. Two exceptions are
-  existing stored data and are not retranslated: the seeded theme `description` values in
-  `src/shared/schema/definition.ts`, and the verbatim quoted request in the feature document's
-  `## Log`.
-- **Report what you verified.** A claim in the docs or in a log entry must be reproducible from
+- **English** in code, tests, comments and every artifact in this repository. One exception is
+  existing stored data and is not retranslated: the seeded theme `description` values in
+  `src/shared/schema/definition.ts`.
+- **Report what you verified.** A claim in the docs or in your report must be reproducible from
   the repository or from a command whose output you actually saw.
 
 ## Layout
@@ -99,7 +94,7 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
 | `src/hook/` | Startup initialization, readiness gate, theme-deletion guard. |
 | `src/shared/` | Schema definition and initialization plan, i18n catalog, Valibot schemas, batch ceiling (`limits.ts`), error codes. |
 | `test/` | Mirrors `src/`; every directory is behavior-level, not unit-per-function. |
-| `docs/` | The seven human pages linked from the README. |
+| `docs/` | The eight human pages linked from the README. |
 
 `.codegraph/` holds a local code-intelligence database (symbols, callers, impact). It is not
 part of the product: its own `.gitignore` keeps its files out of commits, so never treat its
@@ -112,5 +107,3 @@ absence as a missing dependency.
 - Every error code mentioned in docs must exist in the source and in the endpoint status map,
   with the status the docs state.
 - A syntax example in `docs/template-syntax.md` without a rendering test is a bug.
-- The feature document is append-only below the first `## Log` entry: add a new `L<n>` entry,
-  never rewrite an earlier one.

@@ -13,9 +13,8 @@
 - **Comment the non-obvious, not the obvious.** A doc comment explains why a shape exists and
   what breaks if it changes — see `src/shared/readiness.ts` or `src/generate/accountable.ts`. The
   repository favours a short "why" over a long "what".
-- **English** in code, comments, tests and every artifact. Two exceptions are stored data and are
-  never retranslated: the seeded theme `description` values in `src/shared/schema/definition.ts`,
-  and the verbatim quoted request in the feature document's `## Log`.
+- **English** in code, comments, tests and every artifact. One exception is stored data and is
+  never retranslated: the seeded theme `description` values in `src/shared/schema/definition.ts`.
 - **UI utilities** live in `src/styles/globals.css` as plain CSS classes prefixed `pdf-`
   (Tailwind-like naming without Tailwind or PostCSS). Component-specific styles stay in the Vue
   `<style scoped>` blocks; do not add element selectors or resets to `globals.css`, and keep the
@@ -42,12 +41,12 @@ Consequences that are rules, not advice:
 
 ## Test first
 
-The workflow is RED → GREEN → PRESERVE → REFACTOR, with the spec before all of it (see
+The workflow is RED → GREEN → PRESERVE → REFACTOR, with the rule stated before all of it (see
 [verification.md](verification.md)).
 
 - **RED.** Add the behaviour-level test, run it, and watch it fail for the reason you expect. A
   test that fails to load (`ERR_MODULE_NOT_FOUND` for the module you have not written yet) counts
-  only when you say so explicitly in the log entry.
+  only when you say so explicitly in your report.
 - **GREEN.** Implement the minimum, run the focused file, then `node --test test/`.
 - **PRESERVE.** For each existing command, option or message the change touches, add one test that
   proves the previous behaviour still holds.
@@ -80,8 +79,7 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the spec before al
 `valibot` validates inputs, `parse5` parses HTML, and `css-tree` parses CSS. They are runtime
 `dependencies` so that the API build bundles them into `dist/api.js`.
 
-- **No new runtime dependency without a stated reason** in the feature document's log — not just
-  in a commit message — and **a bundle-size check** of the built `dist/api.js` before and after.
+- **No new runtime dependency without a stated reason** in the commit message or pull request, and **a bundle-size check** of the built `dist/api.js` before and after.
 - **Prefer writing the small thing.** The catalog, the ZIP writer and the error class are
   in-repo because the alternative was a package for a few dozen lines.
 - **Package manager is npm.** No pnpm lockfile, no pnpm scripts, and `npm install` is the only

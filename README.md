@@ -4,7 +4,7 @@
 [![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
 [![tests: Node test suite](https://img.shields.io/badge/tests-node%3Atest-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
-[![docs: 7 pages](https://img.shields.io/badge/docs-7%20pages-informational)](docs/)
+[![docs: 8 pages](https://img.shields.io/badge/docs-8%20pages-informational)](docs/)
 
 The badges are static, not a CI result.
 
@@ -20,7 +20,7 @@ checks, same diagnostics.
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0) |
+| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 | Web SQL engines | not supported |
@@ -29,7 +29,7 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /thumbnail/:templateId` returns an approximate JPEG of one readable template, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /thumbnail/:id` returns an approximate JPEG of one readable template, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
@@ -256,6 +256,7 @@ Not in this cycle:
 - [Template syntax](docs/template-syntax.md) — every supported form
 - [Troubleshooting](docs/troubleshooting.md) — error codes, trace ids, recovery
 - [Item actions](docs/item-actions.md) — optional alias field and collection sidebar, preview and download
+- [Development](docs/development.md) — setup from a clone, architecture, data model, disposable E2E host
 
 ## Development
 
@@ -265,11 +266,12 @@ npm test                        # node --test test/
 npm run typecheck               # npx tsc --noEmit
 npm run build                   # dist/
 npx directus-extension validate
-npm run test:e2e                # Playwright E2E against a disposable host
+PDF_STUDIO_E2E_DISPOSABLE=1 npm run test:e2e   # Playwright E2E; only against a throwaway host
 ```
 
 `src/` and `test/` are the source of truth. `npm run dev` rebuilds on change; `npm run add`
 scaffolds a new bundle entry. The Playwright suite covers native collection settings (including raw ID editing and clipboard), Studio opt-in, PDF.js preview, theme styles, merged/ZIP downloads, localized diagnostics, and zero Files/Folders mutations on a disposable host; run `npx playwright install chromium` once, then set `PDF_STUDIO_E2E_URL` (use `http://127.0.0.1:8055` for default Compose; an omitted URL falls back to `http://127.0.0.1:8066`), `PDF_STUDIO_E2E_EMAIL` and
-`PDF_STUDIO_E2E_PASSWORD` before running it. `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
+`PDF_STUDIO_E2E_PASSWORD` before running it. The suite changes the host and refuses to run unless
+`PDF_STUDIO_E2E_DISPOSABLE=1`; see [the disposable host steps](docs/development.md#disposable-e2e-host). `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
 `http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -67,6 +67,13 @@ this language contract.
 | `PDF_STUDIO_THEME_IN_USE` | 409 (theme deletion) | A theme selected for deletion is referenced by a template, or initialization has not verified that deleting is safe. | See below. |
 | `PDF_STUDIO_INTERNAL_ERROR` | 500 | An unexpected failure. The message is deliberately generic, because the real one may quote a connection string or a field value. | Read the API log: the code and the server-side error are logged there. |
 
+`PDF_STUDIO_TEMPLATE_SYNTAX` and `PDF_STUDIO_TEMPLATE_VALUE` are internal renderer codes: no
+route returns them today. A syntax error is found when the template is loaded and answers
+`PDF_STUDIO_TEMPLATE_INVALID` (500). A value the record cannot supply answers
+`PDF_STUDIO_FIELD_UNAVAILABLE` (500) on preview and document routes, and
+`PDF_STUDIO_TEMPLATE_INVALID` on the thumbnail route. The endpoint status map lists both internal
+codes as 500.
+
 The theme deletion hook is separate from the PDF endpoints. Its `PDF_STUDIO_THEME_IN_USE` (409)
 means the selection includes a referenced theme or initialization has not verified that deleting
 themes is safe. The whole selection is refused. Check initialization first; once ready, reassign
@@ -84,7 +91,7 @@ marker. Check that the file exists in Directus Files, the requester can read it,
 
 ## A template has no thumbnail
 
-`GET /pdf-studio/thumbnail/:templateId` answers with the codes above, but its messages never quote
+`GET /pdf-studio/thumbnail/:id` answers with the codes above, but its messages never quote
 the engine or a setting; read the `[pdf-studio]` log line for the cause. A missing and an unreadable
 template are the same `PDF_STUDIO_INVALID_CONFIGURATION` (500). "Could not be drawn" usually means
 the template has no readable theme or does not render; "No thumbnail" means Gotenberg did not

@@ -47,7 +47,7 @@ by its own field name, without record data, header or footer. **Use template** p
 the form; the collection's Save button persists it, as before. A template that cannot be drawn,
 or a generator that is down, only loses its picture: it can still be chosen by name.
 
-The pictures come from `GET /pdf-studio/thumbnail/:templateId`, which reads the template, theme
+The pictures come from `GET /pdf-studio/thumbnail/:id`, which reads the template, theme
 and logo with the signed-in user's permissions and calls Gotenberg's HTML screenshot route. The
 image is a JPEG; nothing is stored in Directus. The drawer asks only for the cards on screen and
 drops unfinished requests when it closes. One API process keeps the last 100 pictures in memory
@@ -250,6 +250,13 @@ boundary. Gotenberg's statuses are also separate: a rejected engine response, in
 engine-side 413, maps to `PDF_STUDIO_ENGINE_FAILED` (502), except an engine 429 or 503, which
 maps to `PDF_STUDIO_ENGINE_BUSY` (503); the extension's own engine request timeout maps to
 `PDF_STUDIO_ENGINE_TIMEOUT` (504).
+
+`PDF_STUDIO_TEMPLATE_SYNTAX` and `PDF_STUDIO_TEMPLATE_VALUE` are internal renderer codes: no
+route returns them today. A syntax error is found when the template is loaded and answers
+`PDF_STUDIO_TEMPLATE_INVALID` (500). A value the record cannot supply answers
+`PDF_STUDIO_FIELD_UNAVAILABLE` (500) on preview and document routes, and
+`PDF_STUDIO_TEMPLATE_INVALID` on the thumbnail route. The endpoint status map lists both internal
+codes as 500.
 
 Each public code and its fix is in [troubleshooting](troubleshooting.md).
 

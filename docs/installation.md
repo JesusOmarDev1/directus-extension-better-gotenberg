@@ -4,7 +4,7 @@
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0) |
+| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 
@@ -69,7 +69,7 @@ The folder name under `/directus/extensions/` must be the package name. Gotenber
 service-to-service at `http://gotenberg:3000`; it is not published to the host.
 
 The compose file starts Gotenberg with `--api-timeout=60s` so the engine ceiling stays above
-the Directus request timeout and a slow conversion reports a useful error instead of a reset.
+`pdf_settings.timeout_seconds` and a slow conversion reports a timeout instead of a transport reset.
 
 ## Install from the Marketplace
 
