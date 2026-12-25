@@ -96,6 +96,11 @@ export function parsePdfSettings(input: unknown): PdfSettings {
 
 // #endregion
 
+/** `es`, `es-MX`, `es_MX` or a word such as `spanish`: what a languages collection may hold. */
+export function isLanguageCode(value: string): boolean {
+	return /^(?=.{1,35}$)[A-Za-z0-9]+([-_][A-Za-z0-9]+)*$/.test(value);
+}
+
 /**
  * A language tag as `<html lang>` and the PDF take it: language, optional script, region
  * and variants (`es`, `es-MX`, `zh-Hant-TW`). The Studio field validation uses the same source.

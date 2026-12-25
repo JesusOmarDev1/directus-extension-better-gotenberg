@@ -3,11 +3,12 @@ import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { loadImages } from './images.ts';
+import { isLanguageCode } from '../shared/validation.ts';
 import { applyTranslations, runLanguage } from './translations.ts';
 import type { CompiledTemplate, FieldChoices, ImageRequest, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
-import type { DataPort, RecordRow } from './types.ts';
+import type { DataPort, Language, RecordRow } from './types.ts';
 
 /**
  * Rendering one record with its template, for both the PDF run and the preview.
@@ -82,6 +83,44 @@ export function createRecordRenderer(
 	};
 
 	return Object.assign(renderOne, { reads });
+}
+
+/**
+ * The languages of the translations the collection's template prints in one language (S17):
+ * a field read through its list, not through the rows of a loop or total over that list.
+ */
+export async function templateLanguages(
+	request: { collection: string; templateId?: string | null },
+	data: DataPort,
+): Promise<Language[]> {
+	const template = await loadTemplate(data, request);
+	const reads: { path: string[]; row: number }[] = [];
+	const names = (path: readonly string[]) => path.filter((part) => !/^\d+$/.test(part)).length;
+
+	templateReads(
+		[template.html, template.headerHtml, template.footerHtml, template.watermark]
+			.filter((source) => source !== null)
+			.map((source) => compileTemplate(source)),
+		(path, row) => reads.push({ path, row: names(path.slice(0, row)) }),
+	);
+
+	const sources = new Map<string, string>();
+
+	for (const { path, row } of reads) {
+		for (const { path: list, collection, key } of await data.readTranslations(request.collection, [path])) {
+			if (list.length > row) sources.set(collection, key);
+		}
+	}
+
+	const found = new Map<string, Language>();
+
+	for (const [collection, key] of sources) {
+		for (const language of await data.readLanguages(collection, key)) {
+			if (isLanguageCode(language.code)) found.set(language.code, language);
+		}
+	}
+
+	return [...found.values()].sort((a, b) => (a.name ?? a.code).localeCompare(b.name ?? b.code, 'en'));
 }
 
 /** Field metadata is read once per run, and only for a template that labels a value (S14). */

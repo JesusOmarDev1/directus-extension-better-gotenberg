@@ -38,7 +38,7 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `GET /languages/:collection` lists the languages of the Studio selector; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |

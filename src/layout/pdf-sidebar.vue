@@ -13,6 +13,10 @@
 			</v-button>
 			<p class="pdf-status" role="status">{{ statusLine }}</p>
 			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: batchLimit }) }}</p>
+			<div v-if="languageItems.length" class="pdf-language">
+				<span class="pdf-language-label">{{ ui('studio.language') }}</span>
+				<v-select v-model="language" :items="languageItems" :disabled="busy !== null" :aria-label="ui('studio.language')" />
+			</div>
 			<v-button class="pdf-action" full-width :disabled="!canRun('merged')" @click="run('merged')">
 				{{ selectedIds.length > 1 ? ui('layout.pdf.merge') : ui('layout.pdf.download') }}
 			</v-button>
@@ -148,6 +152,7 @@ import { readApiFailure } from '../shared/failure.ts';
 import type { ApiFailure } from '../shared/failure.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { triggerDownload } from '../shared/http/download.ts';
+import { useStudioLanguage } from '../shared/studio-language.ts';
 import { notifyToast } from '../shared/notify.ts';
 import {
 	AdvancedSettingsError,
@@ -193,6 +198,12 @@ export default defineComponent({
 		const instanceId = `pdf-studio-sidebar-${useId().replace(/:/g, '-')}`;
 		const { stores, locale, ui, actionsAvailable, unavailableHint, admin, configurationLink, templateId, withRefreshAdvisory } =
 			useStudioContext(() => (typeof props.collection === 'string' ? props.collection : ''));
+		const { language, items: languageItems, load: loadLanguages, reset: resetLanguages } = useStudioLanguage(
+			api as unknown as CollectionApiClient,
+			locale,
+			() => String(props.collection),
+			() => actionsAvailable.value && visible.value,
+		);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
 		const failure = ref<ApiFailure | null>(null);
@@ -228,6 +239,14 @@ export default defineComponent({
 			(Array.isArray(props.selection) ? props.selection : [])
 				.map((key) => String(key).trim())
 				.filter((key) => key !== ''),
+		);
+		watch(
+			() => [props.collection, templateId.value, actionsAvailable.value],
+			() => {
+				resetLanguages();
+				void loadLanguages();
+			},
+			{ immediate: true },
 		);
 		const batchLimit = ref(MAX_BATCH_RECORDS);
 		const overCeiling = computed(() => exceedsBatchCeiling(selectedIds.value.length, batchLimit.value));
@@ -388,6 +407,7 @@ export default defineComponent({
 					collection: props.collection,
 					ids,
 					output,
+					language: language.value,
 					locale,
 					signal: runController.signal,
 				});
@@ -417,6 +437,8 @@ export default defineComponent({
 		}
 
 		return {
+			language,
+			languageItems,
 			failure,
 			failedOutput,
 			failedIds,
@@ -508,6 +530,12 @@ details[open] > summary > .pdf-passes-chevron {
 	display: flex;
 	flex-direction: column;
 	gap: 0.625rem;
+}
+
+.pdf-language-label {
+	display: block;
+	margin-block-end: 0.25rem;
+	font-weight: 600;
 }
 
 .pdf-status {

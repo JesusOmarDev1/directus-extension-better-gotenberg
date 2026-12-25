@@ -69,6 +69,9 @@ export type TranslationField = {
 	key: string;
 };
 
+/** A language the selector offers: the code `lang` takes, and the collection's name for it. */
+export type Language = { code: string; name: string | null };
+
 /** One record as the request accountability sees it. */
 export type RecordRow = Record<string, unknown>;
 
@@ -133,6 +136,8 @@ export type DataPort = {
 	 * whose metadata cannot be read has no entry.
 	 */
 	readChoices(collection: string, paths: readonly (readonly string[])[], languages: readonly string[]): Promise<ReadonlyMap<string, FieldChoices>>;
+	/** The rows of a languages collection the requester can read, none when it cannot be read. */
+	readLanguages(collection: string, key: string): Promise<Language[]>;
 	/** The translations fields the paths read a member of, from the schema alone (S15). */
 	readTranslations(collection: string, paths: readonly (readonly string[])[]): Promise<readonly TranslationField[]>;
 	/**

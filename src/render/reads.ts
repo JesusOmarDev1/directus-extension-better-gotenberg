@@ -17,7 +17,11 @@ export type TemplateReads = {
 	badges?: true;
 };
 
-export function templateReads(templates: readonly (readonly TemplateNode[])[]): TemplateReads {
+/** `onRead` also gets how many leading segments of a path are the row of its loop, total or `where`. */
+export function templateReads(
+	templates: readonly (readonly TemplateNode[])[],
+	onRead?: (path: string[], row: number) => void,
+): TemplateReads {
 	const paths = new Map<string, string[]>();
 	const lists = new Map<string, string[]>();
 	let images = false;
@@ -31,6 +35,7 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 			const full = [...base, ...path.segments];
 
 			paths.set(full.join('.'), full);
+			onRead?.(full, base.length);
 
 			return full;
 		};
@@ -48,7 +53,7 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 					read(expression.path, row);
 					break;
 				case 'row':
-					read({ scope: 'root', segments: [...row, ...expression.segments] });
+					read({ scope: 'row', segments: expression.segments }, row);
 					break;
 				case 'negate':
 					walk(expression.term, row);

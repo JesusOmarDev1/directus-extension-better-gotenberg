@@ -280,6 +280,19 @@ export function createDataPort(context: DataContext): DataPort {
 			return translationUses(await schema(), collection, paths).map(({ translation }) => translation);
 		},
 
+		async readLanguages(collection, key) {
+			try {
+				// Every readable field: a collection may have no `name`, or hide it.
+				const rows = (await (await items(collection)).readByQuery({ fields: ['*'], limit: -1 })) as RecordRow[];
+
+				return rows.map((row) => ({ code: String(row[key]), name: text(row.name) || null }));
+			} catch (error) {
+				warn(`the languages of ${collection} cannot be read`, error);
+
+				return [];
+			}
+		},
+
 		async readImageById(id, size) {
 			try {
 				return await readAsset(id, MAX_IMAGE_BYTES, imageTransformation(size));

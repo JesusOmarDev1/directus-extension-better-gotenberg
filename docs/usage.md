@@ -155,7 +155,7 @@ request and rendered into the preview, single PDF, ZIP entries and merged PDF; a
 
 ### Document language
 
-Every route accepts `?lang=<code>`: one code of letters and digits, optionally joined by `-` or
+Every preview and document route accepts `?lang=<code>`: one code of letters and digits, optionally joined by `-` or
 `_`, at most 35 characters (`es`, `es-MX`, `spanish`). A repeated, empty or malformed value is
 `PDF_STUDIO_REQUEST_INVALID` (400) before any read. It applies to the whole request, including
 every record of a ZIP or merged PDF.
@@ -172,6 +172,12 @@ every record of a ZIP or merged PDF.
 curl -H "Authorization: Bearer $TOKEN" -OJ \
   "https://directus.example.com/pdf-studio/document/products/42?lang=es-MX"
 ```
+
+`GET /pdf-studio/languages/:collection` answers `{ "data": [{ "code", "name" }] }` for the Studio
+selector: the rows the requester can read of the languages collections behind the translated fields
+that the assigned template prints in one language (body, header, footer and watermark). `name` is
+that collection's `name` field, or `null`. The list is empty when the template only loops over or
+counts translations, or when no language is readable. It takes `template` like the other routes.
 
 PDF Studio's localized errors use `en-US` unless the request carries a supported `Directus-Locale`
 header (`es-MX` or `en-US`). This header is part of the PDF Studio contract, not a guarantee about
