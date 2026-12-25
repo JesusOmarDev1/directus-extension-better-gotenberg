@@ -97,6 +97,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 	let inStyle = false;
 	let opensStyle = false;
 	let commentEnd = 0;
+	// <textarea> and <title> hold text, where `<!--` opens no comment.
+	let textEnd = 0;
 	// The open CSS string's quote or `/*` inside the current <style>, `null` in code.
 	let cssText: string | null = null;
 
@@ -391,11 +393,12 @@ export function parseTemplate(source: string): TemplateNode[] {
 					inStyle = false;
 					inTag = true;
 				}
-			} else if (source.startsWith('<!--', cursor)) {
+			} else if (cursor >= textEnd && source.startsWith('<!--', cursor)) {
 				commentEnd = commentEndAt(source, cursor);
 			} else if (isTagStart(source[cursor + 1])) {
 				inTag = true;
 				opensStyle = startsAt(STYLE_OPEN, cursor);
+				textEnd = Math.max(textEnd, textElementEnd(source, cursor));
 			}
 		}
 
@@ -419,6 +422,19 @@ function commentEndAt(source: string, start: number): number {
 	close.lastIndex = start;
 
 	return close.test(source) ? close.lastIndex : source.length;
+}
+
+/** Where the text of a `<textarea>` or `<title>` opened at `start` ends; 0 for any other tag. */
+function textElementEnd(source: string, start: number): number {
+	const open = /<(textarea|title)(?=[\s/>])/iy;
+	open.lastIndex = start;
+	const name = open.exec(source)?.[1];
+	if (name === undefined) return 0;
+
+	const close = new RegExp(`</${name}(?=[\\s/>])`, 'ig');
+	close.lastIndex = start;
+
+	return close.exec(source)?.index ?? source.length;
 }
 
 /** `<` starts a tag only when a name follows, so `2 < 3` stays text. */

@@ -30,3 +30,9 @@ test('S4: markers stay rejected in an attribute after a comment', () => {
 test('S4: the comment example published in docs/template-syntax.md', () => {
 	assert.equal(renderTemplate("<!-- don't edit: {{ $number }} -->", { number: 'OS-104' }), "<!-- don't edit: OS-104 -->");
 });
+
+test('S4: <!-- inside <textarea> or <title> is text, so later attribute markers stay rejected', () => {
+	for (const open of ['<textarea><!--</textarea>', '<TITLE><!--</TITLE>', '<textarea><!--']) {
+		assert.throws(() => validateTemplate(`${open}</textarea><p title='{{ $a }}'>x</p>`), /inside HTML attributes/, open);
+	}
+});
