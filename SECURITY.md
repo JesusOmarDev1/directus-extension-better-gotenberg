@@ -93,7 +93,9 @@ vulnerability; a report that asks for a different design is a feature request.
   and stylesheets. Detected references must resolve to a delivered asset, a fragment, or a
   validated `data:` image (PNG, JPEG, GIF, WEBP, AVIF). A template logo is PNG or JPEG only and
   never yields a public asset URL. As defense in depth, restrict outbound connections from the
-  Gotenberg deployment independently of the extension.
+  Gotenberg deployment independently of the extension. The compose file denies private addresses
+  to Chromium and turns off JavaScript, download-from and webhooks
+  ([flags](docs/installation.md)). Public addresses are not denied by the engine.
 - **Executable markup is filtered.** The HTML parser removes `<script>` elements and inline
   `on*` handlers from the body, header, and footer, and rejects embedded documents and foreign
   content. Field values are escaped. The HTML preview also uses a Content Security Policy that

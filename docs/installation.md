@@ -71,6 +71,20 @@ service-to-service at `http://gotenberg:3000`; it is not published to the host.
 The compose file starts Gotenberg with `--api-timeout=60s` so the engine ceiling stays above
 `pdf_settings.timeout_seconds` and a slow conversion reports a timeout instead of a transport reset.
 
+It also hardens the engine. Use the same flags when Gotenberg runs outside this file:
+
+| Flag | Effect |
+| --- | --- |
+| `--chromium-deny-private-ips` | Chromium cannot reach loopback, private or link-local addresses. |
+| `--chromium-disable-javascript` | No script runs; templates have none. |
+| `--api-disable-download-from`, `--webhook-disable` | The engine ignores remote downloads and webhooks. |
+| `--api-body-limit=200MB` | Upload ceiling, above the 128 MiB a merged batch may send. |
+| `--chromium-max-queue-size=32` | A full queue is refused, reported as `PDF_STUDIO_ENGINE_BUSY`. |
+| `--chromium-max-memory=1500MB` | Over it, Chromium is restarted and conversions in flight fail with 503. |
+
+The service healthcheck calls `/health`. Do not set `--pdf-disable-stages` (`PDF_DISABLE_STAGES`):
+merging, color conversion and optimization are stages.
+
 ## Install from the Marketplace
 
 Installing this package from the Marketplace requires `MARKETPLACE_TRUST=all`.

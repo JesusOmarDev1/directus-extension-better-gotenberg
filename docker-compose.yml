@@ -73,6 +73,22 @@ services:
       - --api-timeout=60s
       - --chromium-auto-start
       - --gotenberg-hide-banner
+      # Documents are self-contained, so the engine needs no private network, no script,
+      # no remote download and no webhook.
+      - --chromium-deny-private-ips
+      - --chromium-disable-javascript
+      - --api-disable-download-from
+      - --webhook-disable
+      # Above the 128 MiB a merged batch may upload; a full queue answers 429 (engine busy).
+      - --api-body-limit=200MB
+      - --chromium-max-queue-size=32
+      - --chromium-max-memory=1500MB
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   db_data:
