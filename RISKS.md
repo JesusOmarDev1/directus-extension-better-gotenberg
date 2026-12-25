@@ -8,9 +8,9 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 
 | Component | Accepted | Verified against |
 | --- | --- | --- |
-| Directus | `^12.2.0`, within major 12 | 12.2.0 (floor, the compose default) |
+| Directus | `^12.2.0`, within major 12 | 12.2.0, 12.3.0, 12.3.1, 12.4.0, 12.4.1, 12.5.0, 12.5.1, 12.6.0, 12.6.1, 12.7.0 and 12.8.0 (Playwright E2E); 12.2.0 is the floor and the compose default |
 | Database | PostgreSQL only | PostgreSQL 16 (`postgres:16-alpine`) |
-| Gotenberg | 9.16.0, pinned | 9.16.0 (Playwright E2E on Directus 12.2.0). Earlier observations: 9.13.0 with Chromium; 9.13.1 for one single-record PDF |
+| Gotenberg | 9.16.0, pinned | 9.16.0 (Playwright E2E on each Directus version above). Earlier observations: 9.13.0 with Chromium; 9.13.1 for one single-record PDF |
 
 **Not supported, and why:**
 

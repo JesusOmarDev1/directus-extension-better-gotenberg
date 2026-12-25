@@ -104,7 +104,7 @@ A theme a user creates needs none of this: it is a row with CSS.
   `test/render/fixture.test.js`. Adding an example means adding the test that renders it.
 - Every error code documented must exist in the source (`src/shared/errors.ts` and the
   diagnostics modules), with the status the docs state.
-- Documented versions are the tested ones: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
+- Documented versions are the tested ones: Directus `^12.2.0` (tested on every release from 12.2.0 to 12.8.0),
   PostgreSQL only, Gotenberg 9.16.0. Do not write "works with any version" style
   claims.
 - Always pin the exact latest Gotenberg release, and re-run E2E on each bump.

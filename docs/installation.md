@@ -4,7 +4,7 @@
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
+| Directus | `^12.2.0` (tested on every release from 12.2.0 to 12.8.0) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 

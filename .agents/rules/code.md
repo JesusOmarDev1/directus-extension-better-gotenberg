@@ -71,7 +71,7 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the rule stated be
 - **Every error code in the docs exists in the source** (`src/shared/errors.ts` and the
   diagnostics modules) with the status the docs state.
 - **Do not write version claims you did not test.** Documented versions are the tested ones:
-  Directus `^12.2.0` (tested on 12.2.0 and 12.6.1), PostgreSQL only, Gotenberg
+  Directus `^12.2.0` (tested on every release from 12.2.0 to 12.8.0), PostgreSQL only, Gotenberg
   9.16.0.
 
 ## Dependencies

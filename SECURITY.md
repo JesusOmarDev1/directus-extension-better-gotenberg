@@ -14,7 +14,7 @@ This is a pre-release line. Only the current line receives security fixes.
 | `0.1.x` (this cycle) | yes |
 | anything else | no — no earlier release exists |
 
-Host versions this line is verified against: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
+Host versions this line is verified against: Directus `^12.2.0` (tested on every release from 12.2.0 to 12.8.0),
 PostgreSQL, Gotenberg 9.16.0. Anything outside that is unsupported, not merely
 untested.
 
