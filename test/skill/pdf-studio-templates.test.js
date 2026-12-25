@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { composeDocument } from '../../src/generate/document.ts';
 import { createRecordRenderer } from '../../src/generate/record.ts';
 import { loadTemplate } from '../../src/generate/template.ts';
+import { applyTranslations } from '../../src/generate/translations.ts';
 import { PDF_STUDIO_CODES } from '../../src/shared/errors.ts';
 
 /**
@@ -108,6 +109,27 @@ function fences(url) {
 	return blocks;
 }
 
+/** The invoice example reads its own schema; its translated name is picked as a run would. */
+function invoiceRecord(full) {
+	const translations = [{ languages_code: 'es-MX', name: 'Teclado' }];
+
+	applyTranslations([{ translations }], [{ path: ['translations'], field: 'languages_code', collection: 'languages', key: 'code' }], ['es-MX']);
+
+	const line = {
+		position: 1, active: true, qty: 2, unit_price: '10.50', tax_amount: '3.36',
+		product: { sku: 'K-1', photo: FULL_RECORD.photo, translations },
+		taxes: [{ name: 'IVA', rate: '0.16', amount: '3.36' }],
+	};
+
+	return {
+		id: 1, number: 'F-1', status: 'paid', issued_on: '2026-03-04', confirmed_at: '2026-03-05T02:30:00Z',
+		discount: full ? '1.00' : null,
+		customer: full ? { name: 'Alicia', address: { street: 'Calle 1', city: 'Puebla', zip: '72000' } } : null,
+		lines: full ? [line, { ...line, position: 2, product: null, taxes: [] }] : [],
+		tags: full ? [{ tags_id: { name: 'export' } }] : [],
+	};
+}
+
 async function compose(kind, source, record) {
 	const column = COLUMNS[kind];
 	const row = { id: 1, html: '<p>body</p>', theme: 1, logo: 'logo-id' };
@@ -149,7 +171,11 @@ for (const block of blocks) {
 		// A CSS column takes no markers: it would reach the engine with the braces in it.
 		if (kind === 'css' || kind === 'theme') assert.doesNotMatch(block.source, /\{\{/);
 
-		for (const record of [FULL_RECORD, SPARSE_RECORD]) await compose(kind, block.source, record);
+		const records = block.where.startsWith('invoice-example.md')
+			? [invoiceRecord(true), invoiceRecord(false)]
+			: [FULL_RECORD, SPARSE_RECORD];
+
+		for (const record of records) await compose(kind, block.source, record);
 	});
 }
 

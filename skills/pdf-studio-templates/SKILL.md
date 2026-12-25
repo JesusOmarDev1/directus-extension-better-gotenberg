@@ -66,3 +66,4 @@ Checklist before delivering:
 - [Template syntax](references/syntax.md)
 - [Print CSS, template fields and layout](references/print-css.md)
 - [Error codes](references/errors.md)
+- [Complete example: invoice](references/invoice-example.md)
