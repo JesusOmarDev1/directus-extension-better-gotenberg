@@ -166,7 +166,7 @@ syntax as the body, then wrapped in the only classes PDF Studio ever adds:
 `z-index: -1` keeps a body that grows past the margins from covering them. They are not
 Gotenberg header/footer parts: a run stays one conversion per record, and the `@page` margins
 keep control of the content area — so reserve room in those margins for the blocks yourself.
-Page counters ("page X of Y") are not available in this cycle.
+Page counters ("page X of Y") come from `@page` margin boxes in the template CSS.
 
 ## Naming
 

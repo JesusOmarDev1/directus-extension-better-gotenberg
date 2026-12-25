@@ -50,7 +50,18 @@ To keep a table's last row with its total, put both in a final `tbody` with `bre
 <div>Order {{ $number }}</div>
 ```
 
-Page numbers and "page X of Y" are not available.
+### Page numbers
+
+Use a margin box of `@page` in the **template CSS**, never a marker or the footer field. Write `size` and `margin` first.
+
+```css css
+@page {
+  margin: 20mm;
+  @bottom-center { content: "Page " counter(page) " of " counter(pages); }
+}
+```
+
+Limits: no record values inside margin boxes; the HTML preview does not show them; in a merged PDF each record restarts at page 1 with its own total.
 
 To reserve space on every page, wrap the body in a frame table whose empty `thead`/`tfoot` repeat. Set heights to the header and footer height, and check the generated PDF.
 
