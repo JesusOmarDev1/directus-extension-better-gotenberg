@@ -1,9 +1,9 @@
-# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.x.
+# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.13.
 #
 # The extension is not baked into an image. It is built locally with `npm run build`
 # and mounted into the Directus container, which is the documented install path for
 # a self-hosted instance. Installing the same package from the Marketplace requires
-# MARKETPLACE_TRUST=all, because this handler is not sandboxed (see the feature doc).
+# MARKETPLACE_TRUST=all, because this handler is not sandboxed (see docs/installation.md).
 #
 # Required (compose refuses to start without them):
 #   SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
@@ -52,16 +52,19 @@ services:
       # Reloads the mounted bundle on rebuild; unnecessary when installed from npm.
       EXTENSIONS_AUTO_RELOAD: 'true'
       # Instance-wide: admits API extensions that are not sandboxed anywhere in this instance.
-      MARKETPLACE_TRUST: 'all'
-      TZ: ${TZ:-America/Mexico/Mexico_City}
+      # Only Marketplace installs need it; MARKETPLACE_TRUST=sandbox turns it off.
+      MARKETPLACE_TRUST: ${MARKETPLACE_TRUST:-all}
+      TZ: ${TZ:-America/Mexico_City}
     volumes:
       - uploads:/directus/uploads
       - ./package.json:/directus/extensions/directus-extension-better-gotenberg/package.json:ro
       - ./dist:/directus/extensions/directus-extension-better-gotenberg/dist:ro
+      # The API reads fonts from `fonts/` below its working directory, /directus.
+      - ./fonts:/directus/fonts:ro
 
   gotenberg:
-    # Pinned to the tested minor; bump only together with the integration checks.
-    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9}
+    # Pinned to the verified minor; bump only together with the integration checks.
+    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9.13}
     restart: unless-stopped
     command:
       # Keep the engine ceiling above the Directus flow timeout so the flow reports

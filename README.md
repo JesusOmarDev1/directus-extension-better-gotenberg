@@ -20,7 +20,7 @@ checks, same diagnostics.
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
+| Directus | `^12.2.0` (tested on 12.2.0) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 | Web SQL engines | not supported |
@@ -66,9 +66,9 @@ npm run build
 docker compose up -d
 ```
 
-`docker-compose.yml` runs Directus 12.2.0, PostgreSQL 16 and Gotenberg 9 (`GOTENBERG_VERSION`,
-default `9`), and mounts `package.json` and `dist/` at
-`/directus/extensions/directus-extension-better-gotenberg/`. It requires `SECRET`,
+`docker-compose.yml` runs Directus 12.2.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
+default `9.13`). It mounts `package.json` and `dist/` at
+`/directus/extensions/directus-extension-better-gotenberg/`, and `fonts/` at `/directus/fonts`. It requires `SECRET`,
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment or in a local `.env` file.
 
 **Marketplace** — installing this package from the Marketplace requires
@@ -76,7 +76,7 @@ default `9`), and mounts `package.json` and `dist/` at
 this handler cannot be sandboxed because the Gotenberg URL is instance configuration, not a
 URL fixed at publish time. `MARKETPLACE_TRUST` is **instance-wide**: it is not trust granted
 to this package, it is trust granted to every non-sandboxed extension installed later on that
-instance.
+instance. The compose file defaults it to `all`; the environment can override it.
 
 **Fonts** — the bundle never fetches a font at runtime. Drop the files you download into
 `fonts/<family>/` (`.ttf`, `.otf`, `.woff`, `.woff2`) and every generation sends them inside the
@@ -151,7 +151,8 @@ Every route renders with the template assigned to the collection in its configur
 other value is `PDF_STUDIO_REQUEST_INVALID` (400). `output=merged` combines a multi-record
 selection into one PDF; the default is a ZIP
 of one PDF per record. The effective batch limit is `pdf_settings.batch_size` when set, otherwise
-the hard ceiling of 100 (`MAX_BATCH_RECORDS`); `batch_size` can only lower that ceiling. A
+the hard ceiling of 100 (`MAX_BATCH_RECORDS`); `batch_size` can only lower that ceiling.
+Installation seeds it as `10`. A
 larger selection is refused before any template or record is read with
 `PDF_STUDIO_BATCH_TOO_LARGE` (413).
 

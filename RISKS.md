@@ -8,9 +8,9 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 
 | Component | Accepted | Verified against |
 | --- | --- | --- |
-| Directus | `^12.2.0`, within major 12 | 12.2.0 (floor, the compose default) and 12.6.1, as live fixtures |
+| Directus | `^12.2.0`, within major 12 | 12.2.0 (floor, the compose default) |
 | Database | PostgreSQL only | PostgreSQL 16 (`postgres:16-alpine`) |
-| Gotenberg | 9.x, pinned | 9.13.0 with Chromium |
+| Gotenberg | 9.x, pinned | 9.13.0 with Chromium; 9.13.1 (the `9.13` compose tag) for one single-record PDF |
 
 **Not supported, and why:**
 
@@ -49,9 +49,9 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 - **Pixel-perfect bespoke typography.** The renderer is Chromium. What Chromium's print path does
   with your CSS is the output; this is not a desktop-publishing layout engine, and it is not a
   replacement for a print-shop workflow.
-- **Real-time or high-volume server rendering.** There is no queue, no worker and no rate
-  control: a request converts its records inline, up to four conversions in flight at once,
-  each bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generation is
+- **Real-time or high-volume server rendering.** There is no worker and no rate
+  control: a request converts its records inline, up to four conversions in flight at once
+  (six per API process, with 32 more waiting), each bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generation is
   a burst of concurrent Chromium work on your Gotenberg host.
 - **Storing generated files inside Directus Files.** This bundle is download-only: there is no Flow
   operation and no code path writes to `directus_files` or `directus_folders`. If a workflow needs
@@ -68,7 +68,7 @@ Each risk below already has its mitigation in the code; the point is to know it 
 | `MARKETPLACE_TRUST=all` is instance-wide trust | Installing from the Marketplace requires it, because this handler cannot be sandboxed (the Gotenberg URL is per-instance configuration, not a URL fixed at publish time). It admits every non-sandboxed extension installed later on that instance. Set it deliberately, or install as a mounted extension instead. |
 | Permission filters are license-gated on an unlicensed instance, so read on `directus_flows` cannot be narrowed | No content role needs `directus_flows`; the bundle has no Flow operation. Editors use the endpoint, the item interface and the collection sidebar. |
 | Deleting a theme that templates still use would silently break them | The FK from `pdf_templates.theme` to `pdf_themes.id` is `RESTRICT` (the invariant), and the hook adds a `pdf_themes.items.delete` filter that refuses the whole selection with `PDF_STUDIO_THEME_IN_USE` (409) before the database sees it. Both are by design; see [docs/permissions.md](docs/permissions.md#theme-references-and-deletion). |
-| Fonts are embedded on every request | The bundle never fetches a font at runtime: every file under `fonts/` is sent inside the request body. With the tree shipped in this repository that is ~4 MB of binaries in every generation, and there is no caching layer — the first conversion of any run carries it, and so does the next one. |
+| Fonts a document names are embedded in every request | The bundle never fetches a font at runtime: the files of each family under `fonts/` that the CSS or markup names are sent inside the request body, on every generation. The tree shipped in this repository is ~4 MB of binaries in total. |
 | A variable font embeds as Type3 | That is Chromium's path for a variable TTF, observed on the test host. The PDF stays self-contained, but a Type3 face is not the same compact form as the CIDFontType2 a static face yields; no size comparison between the two was measured here. If output size matters, ship a static file per weight. |
 
 ## Known limitations
@@ -84,7 +84,7 @@ Details live in the docs; this page only names them.
   inlining ~4 MB into a preview response is not a trade this bundle makes. A preview can therefore
   look different from the PDF. [fonts/README.md](fonts/README.md)
 - **Merged output is live-verified but not load-tested.** The merge stage is covered by unit tests
-  and the Playwright E2E pass on 12.2.0 and 12.6.1, including the `{prefix}{count}-documents.pdf`
+  and the Playwright E2E pass on 12.2.0, including the `{prefix}{count}-documents.pdf`
   filename contract; large merged batches have not been load-tested. The 100-record ceiling still
   applies. [odd/tasks/pdf-studio-bundle.md](odd/tasks/pdf-studio-bundle.md)
 
@@ -95,9 +95,9 @@ Four questions, in this order:
 1. **Who authors templates?** If it is staff who already hold write access to `pdf_templates`, you
    are in the intended case. If it is anyone else, stop: a template is trusted input.
 2. **Who triggers generation?** A signed-in editor through the item actions, the collection
-   sidebar or `/pdf-studio/…`, with the requester's own Directus permissions. Never a public,
-   unauthenticated caller — the endpoint reads with the requester's own permissions and needs an
-   identity. There is no Flow operation.
+   sidebar or `/pdf-studio/…`, with the requester's own Directus permissions. Do not grant the Public policy read access to
+   records or templates: an anonymous request reads with it, and without that access answers 500
+   (`PDF_STUDIO_INVALID_CONFIGURATION`). There is no Flow operation.
 3. **Where do the files land?** Nowhere inside Directus: the deliverable is built in memory and
    returned as a download. No code path writes to `directus_files` or `directus_folders`; storing
    a copy is the caller's responsibility.

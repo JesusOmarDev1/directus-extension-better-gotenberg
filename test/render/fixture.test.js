@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { renderTemplate } from '../../src/render/index.ts';
 
@@ -91,4 +92,24 @@ test('S6: 6 lines render 6 real and 0 blank rows', () => {
 
 test('S6: notes present replace the else branch at 2 lines', () => {
 	assertRendered(2, '<p class="notes">Entregar el viernes</p>', buildRecord(2, 'Entregar el viernes'));
+});
+
+test('S41: the complete example of the syntax page is the tested fixture', () => {
+	const page = readFileSync(new URL('../../docs/template-syntax.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+	const example = /## A complete template\n\n```html\n([\s\S]*?)```/.exec(page)?.[1];
+
+	assert.equal(example, TEMPLATE);
+});
+
+test('S41: a path through a null or missing parent is refused, and a guard avoids it', () => {
+	for (const record of [{ customer: null }, {}]) {
+		assert.throws(() => renderTemplate('{{ $customer.name }}', record), { code: 'PDF_STUDIO_TEMPLATE_VALUE' });
+		assert.throws(() => renderTemplate('{{#if $customer.name}}x{{/if}}', record), { code: 'PDF_STUDIO_TEMPLATE_VALUE' });
+	}
+
+	assert.equal(renderTemplate('{{#if $customer}}{{ $customer.name }}{{/if}}', { customer: null }), '');
+});
+
+test('S41: braces written as character references are not a marker', () => {
+	assert.equal(renderTemplate('<p>&#123;&#123;</p>', {}), '<p>&#123;&#123;</p>');
 });
