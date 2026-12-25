@@ -1,10 +1,11 @@
 <template>
-	<details v-if="visible" ref="sectionRoot" class="pdf-collection-sidebar">
-		<summary>
-			<svg class="pdf-section-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z"/></svg>
-			<span class="pdf-section-title">{{ ui('layout.pdf.title') }}</span>
-			<svg class="pdf-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
-		</summary>
+	<sidebar-detail
+		v-if="visible"
+		id="pdf-studio"
+		class="pdf-collection-sidebar"
+		icon="picture_as_pdf"
+		:title="ui('layout.pdf.title')"
+	>
 		<div class="pdf-section-body" :aria-busy="busy !== null">
 			<p v-if="unavailableHint" class="pdf-hint" role="status">{{ unavailableHint }}</p>
 			<v-button v-if="unavailableHint && admin" class="pdf-action" full-width secondary :to="configurationLink">
@@ -133,7 +134,7 @@
 		</div>
 				</details>
 			</div>
-	</details>
+	</sidebar-detail>
 </template>
 
 <script lang="ts">
@@ -211,8 +212,6 @@ export default defineComponent({
 		const advancedSaved = ref(false);
 		let advancedToken = 0;
 		const advancedLoadedOnce = ref(false);
-		const sectionRoot = ref<HTMLDetailsElement | null>(null);
-		let sidebarObserver: MutationObserver | null = null;
 
 		// The sidebar extension reuses the tabular layout id to join the native sidebar.
 		// Keep the native layout config and hide the duplicate extension entry (S43).
@@ -357,44 +356,11 @@ export default defineComponent({
 			}
 		}
 
-		/** Closes our sections the way the native sidebar closes its accordion on collapse (S44). */
-		function closeSidebarSections(): void {
-			const root = sectionRoot.value;
-
-			if (!root) return;
-
-			root.open = false;
-			const advanced = root.querySelector<HTMLDetailsElement>('details.pdf-advanced');
-
-			if (advanced) advanced.open = false;
-		}
-
-		function observeSidebarCollapse(): void {
-			sidebarObserver?.disconnect();
-			sidebarObserver = null;
-
-			const panel = sectionRoot.value?.closest('.main-split');
-
-			if (!panel) return;
-
-			if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
-
-			sidebarObserver = new MutationObserver(() => {
-				if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
-			});
-			sidebarObserver.observe(panel, { attributes: true, attributeFilter: ['class'] });
-		}
-
-		watch(sectionRoot, observeSidebarCollapse, { flush: 'post' });
-		onMounted(observeSidebarCollapse);
-
 		onBeforeUnmount(() => {
 			runRequestId += 1;
 			runController?.abort();
 			advancedToken += 1;
 			busy.value = null;
-			sidebarObserver?.disconnect();
-			sidebarObserver = null;
 		});
 
 		function canRun(output: CollectionDocumentOutput): boolean {
@@ -485,7 +451,6 @@ export default defineComponent({
 			advancedSaveAllowed,
 			saveAdvanced,
 			onAdvancedToggle,
-			sectionRoot,
 		};
 	},
 });
@@ -498,7 +463,6 @@ export default defineComponent({
 	--pdf-line: color-mix(in srgb, var(--theme--foreground, #18202a) 30%, transparent);
 	--pdf-radius: var(--theme--border-radius, 6px);
 	--pdf-primary: var(--theme--primary, #6644ff);
-	border-block: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
 	color: var(--theme--foreground, #18202a);
 	font-size: 0.875rem;
 }
@@ -512,10 +476,8 @@ summary {
 	align-items: center;
 	gap: 0.75rem;
 	min-height: 3rem;
-	padding-inline: var(--sidebar-section-content-padding, 1.25rem);
 	cursor: pointer;
 	list-style: none;
-	color: var(--theme--sidebar--section--toggle--foreground, var(--theme--foreground, #18202a));
 	font-weight: 600;
 }
 
@@ -527,11 +489,6 @@ summary::-webkit-details-marker {
 	inline-size: 1.25rem;
 	block-size: 1.25rem;
 	flex: 0 0 auto;
-}
-
-.pdf-section-title {
-	flex: 1;
-	font-size: 0.875rem;
 }
 
 .pdf-section-chevron,
@@ -551,7 +508,6 @@ details[open] > summary > .pdf-passes-chevron {
 	display: flex;
 	flex-direction: column;
 	gap: 0.625rem;
-	padding: 0.25rem 1.25rem 1.25rem;
 }
 
 .pdf-status {
@@ -602,8 +558,26 @@ summary:focus-visible {
 
 .pdf-advanced summary {
 	min-height: 3rem;
-	padding-inline: 0;
 	gap: 0.5rem;
+}
+
+/* The nested header takes the colors of the native section triggers, hover included. */
+.pdf-advanced > summary {
+	color: var(--theme--sidebar--section--toggle--foreground);
+	transition: color var(--fast, 125ms) var(--transition, ease);
+}
+
+/* The chevron is an icon, so the subdued token fills its shape and never colors text (S18). */
+.pdf-advanced > summary .pdf-section-chevron path {
+	fill: var(--theme--foreground-subdued);
+}
+
+.pdf-advanced > summary:hover {
+	color: var(--theme--sidebar--section--toggle--foreground-hover);
+}
+
+.pdf-advanced > summary:hover .pdf-section-chevron path {
+	fill: var(--theme--sidebar--section--toggle--foreground-hover);
 }
 
 .pdf-advanced-heading {
@@ -630,7 +604,7 @@ summary:focus-visible {
 }
 
 .pdf-advanced .pdf-section-body {
-	padding: 0.25rem 0 0;
+	padding-block-start: 0.25rem;
 }
 
 .pdf-advanced-group {
@@ -702,27 +676,6 @@ summary:focus-visible {
 .pdf-save-state {
 	color: var(--pdf-muted);
 	font-weight: 600;
-}
-
-/*
- * Directus collapses the right sidebar to a 54px icon strip by adding `.sp-collapsed`
- * to the layout's `.main-split`. Native sections close and hide their whole body there;
- * ours are app-rendered `<details>`, so the script closes them and these fallback rules
- * hide the body, title and chevron and center the icon on the strip (S41, S44).
- */
-.main-split.sp-collapsed .pdf-section-title,
-.main-split.sp-collapsed .pdf-collection-sidebar > summary .pdf-section-chevron {
-	display: none;
-}
-
-.main-split.sp-collapsed .pdf-collection-sidebar .pdf-section-body {
-	display: none;
-}
-
-.main-split.sp-collapsed .pdf-collection-sidebar > summary {
-	justify-content: center;
-	gap: 0;
-	padding-inline: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

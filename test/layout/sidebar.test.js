@@ -96,3 +96,17 @@ test('S20: the sidebar controls are Directus components with their state kept on
 	assert.match(template, /:aria-checked="advancedSettings\.passes\[pass\.field\] \? 'true' : 'false'"/);
 	assert.match(source, /:deep\(\.label[^{]*\{[^}]*white-space: normal/, 'labels wrap instead of being clipped');
 });
+
+test('the section is a native sidebar section and the nested header follows its theme colors', async () => {
+	const source = await component();
+	const template = source.slice(0, source.indexOf('<script'));
+	const style = source.slice(source.indexOf('<style scoped>'));
+	const rule = (selector) => style.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{[^}]*\\}`))?.[0] ?? '';
+
+	assert.match(template, /<sidebar-detail\b[^>]*class="pdf-collection-sidebar"/, 'dividers, hover and collapse come from the host');
+	assert.doesNotMatch(source, /sp-collapsed|MutationObserver/);
+	assert.match(rule('.pdf-advanced > summary'), /color: var\(--theme--sidebar--section--toggle--foreground\)/);
+	assert.match(rule('.pdf-advanced > summary:hover'), /color: var\(--theme--sidebar--section--toggle--foreground-hover\)/);
+	assert.match(style, /summary:hover \.pdf-section-chevron path \{\s*fill: var\(--theme--sidebar--section--toggle--foreground-hover\)/);
+	assert.match(style, /summary \.pdf-section-chevron path \{\s*fill: var\(--theme--foreground-subdued\)/);
+});

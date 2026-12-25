@@ -878,12 +878,11 @@ async function selectRows(markers) {
 }
 
 async function openSidebar() {
-	const summary = page.locator('.pdf-collection-sidebar > summary');
-	await summary.waitFor({ timeout: 15000 });
-	const details = page.locator('.pdf-collection-sidebar');
-	if (!(await details.getAttribute('open'))) await summary.click();
-	await page.locator('.pdf-collection-sidebar > .pdf-section-body').waitFor({ timeout: 15000 });
-	await page.locator('.pdf-collection-sidebar > .pdf-section-body[aria-busy="false"]').waitFor({ timeout: 15000 });
+	const trigger = page.locator('.pdf-collection-sidebar .accordion-trigger').first();
+	await trigger.waitFor({ timeout: 15000 });
+	if ((await trigger.getAttribute('data-state')) !== 'open') await trigger.click();
+	await page.locator('.pdf-collection-sidebar .pdf-section-body').waitFor({ timeout: 15000 });
+	await page.locator('.pdf-collection-sidebar .pdf-section-body[aria-busy="false"]').waitFor({ timeout: 15000 });
 }
 
 async function downloadWith(buttonName) {
