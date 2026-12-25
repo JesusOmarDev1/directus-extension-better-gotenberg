@@ -104,11 +104,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const theme = await loadTheme(dependencies.data, template.theme);
 	const { passwordField } = template;
 
-	// An unknown protection is never treated as none.
-	if (template.passwordFieldHidden) {
-		throw invalidConfiguration(wording('password.setting_hidden', { id: template.id }));
-	}
-
 	if (passwordField !== null && ids.length > 1 && request.output === 'merged') throw passwordMergeRefused();
 
 	const rows = await dependencies.data.readRecords(collection, ids);

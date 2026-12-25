@@ -32,7 +32,6 @@ export type LoadedTemplate = {
 	watermark: string | null;
 	/** The record field holding the PDF password, or `null` when the PDF is open (S4). */
 	passwordField: string | null;
-	passwordFieldHidden: boolean;
 	theme: string | number | null;
 	/** The validated template logo, read once per request (S2); `null` when none is assigned. */
 	logo: LoadedLogo | null;
@@ -138,7 +137,6 @@ function validated(template: TemplateRow): LoadedTemplate {
 		footerHtml,
 		watermark,
 		passwordField: optionalMarkup(template.pdf_password_field)?.trim() ?? null,
-		passwordFieldHidden: template.password_field_hidden === true,
 		css: typeof template.css === 'string' ? template.css : null,
 		theme: template.theme ?? null,
 		logo: null,

@@ -96,7 +96,8 @@ function fakeHost(config = {}) {
 		constructor(collection, options) {
 			this.collection = collection;
 			this.options = options;
-			created.push({ collection, options });
+			this.entry = { collection, options };
+			created.push(this.entry);
 		}
 
 		async readByQuery(query) {
@@ -125,8 +126,13 @@ function fakeHost(config = {}) {
 			return [];
 		}
 
-		async readOne(key) {
-			readOneCalls.push(`${this.collection}:${String(key)}`);
+		async readOne(key, query) {
+			// The one system read of a template: its two administrator-owned settings.
+			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+			}
+
+			readOneCalls.push(`${this.collection}:${String(key)}${this.entry.configuration ? ':settings' : ''}`);
 
 			if (this.collection === 'pdf_templates') {
 				const listed = (config.templates ?? []).find((row) => String(row.id) === String(key));
@@ -308,7 +314,7 @@ test('S6/S7: the preview answers text/html, reads with the request accountabilit
 	assert.ok(host.created.length > 0);
 	assert.ok(
 		host.created
-			.filter((entry) => entry.collection !== 'directus_collections')
+			.filter((entry) => entry.collection !== 'directus_collections' && !entry.configuration)
 			.every((entry) => entry.options.accountability === ACCOUNTABILITY),
 		'every user data read carries the authenticated request accountability',
 	);
@@ -396,7 +402,7 @@ test('S7: settings and the assignment are read as system while every user data r
 
 	assert.equal(res.statusCode, 200);
 
-	const created = (collection) => host.created.filter((entry) => entry.collection === collection);
+	const created = (collection) => host.created.filter((entry) => entry.collection === collection && !entry.configuration);
 
 	assert.ok(created('pdf_settings').length > 0, 'the settings singleton is read once');
 
@@ -508,7 +514,7 @@ test('S7/S2: an API-only editor without directus_collections access still previe
 	for (const collection of ['pdf_templates', 'pdf_themes', 'invoices']) {
 		assert.ok(
 			host.created
-				.filter((entry) => entry.collection === collection)
+				.filter((entry) => entry.collection === collection && !entry.configuration)
 				.every((entry) => entry.options.accountability === ACCOUNTABILITY),
 			`${collection} keeps the request accountability`,
 		);
@@ -600,7 +606,7 @@ test('S2/S6: the collection assignment selects the template and reads its requir
 
 	assert.equal(res.statusCode, 200);
 	assert.deepEqual(host.collectionReads, ['invoices'], 'the collection configuration is read with its accountability');
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings', 'pdf_themes:3']);
 });
 
 test('S2: a template query value that matches the assignment is accepted', async () => {
@@ -619,7 +625,7 @@ test('S2: a template query value that matches the assignment is accepted', async
 	);
 
 	assert.equal(res.statusCode, 200);
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings', 'pdf_themes:3']);
 });
 
 test('S2: every route authorizes the assigned template before refusing a conflicting template parameter', async () => {
@@ -647,7 +653,7 @@ test('S2: every route authorizes the assigned template before refusing a conflic
 		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_REQUEST_INVALID', path);
 		assert.match(JSON.parse(res.body).errors[0].message, /template query parameter "9" is refused/, path);
 		assert.doesNotMatch(res.body, /\b7\b/, `${path} never reveals the configured template id`);
-		assert.deepEqual(host.readOneCalls, ['pdf_templates:7'], `${path} authorizes the assigned template and fetches no conflicting template`);
+		assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings'], `${path} authorizes the assigned template and fetches no conflicting template`);
 	}
 });
 

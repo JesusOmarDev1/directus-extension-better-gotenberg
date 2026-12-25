@@ -40,8 +40,6 @@ const enUS = {
 		'The PDF password field "{field}" of record {record} could not be read with this request\'s permissions, or it does not exist. Grant read access to that field or correct its name in the template; nothing was generated.',
 	'password.empty':
 		'The record {record} has no usable value in "{field}", the PDF password field of this template. Fill it with text or a number and try again; nothing was generated.',
-	'password.setting_hidden':
-		'This role cannot read pdf_templates.pdf_password_field on template {id}, so PDF Studio cannot tell whether its PDF must be protected. Add that field to the read permission; nothing was generated.',
 	'password.merged':
 		'This template protects each record with its own password, and one file cannot have several passwords. Download a ZIP instead; nothing was generated.',
 	'remote.resource':
@@ -288,8 +286,6 @@ const esMX: Record<MessageKey, string> = {
 		'El campo de contraseña "{field}" del registro {record} no se pudo leer con los permisos de esta solicitud, o no existe. Da acceso de lectura a ese campo o corrige su nombre en la plantilla; no se generó nada.',
 	'password.empty':
 		'El registro {record} no tiene un valor utilizable en "{field}", el campo de contraseña de esta plantilla. Llénalo con texto o un número y vuelve a intentarlo; no se generó nada.',
-	'password.setting_hidden':
-		'Este rol no puede leer pdf_templates.pdf_password_field en la plantilla {id}, así que PDF Studio no puede saber si el PDF debe protegerse. Agrega ese campo al permiso de lectura; no se generó nada.',
 	'password.merged':
 		'Esta plantilla protege cada registro con su propia contraseña y un solo archivo no puede tener varias contraseñas. Descarga un ZIP; no se generó nada.',
 	'remote.resource':

@@ -10,21 +10,22 @@ import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, T
  * Directus itself (S7). It reads nothing at import time and never falls back to a
  * system context.
  *
- * Two reads are deliberately system-scoped configuration, and nothing else:
- * `pdf_settings` (read through `readSettings`) and the collection's template
- * assignment key (`directus_collections.meta.pdf_studio_template`, read through
+ * Two reads go through the collection services as system configuration: the
+ * template's `pdf_password_field` and `pdf_watermark` (after the requester has read
+ * the template itself), so a role's field permissions can never silently drop
+ * protection or watermark, and the collection's template assignment key (`directus_collections.meta.pdf_studio_template`, read through
  * `readCollectionTemplate`). The assignment is read as system because
  * `directus_collections` is only granted to app-access roles, so an API-only caller
  * with template, theme and record permissions would otherwise lose every request; the
  * read returns the assigned template id alone, never the rest of the collection
- * metadata.
+ * metadata. `pdf_settings` is read through `readSettings`.
  */
 
 type ServiceOptions = { knex?: unknown; accountability?: unknown; schema?: unknown };
 
 type ItemsApi = {
 	readByQuery(query: unknown): Promise<unknown[]>;
-	readOne(key: unknown): Promise<unknown>;
+	readOne(key: unknown, query?: unknown): Promise<unknown>;
 	readMany(keys: readonly unknown[], query?: unknown): Promise<unknown[]>;
 };
 
@@ -137,7 +138,19 @@ export function createDataPort(context: DataContext): DataPort {
 
 		async readTemplateById(id): Promise<TemplateRow | null> {
 			try {
-				return toTemplate(await (await items(TEMPLATES)).readOne(id));
+				// The requester's read decides whether the template is available at all.
+				const row = await (await items(TEMPLATES)).readOne(id);
+
+				if (row === null || row === undefined) return null;
+
+				// System-scoped on purpose: two administrator-owned settings of that template.
+				const configuration = await new services.ItemsService(TEMPLATES, {
+					knex: context.database,
+					accountability: null,
+					schema: await schema(),
+				}).readOne(id, { fields: ['pdf_password_field', 'pdf_watermark'] });
+
+				return toTemplate({ ...(row as object), ...(configuration as object) });
 			} catch {
 				return null;
 			}
@@ -236,8 +249,6 @@ function toTemplate(row: unknown): TemplateRow | null {
 		pdf_language: text(record.pdf_language),
 		pdf_watermark: text(record.pdf_watermark),
 		pdf_password_field: text(record.pdf_password_field),
-		// Directus omits a field the role may not read; `null` means it is really empty.
-		...(record.pdf_password_field === undefined && { password_field_hidden: true as const }),
 	};
 }
 

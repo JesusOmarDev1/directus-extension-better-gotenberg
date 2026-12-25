@@ -4,8 +4,8 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
 /**
  * The accountable `DataPort` the endpoint hands to the shared pipeline (S7, S2).
  *
- * Exactly two reads are privileged configuration, and both are named here so they
- * cannot be confused with user data:
+ * These reads are privileged configuration, named here so they cannot be confused
+ * with user data:
  *
  * - `pdf_settings` is administrator-owned (S3) and holds operational configuration —
  *   the Gotenberg URL, the timeout, the batch cap and the filename prefix. It is not
@@ -23,6 +23,9 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
  *   denial into a 500). The lookup is therefore read as system like `pdf_settings`,
  *   and it returns the assigned template id alone: no other collection metadata is
  *   read into a response, a diagnostic or a log line.
+ * - A template's `pdf_password_field` and `pdf_watermark` (S4) are read as system by
+ *   `readTemplateById`, only after the requester has read that template, so a role's
+ *   field permissions cannot drop protection or watermark.
  * - Everything else stays with the requester: records, templates, themes, the
  *   template logo file and the related items reached through `*.*` are read with the
  *   accountability the host resolved for the request or for the flow trigger, so a

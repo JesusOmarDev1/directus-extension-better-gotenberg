@@ -29,8 +29,6 @@ export type TemplateRow = {
 	pdf_watermark?: string | null;
 	/** Name of the record field whose value encrypts the PDF; empty means none (S4). */
 	pdf_password_field?: string | null;
-	/** The requester's permissions omit `pdf_password_field`, so protection is unknown. */
-	password_field_hidden?: true;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */
@@ -87,9 +85,10 @@ export type LogoAsset =
 /**
  * Everything the pipeline reads. User data goes through the requesting user's
  * accountability, so "not readable" is expressed as `null` and never as a system read
- * or a silently empty field. The two configuration reads are the exception and are
- * named as such: `readSettings` (`pdf_settings`) and `readCollectionTemplate` (the
- * collection's assigned template id, nothing else).
+ * or a silently empty field. The configuration reads are the exception:
+ * `readSettings` (`pdf_settings`), `readCollectionTemplate` (the collection's assigned
+ * template id, nothing else) and, inside `readTemplateById`, the template's
+ * `pdf_password_field` and `pdf_watermark`.
  */
 export type DataPort = {
 	readSettings(): Promise<SettingsRow | null>;

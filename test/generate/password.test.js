@@ -151,14 +151,23 @@ test('S4: without a password field nothing is encrypted and the engine text is s
 	await assert.rejects(run(dependencies, ['r1']), { message: /bad form/ });
 });
 
-test('S4: a role that cannot read the template\'s password setting gets no unprotected PDF', async () => {
-	const row = { id: 7, html: '<p>x</p>', css: '', theme: 3 };
-	const rows = { pdf_templates: row, pdf_settings: settings(), pdf_themes: { id: 3, css: '' } };
+test('S4: the password and watermark settings are read in system scope, so no role needs those field permissions', async () => {
+	const visible = { id: 7, html: '<p>x</p>', css: '', theme: 3 };
+	const stored = { ...visible, pdf_password_field: null, pdf_watermark: null };
+	const system = [];
 	class ItemsService {
-		constructor(collection) { this.collection = collection; }
-		async readByQuery() { return [rows[this.collection]]; }
-		async readOne() { return rows[this.collection]; }
-		async readMany(keys) { return keys.map((id) => ({ id })); }
+		constructor(collection, options) { this.collection = collection; this.accountability = options.accountability; }
+		async readByQuery() { return [settings()]; }
+		async readOne(key, query) {
+			if (this.collection === 'pdf_themes') return { id: 3, css: '' };
+			// The role's field permissions omit both settings.
+			if (this.accountability !== null) return visible;
+
+			system.push([this.collection, key, query]);
+
+			return { pdf_password_field: stored.pdf_password_field, pdf_watermark: stored.pdf_watermark };
+		}
+		async readMany(keys) { return keys.map((id) => ({ id, ...(id === 'readable' && { pin: 'first-s3cret' }) })); }
 	}
 	class CollectionsService {
 		async readOne() { return { meta: { pdf_studio_template: 7 } }; }
@@ -166,14 +175,25 @@ test('S4: a role that cannot read the template\'s password setting gets no unpro
 	const data = createDataPort({ services: { ItemsService, CollectionsService }, database: {}, accountability: { user: 'u' }, getSchema: async () => ({ collections: {} }) });
 	const transport = fakeHttp();
 	const dependencies = { data, http: transport.http, fonts: emptyFonts() };
-	const error = await failure(run(dependencies, ['r1']));
 
-	assert.equal(error.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
-	assert.match(error.message, /pdf_password_field/);
-	assert.match(error.messageFor('es-MX'), /pdf_password_field/);
-	assert.equal(transport.calls.length, 0);
-
-	row.pdf_password_field = null;
-
+	// An unprotected template needs no extra permission.
 	assert.equal((await run(dependencies, ['r1'])).protected, undefined);
+	assert.deepEqual(system, [['pdf_templates', 7, { fields: ['pdf_password_field', 'pdf_watermark'] }]]);
+
+	stored.pdf_password_field = 'pin';
+	stored.pdf_watermark = 'COPY';
+	await run(dependencies, ['readable']);
+
+	assert.deepEqual(stages(transport.calls.at(-1)).map((stage) => stage.op), ['set-metadata', 'stamp-text', 'encrypt']);
+
+	// The value itself stays under the requester's permissions.
+	const sent = transport.calls.length;
+
+	for (const [ids, output] of [[['r1'], 'preview'], [['r1'], null], [['readable', 'r2'], null]]) {
+		const error = await failure(run(dependencies, ids, output));
+
+		assert.equal(describeFailure(error).status, 403);
+	}
+
+	assert.equal(transport.calls.length, sent);
 });

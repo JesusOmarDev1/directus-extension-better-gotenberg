@@ -17,7 +17,8 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 		constructor(collection, options) {
 			this.collection = collection;
 			this.options = options;
-			constructed.push({ service: 'ItemsService', collection, options });
+			this.entry = { service: 'ItemsService', collection, options };
+			constructed.push(this.entry);
 		}
 
 		async readByQuery(query) {
@@ -28,7 +29,12 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 			return tables[this.collection] ?? [];
 		}
 
-		async readOne(key) {
+		async readOne(key, query) {
+			// The one system read of a template: its two administrator-owned settings.
+			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+			}
+
 			if (fail[`readOne:${this.collection}`]) throw new Error(fail[`readOne:${this.collection}`]);
 
 			return (tables[this.collection] ?? []).find((row) => String(row[primary]) === String(key)) ?? null;
@@ -76,7 +82,7 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 	};
 }
 
-test('S7/S2: only the settings and assignment reads are system; user data reads keep the request accountability', async () => {
+test('S7/S2/S4: only the settings, assignment and two template settings are system reads; user data reads keep the request accountability', async () => {
 	const tables = {
 		pdf_settings: [{ id: 1, gotenberg_url: 'http://g:3000' }],
 		pdf_templates: [{ id: 7, html: '<p>x</p>' }],
@@ -95,7 +101,7 @@ test('S7/S2: only the settings and assignment reads are system; user data reads 
 	await data.readThemeById('3');
 	await data.readRecords('invoices', ['r1']);
 
-	const forCollection = (name) => fake.constructed.filter((entry) => entry.collection === name);
+	const forCollection = (name) => fake.constructed.filter((entry) => entry.collection === name && !entry.configuration);
 
 	assert.ok(forCollection('directus_collections').length > 0, 'directus_collections is read');
 	assert.ok(
@@ -122,7 +128,7 @@ test('S7/S2: only the settings and assignment reads are system; user data reads 
 	await port.readThemeById('3');
 	await port.readRecords('invoices', ['r1']);
 
-	const composedFor = (name) => composed.constructed.filter((entry) => entry.collection === name);
+	const composedFor = (name) => composed.constructed.filter((entry) => entry.collection === name && !entry.configuration);
 
 	for (const system of ['pdf_settings', 'directus_collections']) {
 		assert.ok(composedFor(system).length > 0, `${system} is read`);

@@ -84,8 +84,8 @@ vulnerability; a report that asks for a different design is a feature request.
   The Studio preview dialog, `output=preview` and the HTML preview are unencrypted, and a
   template that prints the field prints the password. The password protects the delivered file,
   not the data from users who can read it, and is only as strong as the field's value.
-  A role whose `pdf_templates` read permission omits `pdf_password_field` gets an error, never
-  an unencrypted PDF.
+  A role's `pdf_templates` field permissions cannot switch protection off: which field protects
+  the PDF, and the watermark, are read as system configuration.
 - **The template logo is bounded and validated.** `pdf_templates.logo` is optional; when set, its
   Directus Files asset is read once per request with a 512 KiB cap while streaming, the stream is
   closed on every exit, the declared MIME must be PNG or JPEG and match the image signature, and
@@ -95,8 +95,9 @@ vulnerability; a report that asks for a different design is a feature request.
 - **Nothing is written to Directus Files.** No code path creates files in `directus_files` or
   folders in `directus_folders`; every deliverable is built in memory and returned in the
   response. There is no Flow operation to configure or grant.
-- **System reads are limited to four places:** `pdf_settings` and the assigned template identifier
-  (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
+- **System reads are limited to these places:** `pdf_settings`, the assigned template identifier,
+  and the template's `pdf_password_field` and `pdf_watermark` after the requester has read that
+  template (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
   `pdf_templates` — the last one on purpose, so refusing a delete does not depend on the caller's
   grants. None of them reads user content into a response.
 - **Template resources are checked before conversion.** The bundle parses markup, inline CSS,
