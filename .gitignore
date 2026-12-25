@@ -8,3 +8,7 @@ dist/
 .atl/
 src/interface/pdf-worker-source.js
 
+
+# Local working documents, not part of the repository
+design/
+odd/
