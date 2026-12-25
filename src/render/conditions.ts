@@ -43,13 +43,17 @@ export function conditionEnd(source: string, from: number): number {
 
 type Token = { quoted: string | null; operator: Operator | null; word: string | null };
 
+export function decodeEntities(source: string): string {
+	return source.replace(/&(?:gt|lt|quot|#39|amp);/g, (entity) => ENTITIES[entity]);
+}
+
 export function parseCondition(
 	source: string,
 	readPath: (text: string) => ValuePath,
 	position: TemplatePosition,
 ): Condition {
 	const fail = () => new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
-	const text = source.replace(/&(?:gt|lt|quot|#39|amp);/g, (entity) => ENTITIES[entity]).trim();
+	const text = decodeEntities(source).trim();
 	const tokens: Token[] = [];
 
 	for (TOKEN.lastIndex = 0; TOKEN.lastIndex < text.length; ) {

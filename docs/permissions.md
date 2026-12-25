@@ -41,7 +41,8 @@ caller's accountability; there is no system or null-accountability fallback and 
   assignment state is not disclosed before the assigned template is authorized, and an unreadable
   template never becomes "use another one".
 - A role whose `pdf_templates` read permission lists fields must include `pdf_tagged`,
-  `pdf_bookmarks` and `pdf_language`; a field it cannot read is treated as off.
+  `pdf_bookmarks`, `pdf_language` and `pdf_timezone`; a field it cannot read is treated as off or
+  empty (`en-US`, UTC).
 - A template logo (`pdf_templates.logo`) the editor cannot read, or that is missing, over
   512 KiB, not PNG/JPEG, or whose signature does not match its declared type, fails with
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record is read. Grant read on the

@@ -15,7 +15,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 ## Hard Rules
 
 - Use only fields you verified in the schema or the user stated. Never invent a field.
-- Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: no helpers, filters, formatting, math, sorting or totals; conditions only compare values.
+- Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; no other helpers, filters, math, sorting or totals; conditions only compare values.
 - Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
 - Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
 - No remote resources, scripts, SVG or record images.
@@ -31,7 +31,8 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 | --- | --- |
 | Directus MCP available | Read the schema with `schema` (in registry mode the root tools are `search`, `execute`, `schema`; otherwise also `items`, `collections`, `fields`, `relations`, `files`) |
 | No MCP | Ask for the collection name, each field's name and type, each relation and its kind, and the related collection's fields |
-| Needed value has no field (formatted date, currency, total) | Say so; offer printing the raw value or a preformatted string field the user creates |
+| Date, currency, percent or number formatting | Use a format helper; set `pdf_language` and, for timestamps, `pdf_timezone` |
+| Needed value has no field (such as a total) | Say so; offer a field the user creates |
 | Many-to-many, deeper relation, list inside a list | Supported: verify each hop and the junction's relation field. Loops nest one level; many-to-any targets are not supported |
 | Updating a template | Read it first and name it (id and name) in the confirmation |
 
@@ -48,7 +49,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 
 Return:
 
-- Each `pdf_templates` value in its own block: `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme`, `logo`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language` (say which stay empty).
+- Each `pdf_templates` value in its own block: `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme`, `logo`, `pdf_timezone`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language` (say which stay empty).
 - Fields used, with type and source (schema or user), for the permission grant.
 - Whether it was saved, and whether it was previewed.
 

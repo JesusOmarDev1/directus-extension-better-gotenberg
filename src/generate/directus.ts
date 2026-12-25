@@ -333,6 +333,7 @@ function toTemplate(row: unknown): TemplateRow | null {
 		pdf_tagged: record.pdf_tagged === true,
 		pdf_bookmarks: record.pdf_bookmarks === true,
 		pdf_language: text(record.pdf_language),
+		pdf_timezone: text(record.pdf_timezone),
 		pdf_watermark: text(record.pdf_watermark),
 		pdf_password_field: text(record.pdf_password_field),
 	};

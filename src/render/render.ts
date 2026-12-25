@@ -1,6 +1,7 @@
 import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
+import { formatValue } from './format.ts';
 import { parseTemplate } from './syntax.ts';
 import type { EachNode, TemplateNode, ValuePath } from './syntax.ts';
 
@@ -20,6 +21,10 @@ export type RenderOptions = {
 	logo?: string | null;
 	/** Text output for a value that is not HTML: nothing is escaped and `{{logo}}` prints nothing. */
 	plain?: boolean;
+	/** Language tag the format helpers write in; `en-US` without one (S7). */
+	locale?: string | null;
+	/** IANA zone that values carrying `Z` or an offset are converted to; UTC without one (S8). */
+	timeZone?: string | null;
 };
 
 type Scope = {
@@ -28,6 +33,8 @@ type Scope = {
 	hasItem: boolean;
 	logo: string | null;
 	plain: boolean;
+	locale: string;
+	timeZone: string;
 	/** Innermost source block, or `null` outside every block. */
 	block: number | null;
 	inLoop: boolean;
@@ -59,7 +66,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, block: null, inLoop: false, repeated: { rows: 0 } });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -82,7 +89,10 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				break;
 
 			case 'value': {
-				const text = printValue(resolveValue(node.path, scope, node), node);
+				const value = resolveValue(node.path, scope, node);
+				const text = node.format === null
+					? printValue(value, node)
+					: formatValue(node.format, value, scope.locale, scope.timeZone, node);
 
 				if (scope.plain) html += text;
 				else html += node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code');

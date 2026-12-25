@@ -4,8 +4,8 @@ Syntax errors report line and column. Messages depend on the requester's locale;
 
 | Code | Likely cause | Fix |
 | --- | --- | --- |
-| `PDF_STUDIO_TEMPLATE_INVALID` | Bad marker or block, marker in an attribute, empty `html`, forbidden element, unparsable CSS, `@page` in the theme, bad `pdf_language` | Fix the named field at the line and column |
-| `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object | Check the name and permissions; guard with `{{#if}}` |
+| `PDF_STUDIO_TEMPLATE_INVALID` | Bad marker or block, marker in an attribute, empty `html`, forbidden element, unparsable CSS, `@page` in the theme, bad `pdf_language` or `pdf_timezone`, unknown helper or bad helper argument | Fix the named field at the line and column |
+| `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object, a value a format helper cannot read | Check the name and permissions; guard with `{{#if}}` |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | No theme, or unreadable theme | Select a readable theme |
 | `PDF_STUDIO_REMOTE_RESOURCE` | URL in an attribute or stylesheet | Remove it or embed a `data:` image |
 | `PDF_STUDIO_ASSET_MISSING` | Relative file name such as `logo.png` | Use `{{logo}}` or a `data:` image |

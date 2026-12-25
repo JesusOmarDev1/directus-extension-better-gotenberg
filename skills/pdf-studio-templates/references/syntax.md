@@ -17,6 +17,22 @@ Applies to `html`, `header_html`, `footer_html` and `pdf_watermark`. Paths are c
 - `null` prints nothing.
 - Failing with `PDF_STUDIO_FIELD_UNAVAILABLE`: a field the record lacks or the user cannot read; a path through a `null` parent (also inside `{{#if}}`); printing a list or object.
 
+## Format helpers
+
+Closed list; any other name is an error. Text positions only, never in attributes or `<style>`.
+
+```html body
+{{#if $total}}<p>{{money $total "MXN"}}</p>{{/if}}
+<ul>{{#each $lines}}<li>{{number @item.quantity 2}} × {{ @item.product }}</li>{{/each}}</ul>
+<p>{{percent $rate}}</p>
+<p>{{date $issued_on long}} · {{datetime $created_at short}}</p>
+```
+
+- `money`: quoted ISO 4217 code in capitals. `number`: decimals 0–20, required. `percent`: `0.16` prints `16%`, up to two decimals. Numbers or numeric strings; rounding is half away from zero.
+- `date`, `datetime`: style `short`, `medium` (default), `long` or `full`.
+- Language from `pdf_language`, else `en-US`. A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
+- `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
+
 ## Conditionals
 
 ```html body
@@ -128,8 +144,8 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | --- | --- |
 | string, text, integer | Print directly |
 | boolean | Prints `true`/`false`; prefer `{{#if}}` with your own words |
-| decimal, float | Raw, no thousands or currency formatting |
-| date, dateTime, timestamp | Raw stored/API value; no date formatting. Offer a preformatted string field |
+| decimal, float | Raw with `{{ }}`; format with `money`, `number` or `percent` |
+| date, dateTime, timestamp | Raw stored/API value with `{{ }}`; format with `date` or `datetime` |
 | dropdown | Prints the stored value, not the label |
 | JSON object / array, CSV | Dotted path / `{{#each}}` |
 | many-to-one | `{{#if $rel}}{{ $rel.field }}{{/if}}` |

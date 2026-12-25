@@ -1214,6 +1214,7 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Marcadores desde los títulos': 'Bookmarks from headings',
 	'Aviso de marcadores': 'Bookmarks notice',
 	'Idioma del documento': 'Document language',
+	'Zona horaria': 'Time zone',
 	'Plantilla PDF': 'PDF Template',
 	'Activar PDF Studio': 'Enable PDF Studio',
 	'Acciones de PDF Studio': 'PDF Studio actions',
@@ -1283,6 +1284,11 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Logo opcional de la plantilla, elegido de Directus Files (puede reutilizar un archivo existente). Las plantillas sin logo no cambian.',
 		'Optional template logo selected from Directus Files (an existing file can be reused). Templates without a logo are unchanged.',
 	],
+	'pdf_studio.field.templates.pdf_timezone.note': [
+		'Zona en la que date y datetime muestran los valores timestamp. Vacío significa UTC. Las fechas sin zona no cambian.',
+		'Zone in which date and datetime print timestamp values. Empty means UTC. Dates without a zone never change.',
+	],
+	'pdf_studio.field.templates.pdf_timezone.placeholder': ['Ej. America/Mexico_City', 'e.g. America/Mexico_City'],
 	'pdf_studio.field.templates.pdf_tagged.note': [
 		'Los lectores de pantalla reconocen títulos, listas y tablas. Se conserva al combinar, optimizar y convertir color. No certifica PDF/UA.',
 		'Screen readers recognize headings, lists and tables. Kept after merging, optimizing and color conversion. Not a PDF/UA certification.',
@@ -1296,8 +1302,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Bookmarks also tag the PDF: it is tagged even with that box off. Without h1–h6 headings in the HTML there are no bookmarks: large or bold text does not count.',
 	],
 	'pdf_studio.field.templates.pdf_language.note': [
-		'Define la voz con la que un lector de pantalla pronuncia el texto. Solo queda dentro del PDF si está etiquetado; vacío se escribe como en-US.',
-		'Sets the voice a screen reader uses for the text. It is only stored in the PDF when tagged; left empty, the PDF says en-US.',
+		'Define cómo se escriben fechas, números y monedas, y la voz de los lectores de pantalla si el PDF está etiquetado. Vacío equivale a en-US.',
+		'Sets how dates, numbers and currencies are written, and the screen reader voice when the PDF is tagged. Empty means en-US.',
 	],
 	'pdf_studio.field.templates.pdf_language.placeholder': ['Ej. es-MX', 'e.g. es-MX'],
 	'pdf_studio.field.templates.pdf_language.validation': [
@@ -1388,6 +1394,8 @@ export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
 	{ key: 'pdf_studio.field.settings.optimize_passes.note', language: EN_US, value: 'Optimization passes: object_streams, dedup, recompress_images, compress_streams and subset_fonts. An absent pass runs; use false to disable it.' },
 	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: ES_MX, value: 'Segundos que puede tardar una conversión individual en Gotenberg.' },
 	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: EN_US, value: 'Seconds a single Gotenberg conversion may take.' },
+	{ key: 'pdf_studio.field.templates.pdf_language.note', language: ES_MX, value: 'Define la voz con la que un lector de pantalla pronuncia el texto. Solo queda dentro del PDF si está etiquetado; vacío se escribe como en-US.' },
+	{ key: 'pdf_studio.field.templates.pdf_language.note', language: EN_US, value: 'Sets the voice a screen reader uses for the text. It is only stored in the PDF when tagged; left empty, the PDF says en-US.' },
 ];
 
 function urlRule(pattern: string): Record<string, unknown> {
@@ -1595,6 +1603,25 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				translations: fieldTranslation('Logo'),
 			},
 			{
+				field: 'pdf_timezone',
+				type: 'string',
+				interface: 'select-dropdown',
+				options: {
+					allowOther: true,
+					allowNone: true,
+					placeholder: tr('pdf_studio.field.templates.pdf_timezone.placeholder'),
+					choices: [
+						'UTC', 'America/Mexico_City', 'America/Cancun', 'America/Tijuana', 'America/New_York', 'America/Chicago',
+						'America/Los_Angeles', 'America/Bogota', 'America/Argentina/Buenos_Aires', 'America/Sao_Paulo', 'Europe/Madrid',
+						'Europe/London',
+					].map((zone) => ({ text: zone, value: zone })),
+				},
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.templates.pdf_timezone.note'),
+				translations: fieldTranslation('Zona horaria'),
+			},
+			{
 				field: 'pdf_accessibility',
 				type: 'alias',
 				interface: 'group-detail',
@@ -1645,10 +1672,12 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				note: tr('pdf_studio.field.templates.pdf_language.note'),
 				validation: { _and: [{ _or: [{ pdf_language: { _null: true } }, { pdf_language: { _regex: LANGUAGE_TAG_PATTERN } }] }] },
 				validationMessage: tr('pdf_studio.field.templates.pdf_language.validation'),
+				// Formats use the language too, so it always shows. Earlier releases stored this
+				// condition as hidden; stored conditions merge by name, so it stays to replace it.
 				conditions: [{
 					name: 'pdf_studio_untagged',
 					rule: { _and: [{ pdf_tagged: { _neq: true } }, { pdf_bookmarks: { _neq: true } }] },
-					hidden: true,
+					hidden: false,
 					clear_hidden_value_on_save: false,
 				}],
 				translations: fieldTranslation('Idioma del documento'),
