@@ -135,7 +135,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		dependencies.signal,
 	);
 
-	const choices = await loadChoices(renderRecord, dependencies.data, collection, template.language);
+	const choices = await loadChoices(renderRecord, dependencies.data, collection, language.labels);
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.

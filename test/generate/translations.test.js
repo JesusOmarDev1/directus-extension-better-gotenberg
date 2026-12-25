@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createDataPort } from '../../src/generate/directus.ts';
 import { generate } from '../../src/generate/pipeline.ts';
 import { previewHtml } from '../../src/generate/record.ts';
+import { runLanguage } from '../../src/generate/translations.ts';
 import { emptyFonts, fakeDataPort, fakeHttp, partText } from './support.js';
 
 // The junction field and the language key are deliberately not `languages_code` / `code`.
@@ -141,6 +142,11 @@ test('S16: the requested language sets the document, the formats and the PDF', a
 	assert.doesNotMatch(await html(undefined, null), /<html lang=/);
 	// A code that is no language tag only chooses the translation.
 	assert.match(await html('spanish', 'de-DE'), /<html lang="de-DE">/);
+	// Labels look for the code as asked, then the template's language.
+	assert.deepEqual(runLanguage('spanish', 'de-DE').labels, ['spanish', 'de-DE']);
+	assert.deepEqual(runLanguage('es_mx', 'de-DE').labels, ['es_mx', 'es-MX', 'de-DE']);
+	assert.deepEqual(runLanguage(null, 'de-DE').labels, ['de-DE']);
+	assert.deepEqual(runLanguage(null, null).labels, ['en-US']);
 
 	const { data } = port(chair(), { html: '<p>{{ $translations.name }}</p>' });
 	const engine = fakeHttp();

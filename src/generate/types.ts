@@ -132,7 +132,7 @@ export type DataPort = {
 	 * `$t:` texts in `language`; always under the requester's accountability (S14). A field
 	 * whose metadata cannot be read has no entry.
 	 */
-	readChoices(collection: string, paths: readonly (readonly string[])[], language: string): Promise<ReadonlyMap<string, FieldChoices>>;
+	readChoices(collection: string, paths: readonly (readonly string[])[], languages: readonly string[]): Promise<ReadonlyMap<string, FieldChoices>>;
 	/** The translations fields the paths read a member of, from the schema alone (S15). */
 	readTranslations(collection: string, paths: readonly (readonly string[])[]): Promise<readonly TranslationField[]>;
 	/**

@@ -7,20 +7,26 @@ import type { RecordRow, TranslationField } from './types.ts';
  * the requested one, else the template's `pdf_language`, else en-US.
  */
 export type RunLanguage = {
-	/** The document's language tag, for `<html lang>`, formats and labels; `null` for none. */
+	/** The document's language tag, for `<html lang>` and formats; `null` for none. */
 	document: string | null;
 	/** The codes a translation row is looked for with, in order. */
 	wanted: string[];
+	/** The languages a `$t:` label is looked for in, in order. */
+	labels: string[];
 };
 
 export function runLanguage(requested: string | null | undefined, template: string | null): RunLanguage {
 	const asked = requested ?? '';
 	const tag = asked.replace(/_/g, '-');
 
+	// A languages collection may hold any code; only a language tag names a document language.
+	const document = asked !== '' && isLanguageTag(tag) ? canonical(tag) : template;
+	const wanted = asked === '' ? [template ?? 'en-US'] : [asked, ...(template === null ? [] : [template])];
+
 	return {
-		// A languages collection may hold any code; only a language tag names a document language.
-		document: asked !== '' && isLanguageTag(tag) ? canonical(tag) : template,
-		wanted: asked === '' ? [template ?? 'en-US'] : [asked, ...(template === null ? [] : [template])],
+		document,
+		wanted,
+		labels: [...new Set([wanted[0] as string, document ?? 'en-US', ...wanted])],
 	};
 }
 

@@ -162,9 +162,10 @@ every record of a ZIP or merged PDF.
 
 - It picks the row of [translated fields](template-syntax.md#translations).
 - When it is also a language tag, it replaces the template's `pdf_language` for the run:
-  `<html lang>`, the PDF's language, format helpers, `sort` order and choice labels. Otherwise
+  `<html lang>`, the PDF's language, format helpers and `sort` order. Otherwise
   (such as `spanish`) those keep the template's setting.
-- `$t:` labels need a translation with exactly that code, else they use `en-US`.
+- `$t:` labels use the translation with exactly that code, else the template's `pdf_language`,
+  else `en-US`.
 - It does not change the language of error messages; that is `Directus-Locale`.
 
 ```sh

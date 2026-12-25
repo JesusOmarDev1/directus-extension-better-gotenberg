@@ -89,11 +89,11 @@ export async function loadChoices(
 	render: RecordRenderer,
 	data: DataPort,
 	collection: string,
-	language: string | null,
+	languages: readonly string[],
 ): Promise<Choices | undefined> {
 	const { labels } = render.reads;
 
-	return labels === undefined ? undefined : data.readChoices(collection, labels, language ?? 'en-US');
+	return labels === undefined ? undefined : data.readChoices(collection, labels, languages);
 }
 
 /** Renders one existing record as a complete, self-contained HTML document. */
@@ -115,7 +115,7 @@ export async function previewHtml(
 	applyTranslations([record], await data.readTranslations(collection, renderRecord.reads.paths), language.wanted);
 
 	const images = await loadImages(renderRecord, [{ record, id }], data);
-	const choices = await loadChoices(renderRecord, data, collection, template.language);
+	const choices = await loadChoices(renderRecord, data, collection, language.labels);
 	const composed = composeDocument({
 		...renderRecord(record, id, images, choices),
 		badges: renderRecord.reads.badges,

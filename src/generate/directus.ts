@@ -142,8 +142,8 @@ export function createDataPort(context: DataContext): DataPort {
 		logger?.warn?.(`[pdf-studio] ${message}: ${error instanceof Error ? error.message : String(error)}`);
 	};
 
-	/** `$t:` texts from `directus_translations`: the document language, then en-US, else `null`. */
-	const translate = async (choices: Choice[], language: string): Promise<void> => {
+	/** `$t:` texts from `directus_translations`: each language in order, then en-US, else `null`. */
+	const translate = async (choices: Choice[], languages: readonly string[]): Promise<void> => {
 		const keyed = choices.flatMap((choice) => (choice.text?.startsWith('$t:') ? [{ choice, name: choice.text.slice(3) }] : []));
 
 		if (keyed.length === 0) return;
@@ -154,7 +154,7 @@ export function createDataPort(context: DataContext): DataPort {
 			rows = (await (await items('directus_translations')).readByQuery({
 				filter: {
 					key: { _in: [...new Set(keyed.map(({ name }) => name))] },
-					language: { _in: [...new Set([language, 'en-US'])] },
+					language: { _in: [...new Set([...languages, 'en-US'])] },
 				},
 				fields: ['key', 'language', 'value'],
 				limit: -1,
@@ -166,7 +166,7 @@ export function createDataPort(context: DataContext): DataPort {
 		for (const { choice, name } of keyed) {
 			const of = (tag: string) => rows.find(({ key: stored, language: its }) => stored === name && its === tag)?.value;
 
-			choice.text = text(of(language) ?? of('en-US'));
+			choice.text = text([...languages, 'en-US'].map(of).find((value) => value !== undefined && value !== null));
 		}
 	};
 
@@ -238,7 +238,7 @@ export function createDataPort(context: DataContext): DataPort {
 			}
 		},
 
-		async readChoices(collection, paths, language) {
+		async readChoices(collection, paths, languages) {
 			const found = new Map<string, FieldChoices>();
 			const accountability = context.accountability;
 
@@ -271,7 +271,7 @@ export function createDataPort(context: DataContext): DataPort {
 				if (choices) found.set(path.join('.'), choices);
 			}
 
-			await translate([...read.values()].flatMap((choices) => [...(choices?.values() ?? [])]), language);
+			await translate([...read.values()].flatMap((choices) => [...(choices?.values() ?? [])]), languages);
 
 			return found;
 		},
