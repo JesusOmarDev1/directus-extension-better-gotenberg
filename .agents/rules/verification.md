@@ -73,8 +73,8 @@ Rules for that evidence:
 
 ## Supported hosts
 
-The declared host range is `^12.2.0`. The compose fixture (`docker-compose.yml`) runs the 12.2.0
-floor; every later release up to 12.8.0 is verified with the Playwright E2E suite, each on a fresh disposable
+The declared host range is `^12.2.0`. The compose fixture (`docker-compose.yml`) runs the 12.8.0
+release; the floor and every release up to it are verified with the Playwright E2E suite, each on a fresh disposable
 fixture (`DIRECTUS_VERSION`). Record
 which host each observation came from in the report.
 

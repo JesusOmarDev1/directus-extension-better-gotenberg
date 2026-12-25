@@ -66,7 +66,7 @@ npm run build
 docker compose up -d
 ```
 
-`docker-compose.yml` runs Directus 12.2.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
+`docker-compose.yml` runs Directus 12.8.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
 default `9.16.0`). It mounts `package.json` and `dist/` at
 `/directus/extensions/directus-extension-better-gotenberg/`, and `fonts/` at `/directus/fonts`. It requires `SECRET`,
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment or in a local `.env` file.

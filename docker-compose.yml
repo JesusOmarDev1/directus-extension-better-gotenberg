@@ -1,4 +1,4 @@
-# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.16.0.
+# Supported host for this bundle: Directus 12.8.0 (floor 12.2.0) + PostgreSQL + Gotenberg 9.16.0.
 #
 # The extension is not baked into an image. It is built locally with `npm run build`
 # and mounted into the Directus container, which is the documented install path for
@@ -31,7 +31,7 @@ services:
       retries: 10
 
   directus:
-    image: directus/directus:${DIRECTUS_VERSION:-12.2.0}
+    image: directus/directus:${DIRECTUS_VERSION:-12.8.0}
     restart: unless-stopped
     ports:
       - '${DIRECTUS_PORT:-8055}:8055'
