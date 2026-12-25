@@ -28,6 +28,7 @@ Runs inside Directus 12 Studio: a preview and download action on an item, a coll
 ## Capabilities and Constraints
 
 - No code path writes to Directus Files or Folders; there is no Flow operation.
+- A template may add a watermark and name a record field whose value is the PDF's password.
 - PDF Studio owns the document shell; a template supplies body markup only.
 - Conversion needs a Gotenberg instance.
 - Interface strings live in the i18n catalog (en-US, es-MX).

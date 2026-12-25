@@ -22,7 +22,7 @@ hosts named in it. Anything outside this page is not supported, not merely untes
   guard assume PostgreSQL semantics (a non-deferred `RESTRICT` FK is the invariant), so another
   engine is rejected by design rather than left as an untested maybe.
 - **Gotenberg 8** — the engine changed its route layout between 8 and 9. This bundle posts to
-  `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`; the v8
+  `/forms/chromium/convert/html` and `/forms/pdf/pipe` with a `merge` stage; the v8
   merge route 404s on 9, and the 9 routes were never exercised on 8. Pin 9.16.0 and bump it together
   with the integration checks.
 - **Fonts the engine now supplies** — Gotenberg 9.16 adds font stand-ins; a template that names a
@@ -84,12 +84,12 @@ Details live in the docs; this page only names them.
   there is no syntax for an image field of a record. [README.md](README.md#status-and-limitations)
 - **No page counters.** "Page X of Y" is not available.
   [docs/template-syntax.md](docs/template-syntax.md)
-- **The editor preview does not render the delivered fonts.** The preview composes HTML and
+- **The HTML preview does not render the delivered fonts.** The preview route composes HTML and
   inlines the stylesheets, but a browser in the Studio cannot resolve a multipart font part, and
   inlining ~4 MB into a preview response is not a trade this bundle makes. A preview can therefore
   look different from the PDF. [fonts/README.md](fonts/README.md)
 - **Merged output is live-verified but not load-tested.** The merge stage is covered by unit tests
-  and the Playwright E2E pass on 12.2.0, including the `{prefix}{count}-documents.pdf`
+  and the Playwright E2E pass on each verified version, including the `{prefix}{count}-documents.pdf`
   filename contract; large merged batches have not been load-tested. The 100-record ceiling still
   applies. [e2e/pdf-studio.e2e.test.js](e2e/pdf-studio.e2e.test.js)
 

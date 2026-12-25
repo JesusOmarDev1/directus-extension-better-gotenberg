@@ -39,6 +39,25 @@ or unreadable assignment, or an assigned template that is missing or unreadable 
 answers one uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message that does not distinguish
 those states, and never falls back to another template.
 
+## Watermark and password
+
+Both are optional and set per template, in `pdf_templates`.
+
+1. Open the template that is assigned to the collection.
+2. For a watermark, write its text in **Watermark** (`pdf_watermark`). Field markers work, for
+   example `COPY {{ $number }}`.
+3. For a password, write in **Password field** (`pdf_password_field`) the name of a field of
+   the record, for example `tax_id`. Do not type the password itself, and do not use a related
+   path such as `customer.tax_id`.
+4. Save. Check that every record to be generated has a value in that field and that the users
+   who generate can read it; no permission on the two template fields is needed.
+5. Download one record, or a ZIP of several: each PDF opens with its own record's value. A
+   merged download of several records is refused.
+
+The Studio **Preview** shows the PDF unencrypted; **Download PDF** delivers it encrypted. Full
+rules and limits are in
+[configuration](configuration.md#pdf-title-watermark-and-password-per-template).
+
 ## Choosing by thumbnail
 
 **Change template** opens a drawer with every readable template, a search by name and one
@@ -136,8 +155,9 @@ value is `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. T
 A single record always returns one PDF; `merged` combines a multi-record selection into one PDF.
 The one-record document route also accepts `output=preview`, which the Studio dialog uses: the
 same PDF without the password of a [protected template](configuration.md#pdf-title-watermark-and-password-per-template).
-The requester still needs to read the password field, and the response carries
-`X-PDF-Studio-Protected: true`. A merged selection of a protected template is refused.
+The requester still needs to read the password field. Every document response of a protected
+template (preview copy, single PDF or ZIP) carries `X-PDF-Studio-Protected: true`. A merged
+selection of several records of a protected template is refused.
 The endpoint trims whitespace and ignores letter case in output strings. Blank values and
 non-string values are treated as omitted; unsupported non-blank strings return
 `PDF_STUDIO_REQUEST_INVALID`. A configured template logo is validated once per

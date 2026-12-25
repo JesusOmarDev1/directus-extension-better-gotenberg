@@ -49,7 +49,7 @@ with no `pdf_settings` row the suite creates the minimal row using `PDF_STUDIO_E
 
 ## Branch and commits
 
-- Branch from the current feature branch (`feat/pdf-studio-bundle` in this cycle) with a
+- Branch from `main` with a
   descriptive name: `feat/header-footer`, `fix/theme-guard-escapes`.
 - [Conventional Commits](https://www.conventionalcommits.org/), in English:
   `feat(design): document the preset variables`,

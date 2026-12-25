@@ -83,7 +83,7 @@ filename.
 | Field | Effect |
 | --- | --- |
 | `pdf_watermark` | Text drawn diagonally, gray and translucent, over every page. It takes the [template markers](template-syntax.md#watermark). Empty, or blank after rendering, means no watermark. |
-| `pdf_password_field` | The **name** of a field of the record (not the password itself), for example `tax_id`. Each PDF opens only with that record's value. Empty means no password. |
+| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means no password. |
 
 With a password field:
 

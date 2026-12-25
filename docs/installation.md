@@ -6,7 +6,7 @@
 | --- | --- |
 | Directus | `^12.2.0` (tested on every release from 12.2.0 to 12.8.0) |
 | Database | PostgreSQL only |
-| Gotenberg | 9.x, pinned |
+| Gotenberg | 9.16.0, pinned |
 
 SQLite, MySQL and MS SQL are not supported.
 
@@ -84,6 +84,22 @@ It also hardens the engine. Use the same flags when Gotenberg runs outside this 
 
 The service healthcheck calls `/health`. Do not set `--pdf-disable-stages` (`PDF_DISABLE_STAGES`):
 merging, color conversion and optimization are stages.
+
+## Upgrading
+
+1. Back up the database first. A newer Directus image migrates it, and initialization changes
+   the PDF Studio schema.
+2. Update the repository, then `npm install && npm run build`.
+3. Run `docker compose up -d`. It recreates Gotenberg with the new image and
+   [flags](#install-as-a-mounted-extension). Outside this compose file, recreate your Gotenberg
+   with 9.16.0 and the same flags.
+4. Run `docker compose restart directus` so the new `dist/` is loaded, then hard-refresh Studio.
+
+The compose default is now Directus 12.8.0; set `DIRECTUS_VERSION` to stay on another
+supported release. New fields, such as `pdf_watermark` and `pdf_password_field`, are added on
+startup; no manual schema change is needed. See also the
+[`optimize_passes` migration](configuration.md#pdf_settings-singleton) and check the layout of
+templates that rely on [engine fonts](../RISKS.md#supported-hosts).
 
 ## Install from the Marketplace
 

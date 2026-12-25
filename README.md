@@ -16,6 +16,15 @@ uploads anything in Directus Files or Directus Folders.
 Every path runs the same generation pipeline: same template resolution, same permission
 checks, same diagnostics.
 
+## Features
+
+- One PDF, a merged PDF or a ZIP from the records of any collection, from Studio or the HTTP endpoint.
+- HTML templates with field markers, conditionals and loops; editable themes; header, footer and logo.
+- PDF metadata title, and optionally tags, bookmarks and a language for accessibility.
+- A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
+- Color conversion and lossless optimization.
+- Preview in Studio; messages in English and Spanish.
+
 ## Requirements
 
 | Component | Version |
@@ -107,7 +116,8 @@ explanation of what an administrator has to change:
   dialog with a local PDF.js viewer: every page in one continuous scroll with selectable text,
   a thumbnail rail, and a floating dock with page navigation, zoom and a Page|Width fit switch,
   plus 90-degree rotation, text search, and download and new tab over the same blob; the server HTML
-  preview route stays available to API clients. The interface declares no field options and
+  preview route stays available to API clients. A PDF protected with a password is previewed
+  unencrypted, **Download PDF** fetches the encrypted file, and there is no new-tab link. The interface declares no field options and
   writes nothing. Setup and removal are documented in [Item actions](docs/item-actions.md).
 - **Collection sidebar** — the **PDF** section of the native collection sidebar downloads the
   selected records as one merged PDF or as a ZIP, using the collection's assigned template. It
@@ -249,10 +259,10 @@ Not in this cycle:
 
 ## Documentation
 
-- [Installation](docs/installation.md) — compose host, build, mounts, Marketplace trust, recovery
+- [Installation](docs/installation.md) — compose host, build, mounts, upgrading, Marketplace trust, recovery
 - [Configuration](docs/configuration.md) — settings, batch limit, themes, filenames
 - [Permissions](docs/permissions.md) — roles, collections, schema initialization, theme references
-- [Usage](docs/usage.md) — the endpoint, Studio actions and sidebar, template names, error codes
+- [Usage](docs/usage.md) — watermark and password, the endpoint, Studio actions and sidebar, template names, error codes
 - [Template syntax](docs/template-syntax.md) — every supported form
 - [Troubleshooting](docs/troubleshooting.md) — error codes, trace ids, recovery
 - [Item actions](docs/item-actions.md) — optional alias field and collection sidebar, preview and download
