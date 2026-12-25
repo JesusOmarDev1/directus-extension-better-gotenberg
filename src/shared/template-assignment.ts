@@ -37,6 +37,21 @@ export function templateAssignmentId(value: unknown): number | null {
 	return collection === TEMPLATES ? normalizeTemplateId(key) : null;
 }
 
+/**
+ * The template a collection's metadata assigns. The earlier integer counts only while the
+ * new value is empty, so an assignment the startup migration could not move keeps working.
+ */
+export function collectionTemplateId(meta: unknown): number | null {
+	if (meta === null || typeof meta !== 'object') return null;
+
+	const config = meta as Record<string, unknown>;
+	const current = config[COLLECTION_TEMPLATE_FIELD];
+
+	return current === null || current === undefined
+		? normalizeTemplateId(config[LEGACY_COLLECTION_TEMPLATE_FIELD])
+		: templateAssignmentId(current);
+}
+
 export function templateAssignmentValue(id: number): { key: number; collection: string } {
 	return { key: id, collection: TEMPLATES };
 }

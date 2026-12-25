@@ -1,6 +1,6 @@
 import { narrowedPasses } from '../shared/passes.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
-import { COLLECTION_TEMPLATE_FIELD, templateAssignmentId } from '../shared/template-assignment.ts';
+import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { TemplateReads } from '../render/index.ts';
 import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
@@ -128,11 +128,8 @@ export function createDataPort(context: DataContext): DataPort {
 					schema: await schema(),
 				}).readOne(collection);
 				const meta = (row as { meta?: unknown } | null | undefined)?.meta;
-				const raw = meta !== null && typeof meta === 'object'
-					? (meta as Record<string, unknown>)[COLLECTION_TEMPLATE_FIELD]
-					: null;
 				// A malformed value is never coerced into a template id: it is not an assignment.
-				const id = templateAssignmentId(raw);
+				const id = collectionTemplateId(meta);
 
 				return id === null ? { state: 'unassigned' } : { state: 'assigned', templateId: id };
 			} catch {

@@ -212,6 +212,12 @@ test('S2: a collection without an assignment is unassigned, not derived from its
 	assert.deepEqual(await unknown.readCollectionTemplate('invoices'), { state: 'unassigned' });
 });
 
+test('S2: generation keeps an integer assignment when the startup migration failed', async () => {
+	const data = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template: 7, pdf_studio_template_ref: null } } } }).context);
+
+	assert.deepEqual(await data.readCollectionTemplate('invoices'), { state: 'assigned', templateId: 7 });
+});
+
 test('S2: an unreadable assignment fails closed and a malformed value is not assigned', async () => {
 	const forbidden = createDataPort(fakeContext({ fail: { collections: 'Forbidden' } }).context);
 	const malformed = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template_ref: { key: 7, collection: 'invoices' } } } } }).context);

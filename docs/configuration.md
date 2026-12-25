@@ -125,7 +125,7 @@ both saved with the native **Save** button in the collection configuration:
 - **Existing assignments are retained.** Releases before this one stored an integer in
   `pdf_studio_template`. On startup each such value is copied into `pdf_studio_template_ref`, and the
   old value is cleared in the same write. The old column stays, hidden. If that write
-  fails, the old value is kept, the failure is logged and the next start tries again.
+  fails, the old value is kept and still used, the failure is logged and the next start tries again.
   After an upgrade the actions stay off until each collection is turned on explicitly,
   one collection at a time — initialization never turns a collection on.
 - **Unrelated settings keep working.** The sidebar's **PDF settings** section edits `pdf_settings`

@@ -1,4 +1,4 @@
-import { COLLECTION_TEMPLATE_FIELD, templateAssignmentId } from './template-assignment.ts';
+import { COLLECTION_TEMPLATE_FIELD, collectionTemplateId } from './template-assignment.ts';
 import type { MessageKey } from './i18n/index.ts';
 
 /**
@@ -33,7 +33,7 @@ export function collectionActionState(meta: unknown): CollectionActionState {
 
 	if (!config || config[COLLECTION_ENABLED_FIELD] !== true) return 'disabled';
 
-	return templateAssignmentId(config[COLLECTION_TEMPLATE_FIELD]) === null ? 'unassigned' : 'enabled';
+	return collectionTemplateId(config) === null ? 'unassigned' : 'enabled';
 }
 
 /** The catalog key of the explanation shown where the actions are withheld; null when they run. */
