@@ -29,7 +29,16 @@ type Scope = {
 	plain: boolean;
 	/** Innermost source block, or `null` outside every block. */
 	block: number | null;
+	inLoop: boolean;
+	/** Shared by the whole render: rows printed by nested loops so far. */
+	repeated: { rows: number };
 };
+
+/**
+ * Nested loops multiply a template's own `padTo` numbers and related list sizes, so the
+ * rows a loop inside another repeats are bounded. A top-level loop is not.
+ */
+const MAX_REPEATED_ROWS = 100_000;
 
 /**
  * Rejects a template that cannot render, without reading any record.
@@ -49,7 +58,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, block: null });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, block: null, inLoop: false, repeated: { rows: 0 } });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -105,7 +114,7 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 }
 
 function renderEach(node: EachNode, scope: Scope): string {
-	const inner: Scope = { ...scope, block: node.block };
+	const inner: Scope = { ...scope, block: node.block, inLoop: true };
 	const collection = resolveValue(node.path, inner, node);
 
 	if (!Array.isArray(collection)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
@@ -114,30 +123,40 @@ function renderEach(node: EachNode, scope: Scope): string {
 		// The `else` branch stands where the rows would be, so the padding still follows it.
 		const empty = node.alternate === null ? '' : renderNodes(node.alternate, { ...inner, item: null, hasItem: false });
 
-		return empty + renderBlank(node, inner, node.padTo ?? 0);
+		return empty + renderBlank(node, scope, node.padTo ?? 0);
 	}
 
 	let html = '';
 
 	for (const item of collection) {
+		if (scope.inLoop) countRow(scope, node);
 		html += renderNodes(node.body, { ...inner, item, hasItem: true });
 	}
 
-	if (node.padTo !== null) html += renderBlank(node, inner, Math.max(0, node.padTo - collection.length));
+	if (node.padTo !== null) html += renderBlank(node, scope, Math.max(0, node.padTo - collection.length));
 
 	return html;
 }
 
-function renderBlank(node: EachNode, scope: Scope, count: number): string {
+function renderBlank(node: EachNode, outer: Scope, count: number): string {
 	if (node.blank === null) return '';
 
 	let html = '';
 
 	for (let index = 0; index < count; index += 1) {
-		html += renderNodes(node.blank, { ...scope, item: null, hasItem: false });
+		if (outer.inLoop) countRow(outer, node);
+		html += renderNodes(node.blank, { ...outer, block: node.block, inLoop: true, item: null, hasItem: false });
 	}
 
 	return html;
+}
+
+function countRow(scope: Scope, position: TemplatePosition): void {
+	scope.repeated.rows += 1;
+
+	if (scope.repeated.rows > MAX_REPEATED_ROWS) {
+		throw new TemplateError(TEMPLATE_VALUE, `nested loops repeat more than ${MAX_REPEATED_ROWS} rows`, position);
+	}
 }
 
 function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition): unknown {

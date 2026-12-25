@@ -1,8 +1,8 @@
 # Template syntax
 
 A template is the HTML body of one document. PDF Studio owns everything around it: the
-`<!DOCTYPE>`, the `<head>` with `<meta charset="utf-8">`, the stylesheet links (`template.css`
-and `theme.css`) and the `<body>` wrapper.
+`<!DOCTYPE>`, the `<head>` with `<meta charset="utf-8">`, the stylesheet links (`global.css`,
+`theme.css`, `template.css`, then `fonts.css` when fonts are delivered) and the `<body>` wrapper.
 
 So a template contains body markup, not a page. A template that ships a full HTML document is
 not rejected, but its `<html>`, `<head>` and `<body>` wrappers are dropped and the remaining
@@ -84,18 +84,32 @@ preview does not show it.
   `{{#if $customer}}{{ $customer.name }}{{/if}}`.
 - Numbers and booleans print as text (`3`, `true`).
 - An object or a list does not print; it is a template error.
-- A dotted path follows nested objects already present in the record, such as a JSON field,
-  to any depth.
-- Relation fields come from the extension's default Directus record query
-  (`fields: ['*', '*.*']`), which expands one related hop: a direct relation and its own
-  scalar fields are present, but a relation of that related item is not fetched. The query
-  keeps the requesting user's permissions and is not widened.
+- A dotted path follows nested objects, such as a JSON field or a relation, to any depth.
+- A dotted path also follows relations, to the depth the template writes. PDF Studio reads the
+  record with `fields: ['*', '*.*']` (one related hop) plus each longer path the body, header,
+  footer and watermark name, with the requesting user's permissions. Only relations are asked
+  for: inside a JSON field the path is read from the value itself. A many-to-any target is not
+  followed.
 
 Example:
 
 ```html
 <p>{{ $customer.name }}</p>
 ```
+
+A second relation, or more:
+
+```html
+<p>{{ $order.customer.address.city }}</p>
+```
+
+- A field the collection does not have fails at its marker with `PDF_STUDIO_FIELD_UNAVAILABLE`.
+  A field hidden from the user on a deeper path gives the same code, quoting Directus, which
+  names the field and the path; this happens even if the marker sits in a branch that is not
+  taken. When a whole related collection is not readable, the relation arrives as its bare key
+  and the path fails at its marker.
+- A relation that is also read deeper is an object: with `{{ $customer.address.city }}` in the
+  template, `{{ $customer.address }}` can be tested with `{{#if}}` but no longer prints.
 
 ### Values inside `<style>`
 
@@ -173,7 +187,9 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
 {{#each $lines}}[{{ @item.product }}]{{/each}}
 ```
 
-- The body repeats once per related item.
+- The body repeats once per related item. All related items are read: the host's default row
+  limit for related lists is lifted for the lists a template loops over. A relation whose name,
+  or a parent's name, starts with `_` keeps the host's limit (100 by default).
 - `{{ @item.product }}` reads the current item. It exists only in the loop body: outside a loop,
   and inside the `{{else}}` or `{{blank}}` branches, it is rejected.
 - The root record stays reachable with `$field` inside the loop:
@@ -194,7 +210,24 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   {{#each $lines}}{{#if @item.active}}{{ $number }}/{{ @item.product }}{{/if}}{{/each}}
   ```
 
-- Loops cannot be nested.
+- A many-to-many field is a list of junction rows; the target's fields are one step further,
+  through the junction's relation field (here `tags_id`):
+
+  ```html
+  {{#each $tags}}{{ @item.tags_id.name }}{{/each}}
+  ```
+
+- One loop may sit inside another; a third level is rejected. Inside the inner loop `@item` is
+  the innermost item, and there is no way to name the outer one; `$field` still reads the root
+  record.
+
+  ```html
+  {{#each $lines}}{{ @item.name }}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}
+  ```
+
+- `{{else}}`, `padTo` and `{{blank}}` belong to the loop they are written in. The rows of loops
+  inside another loop are limited to 100000 per rendered field; above that the document fails
+  with `PDF_STUDIO_FIELD_UNAVAILABLE`.
 
 ### Padding a table
 
@@ -241,7 +274,7 @@ A template is validated **before any record is read**, so a structural mistake c
 - `{{logo}}` inside a `<style>` element;
 - a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
-- nested loops;
+- loops nested more than one level;
 - `{{#if}}` or `{{#each}}` without a path.
 
 A syntax error answers `PDF_STUDIO_TEMPLATE_INVALID` (500) and reports its line and column

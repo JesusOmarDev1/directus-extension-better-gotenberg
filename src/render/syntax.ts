@@ -7,6 +7,7 @@ import type { TemplatePosition } from './errors.ts';
  * - `{{ $field }}` reads the selected record; a dot walks into nested values.
  * - `{{ @item.field }}` reads the related item of the enclosing `#each` body.
  * - `{{#if <path>}}…{{else}}…{{/if}}` and `{{#each <path>}}…{{else}}…{{/each}}`.
+ * - Loops nest one level; inside the inner loop `@item` is the innermost element.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
  *   `N - items` times after the real rows, and never truncates a real item.
  * - `{{logo}}` is the template logo marker: it renders only in text positions, never
@@ -162,8 +163,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		if (kind === 'each') {
-			if (stack.some((frame) => frame.node.kind === 'each')) {
-				throw new TemplateError(TEMPLATE_SYNTAX, 'loops cannot be nested', position);
+			if (stack.filter((frame) => frame.node.kind === 'each').length > 1) {
+				throw new TemplateError(TEMPLATE_SYNTAX, 'loops nest one level at most', position);
 			}
 
 			if (args.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'the each block needs a path', position);

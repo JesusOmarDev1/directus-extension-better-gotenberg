@@ -32,17 +32,17 @@ checks, same diagnostics.
 | Directus | `^12.2.0` (tested on every release from 12.2.0 to 12.8.0) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.16.0, pinned |
-| Web SQL engines | not supported |
+| SQLite, MySQL, MS SQL | not supported |
 
 ## What the bundle contains
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /thumbnail/:id` returns an approximate JPEG of one readable template, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
-| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): a drawer that lists all templates the administrator can read, searchable by name with approximate thumbnails, and saves one id as `directus_collections.pdf_studio_template`. |
+| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): a drawer that lists all templates the administrator can read, searchable by name, each shown as a file icon and name, and saves one id as `directus_collections.pdf_studio_template`. |
 
 ## Collections
 
@@ -50,7 +50,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
 
@@ -88,8 +88,8 @@ to this package, it is trust granted to every non-sandboxed extension installed 
 instance. The compose file defaults it to `all`; the environment can override it.
 
 **Fonts** — the bundle never fetches a font at runtime. Drop the files you download into
-`fonts/<family>/` (`.ttf`, `.otf`, `.woff`, `.woff2`) and every generation sends them inside the
-request: a `fonts.css` part with one `@font-face` per file and a `--font-<family>` variable per
+`fonts/<family>/` (`.ttf`, `.otf`, `.woff`, `.woff2`) and every generation sends the families the CSS or markup names
+inside the request: a `fonts.css` part with one `@font-face` per file and a `--font-<family>` variable per
 family, plus the binaries. Inside the document each font is addressed by its bare file name, so
 file names must be unique across families. Presets that name a delivered family read it through that variable —
 `var(--font-inter, "Inter")` — so the stack stays valid when the family is not installed. See
@@ -179,8 +179,9 @@ Failures answer JSON in the Directus error shape:
 ## Template syntax
 
 A template provides the body only: PDF Studio owns the document head, the `<meta charset>`,
-the stylesheet links and the `<body>` wrapper. A template that ships a full HTML document is
-nested inside that wrapper.
+the stylesheet links and the `<body>` wrapper. A template that ships a full HTML document has
+its `<html>`, `<head>` and `<body>` wrappers dropped and the remaining content flattened into that
+wrapper.
 
 This is a complete template, and the exact fixture the tests render:
 
@@ -200,13 +201,21 @@ This is a complete template, and the exact fixture the tests render:
 | Form | Meaning |
 | --- | --- |
 | `{{ $number }}` | A field of the selected record; a dot walks into nested values. |
-| `{{ $customer.name }}` | Nested value, same scope. |
+| `{{ $customer.name }}` | Nested value, same scope; longer paths follow further relations. |
 | `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
+| `{{#each $tags}}{{ @item.tags_id.name }}{{/each}}` | Many-to-many: the target's field through the junction. |
+| `{{#each $lines}}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}` | One nested loop; `@item` is the innermost item. |
 | `<tbody>{{#each $lines padTo=4}}<tr>{{ @item.n }}</tr>{{blank}}<tr>-</tr>{{/each}}</tbody>` | Pads the loop: the `{{blank}}` branch renders `4 − items` times after the real rows. |
 
 Full reference: [docs/template-syntax.md](docs/template-syntax.md).
+
+## Agent skill for writing templates
+
+[`skills/pdf-studio-templates/`](skills/pdf-studio-templates/SKILL.md) teaches an AI agent to write
+PDF Studio templates from your collection's fields, with or without the Directus MCP server. It is
+self-contained: to install it, copy the whole folder into your agent's skills directory.
 
 ## Themes and settings
 

@@ -8,6 +8,8 @@
  */
 
 /** One `pdf_templates` row, narrowed to what generation uses. */
+import type { TemplateReads } from '../render/index.ts';
+
 export type TemplateRow = {
 	id: string | number;
 	html: string | null;
@@ -104,8 +106,11 @@ export type DataPort = {
 	 * or null-accountability read is refused, never used as a fallback.
 	 */
 	readLogoById(id: string | number): Promise<LogoAsset>;
-	/** One entry per id, in the same order, `null` where the record is not readable. */
-	readRecords(collection: string, ids: readonly string[]): Promise<readonly (RecordRow | null)[]>;
+	/**
+	 * One entry per id, in the same order, `null` where the record is not readable.
+	 * `reads` is what the template takes from a record; absent means one relation hop.
+	 */
+	readRecords(collection: string, ids: readonly string[], reads?: TemplateReads): Promise<readonly (RecordRow | null)[]>;
 };
 
 /** The deliverable of one endpoint response. */

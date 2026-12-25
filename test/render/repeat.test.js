@@ -52,11 +52,48 @@ test('S2: @item is rejected in the blank branch', () => {
 	);
 });
 
-test('S1: nested loops are rejected', () => {
+test('S4: one nested loop renders, and @item is the innermost element', () => {
+	const template = '{{#each $lines}}{{ @item.name }}:{{#each @item.taxes}}{{ @item.rate }},{{/each}}{{ @item.name }};{{/each}}';
+	const record = { lines: [{ name: 'A', taxes: [{ rate: 1 }, { rate: 2 }] }, { name: 'B', taxes: [] }] };
+
+	assert.equal(renderTemplate(template, record), 'A:1,2,A;B:B;');
+});
+
+test('S4: padTo, blank and else apply to each loop', () => {
+	const template = '{{#each $lines padTo=2}}[{{#each @item.taxes padTo=2}}{{ @item.rate }}{{blank}}-{{else}}none{{/each}}]{{blank}}[]{{/each}}';
+
+	assert.equal(renderTemplate(template, { lines: [{ taxes: [{ rate: 7 }] }] }), '[7-][]');
+	assert.equal(renderTemplate(template, { lines: [{ taxes: [] }] }), '[none--][]');
+});
+
+test('S4: a third loop level is rejected', () => {
 	assert.throws(
-		() => validateTemplate('{{#each $lines}}{{#each $other}}x{{/each}}{{/each}}'),
-		/loops cannot be nested/,
+		() => validateTemplate('{{#each $a}}{{#each @item.b}}{{#each @item.c}}x{{/each}}{{/each}}{{/each}}'),
+		/loops nest one level at most/,
 	);
+});
+
+test('S4: @item stays rejected in the else and blank branches of an inner loop', () => {
+	assert.throws(
+		() => validateTemplate('{{#each $a}}{{#each @item.b}}x{{else}}{{ @item.n }}{{/each}}{{/each}}'),
+		/@item is not available in the else branch/,
+	);
+	assert.throws(
+		() => validateTemplate('{{#each $a}}{{#each @item.b padTo=1}}x{{blank}}{{ @item.n }}{{/each}}{{/each}}'),
+		/@item is not available in the blank branch/,
+	);
+});
+
+test('S4: padding and nested rows are bounded per render, top-level rows are not', () => {
+	const template = '{{#each $a padTo=1000}}x{{blank}}{{#each $b padTo=1000}}y{{blank}}z{{/each}}{{/each}}';
+
+	assert.throws(() => renderTemplate(template, { a: [], b: [] }), {
+		code: 'PDF_STUDIO_TEMPLATE_VALUE',
+		message: /nested loops repeat more than 100000 rows/,
+	});
+	assert.equal(renderTemplate('{{#each $a}}x{{/each}}', { a: new Array(100001).fill(1) }).length, 100001);
+	// Sequential top-level padding is not multiplied by anything.
+	assert.equal(renderTemplate('{{#each $a padTo=1000}}{{blank}}y{{/each}}'.repeat(150), { a: [] }).length, 150_000);
 });
 
 test('S1: an each without a path is rejected', () => {
@@ -76,5 +113,13 @@ test('S1: #each requires a list', () => {
 			assert.ok(!error.message.includes('lines'));
 			return true;
 		},
+	);
+});
+
+test('S3/S4: the documented many-to-many and nested forms render', () => {
+	assert.equal(renderTemplate('{{#each $tags}}{{ @item.tags_id.name }}{{/each}}', { tags: [{ tags_id: { name: 'urgent' } }] }), 'urgent');
+	assert.equal(
+		renderTemplate('{{#each $lines}}{{ @item.name }}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}', { lines: [{ name: 'A', taxes: [{ rate: 16 }] }] }),
+		'A16',
 	);
 });

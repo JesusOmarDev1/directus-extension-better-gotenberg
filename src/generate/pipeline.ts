@@ -104,7 +104,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	if (passwordField !== null && ids.length > 1 && request.output === 'merged') throw passwordMergeRefused();
 
-	const rows = await dependencies.data.readRecords(collection, ids);
+	const renderRecord = createRecordRenderer(template, { watermark: true });
+	const rows = await dependencies.data.readRecords(collection, ids, renderRecord.reads);
 	const missing = ids.filter((id, index) => rows[index] === null || rows[index] === undefined);
 
 	if (missing.length > 0) throw recordUnreadable(ids.length, missing);
@@ -119,7 +120,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
-	const renderRecord = createRecordRenderer(template, { watermark: true });
 	const rendered = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
 

@@ -8,7 +8,7 @@ import { createAccountableDataPort } from '../../src/generate/accountable.ts';
  * A stand-in for the host's `ItemsService`: it records the collection and options it
  * was built with and answers from a fixed table. No database is involved.
  */
-function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = { user: 'u1', role: 'r1' }, collections = {} } = {}) {
+function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = { user: 'u1', role: 'r1' }, collections = {}, schema } = {}) {
 	const constructed = [];
 	const queries = [];
 	const collectionReads = [];
@@ -73,7 +73,7 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 		context: {
 			services: { ItemsService, CollectionsService },
 			database: { knex: true },
-			getSchema: async () => ({
+			getSchema: async () => schema ?? ({
 				collections: { invoices: { primary, singleton: false }, pdf_settings: { primary, singleton: true } },
 				relations: [],
 			}),
@@ -279,4 +279,131 @@ test('S11: a forbidden record read answers every id as unreadable, and other err
 
 	assert.deepEqual(await failing('FORBIDDEN').readRecords('invoices', ['a', 'b']), [null, null]);
 	await assert.rejects(() => failing('INVALID_QUERY').readRecords('invoices', ['a']), /no/);
+});
+
+const BASE_QUERY = { fields: ['*', '*.*'] };
+
+const overview = (fields, relations) => ({
+	collections: Object.fromEntries(Object.entries(fields).map(([name, list]) => [name, { primary: 'id', fields: Object.fromEntries(list.map((field) => [field, {}])) }])),
+	relations,
+});
+const m2o = (collection, field, related_collection, one_field = null) => ({ collection, field, related_collection, meta: { one_field } });
+
+/** invoices → customer → address; lines → taxes; tags and blocks are junctions. */
+const SCHEMA = overview({
+	invoices: ['id', 'title', 'customer', 'extra', 'lines', 'tags', 'blocks', '_sort', '_notes'],
+	customers: ['id', 'name', 'address', 'meta', 'orders'],
+	addresses: ['id', 'city', 'secret'],
+	lines: ['id', 'product', 'invoice', 'tax', 'taxes', '_sort'],
+	taxes: ['id', 'rate', 'line'],
+	invoices_tags: ['id', 'invoices_id', 'tags_id'],
+	tags: ['id', 'name'],
+	blocks: ['id', 'invoice', 'item', 'collection'],
+	sorts: ['id', 'parent'],
+	notes: ['id', 'parent'],
+}, [
+	m2o('invoices', 'customer', 'customers', 'orders'),
+	m2o('customers', 'address', 'addresses'),
+	m2o('lines', 'invoice', 'invoices', 'lines'),
+	m2o('lines', 'tax', 'taxes'),
+	m2o('taxes', 'line', 'lines', 'taxes'),
+	m2o('invoices_tags', 'invoices_id', 'invoices', 'tags'),
+	m2o('invoices_tags', 'tags_id', 'tags'),
+	m2o('blocks', 'invoice', 'invoices', 'blocks'),
+	m2o('blocks', 'item', null),
+	m2o('sorts', 'parent', 'lines', '_sort'),
+	m2o('notes', 'parent', 'invoices', '_notes'),
+]);
+
+async function queryFor(paths, lists = []) {
+	const fake = fakeContext({ tables: { invoices: [{ id: 'a' }] }, schema: SCHEMA });
+
+	await createDataPort(fake.context).readRecords('invoices', ['a'], reads(paths, lists));
+
+	return fake.queries[0].query;
+}
+
+test('S2: paths that stop being relations are not requested, so what rendered before still renders', async () => {
+	assert.deepEqual(await queryFor([
+		'extra.title.text', 'customer.orders.length', 'customer.meta.a.b', 'customer.name.length', 'blocks.item.length',
+		'blocks.item.title', 'customer.address.nope', 'customer.address.count(city)', 'nope.a.b', 'extra.items',
+	]), BASE_QUERY);
+	assert.deepEqual(await queryFor(['lines.tax.line.product.length', 'lines.tax.rate.a.b']), {
+		fields: ['*', '*.*', 'lines.tax.line.product', 'lines.tax.rate'],
+	});
+});
+
+test('S2: only looped to-many relations are read without the row limit', async () => {
+	assert.deepEqual(await queryFor([], ['extra.items', 'customer.meta.items', 'customer', 'nope']), BASE_QUERY);
+	assert.deepEqual(await queryFor([], ['customer.orders', 'lines.0.taxes']), {
+		...BASE_QUERY, deep: { customer: { orders: { _limit: -1 } }, lines: { taxes: { _limit: -1 } } },
+	});
+});
+
+test('S2: a looped relation named like a deep option is not turned into one', async () => {
+	assert.deepEqual(await queryFor([], ['lines._sort', '_notes']), BASE_QUERY);
+});
+
+const reads = (paths, lists = []) => ({ paths: paths.map((path) => path.split('.')), lists: lists.map((path) => path.split('.')) });
+
+test('S2: a one-hop template without loops keeps the base query', async () => {
+	const fake = fakeContext({ tables: { invoices: [{ id: 'a' }] }, schema: SCHEMA });
+
+	await createDataPort(fake.context).readRecords('invoices', ['a'], reads(['title', 'customer.name', 'lines.0.product']));
+
+	assert.deepEqual(fake.queries[0].query, BASE_QUERY);
+});
+
+test('S2/S3: only paths deeper than one hop are added, without list indexes', async () => {
+	const fake = fakeContext({ tables: { invoices: [{ id: 'a' }] }, schema: SCHEMA });
+
+	await createDataPort(fake.context).readRecords('invoices', ['a'], reads([
+		'customer.address.city', 'tags.tags_id.name', 'lines.0.tax.rate', 'lines.1.tax.rate', 'customer.name',
+	]));
+
+	assert.deepEqual(fake.queries[0].query, { fields: ['*', '*.*', 'customer.address.city', 'tags.tags_id.name', 'lines.tax.rate'] });
+});
+
+test('S3/S4: looped lists are read without the host row limit', async () => {
+	const fake = fakeContext({ tables: { invoices: [{ id: 'a' }] }, schema: SCHEMA });
+
+	await createDataPort(fake.context).readRecords('invoices', ['a'], reads(['lines', 'lines.taxes'], ['lines', 'lines.taxes']));
+
+	assert.deepEqual(fake.queries[0].query, { ...BASE_QUERY, deep: { lines: { _limit: -1, taxes: { _limit: -1 } } } });
+});
+
+test('S5: a deep field the host refuses is named instead of making every record unreadable', async () => {
+	const { context } = fakeContext({ schema: SCHEMA });
+	const refusal = 'You don\'t have permission to access field "secret" in collection "addresses" or it does not exist. Queried in "customer.address".';
+	const port = (rows) => {
+		context.services.ItemsService = class {
+			async readMany(keys, query) {
+				if (query.fields.length > 2) throw Object.assign(new Error(refusal), { code: 'FORBIDDEN' });
+
+				return rows;
+			}
+		};
+		return createDataPort(context);
+	};
+	const deep = reads(['customer.address.secret']);
+
+	await assert.rejects(() => port([{ id: 'a' }]).readRecords('invoices', ['a'], deep), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_FIELD_UNAVAILABLE');
+		assert.match(error.message, /field "secret" in collection "addresses"/);
+		assert.match(error.message, /customer\.address/);
+		assert.doesNotMatch(error.message, /\.\./);
+		return true;
+	});
+	// The read is refused for the whole selection, so no single record is blamed.
+	await assert.rejects(() => port([{ id: 'a' }]).readRecords('invoices', ['a', 'b'], deep), /record a, b:/);
+	// Records that are unreadable even with the base query keep the existing answer.
+	assert.deepEqual(await port([]).readRecords('invoices', ['a'], deep), [null]);
+});
+
+test('S2: the accountable port hands the template reads to the requester read', async () => {
+	const fake = fakeContext({ tables: { invoices: [{ id: 'a' }] }, schema: SCHEMA });
+
+	await createAccountableDataPort(fake.context, fake.accountability).readRecords('invoices', ['a'], reads(['customer.address.city']));
+
+	assert.deepEqual(fake.queries[0].query, { fields: ['*', '*.*', 'customer.address.city'] });
 });
