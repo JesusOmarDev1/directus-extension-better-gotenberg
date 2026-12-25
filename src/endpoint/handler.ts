@@ -3,7 +3,7 @@ import { fieldUnavailable, recordUnreadable } from '../generate/diagnostics.ts';
 import { generate, uniqueIds } from '../generate/pipeline.ts';
 import { loadTemplate, loadTheme } from '../generate/template.ts';
 import { renderTemplate } from '../render/index.ts';
-import { PdfStudioError, notReady } from '../shared/errors.ts';
+import { ERROR_CODES, PDF_STUDIO_CODES, PdfStudioError, notReady } from '../shared/errors.ts';
 import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid, type InvalidRequestKey } from './diagnostics.ts';
@@ -270,31 +270,9 @@ export type Failure = {
  * error's text may quote a connection string or a field value, so it never leaves
  * the process.
  */
-export const STATUS_BY_CODE: Record<PdfStudioErrorCode, number> = {
-	PDF_STUDIO_NOT_READY: 503,
-	PDF_STUDIO_REQUEST_INVALID: 400,
-	PDF_STUDIO_UNIDENTIFIED_REQUEST: 401,
-	PDF_STUDIO_NO_RECORDS: 400,
-	PDF_STUDIO_BATCH_TOO_LARGE: 413,
-	PDF_STUDIO_RECORD_UNREADABLE: 403,
-	PDF_STUDIO_THEME_UNAVAILABLE: 403,
-	PDF_STUDIO_TEMPLATE_INVALID: 500,
-	PDF_STUDIO_FIELD_UNAVAILABLE: 500,
-	PDF_STUDIO_REMOTE_RESOURCE: 500,
-	PDF_STUDIO_ASSET_MISSING: 500,
-	PDF_STUDIO_ASSET_INVALID: 500,
-	PDF_STUDIO_FONT_CONFLICT: 500,
-	PDF_STUDIO_THEME_IN_USE: 409,
-	PDF_STUDIO_INVALID_CONFIGURATION: 500,
-	PDF_STUDIO_SETTINGS_INVALID: 500,
-	PDF_STUDIO_PAYLOAD_INVALID: 500,
-	PDF_STUDIO_ENGINE_FAILED: 502,
-	PDF_STUDIO_ENGINE_TIMEOUT: 504,
-	PDF_STUDIO_ENGINE_BUSY: 503,
-	PDF_STUDIO_TEMPLATE_SYNTAX: 500,
-	PDF_STUDIO_TEMPLATE_VALUE: 500,
-	PDF_STUDIO_INTERNAL_ERROR: 500,
-};
+export const STATUS_BY_CODE = Object.fromEntries(
+	PDF_STUDIO_CODES.map((code) => [code, ERROR_CODES[code].status]),
+) as Record<PdfStudioErrorCode, number>;
 
 const INTERNAL_CODE = 'PDF_STUDIO_INTERNAL_ERROR';
 const INTERNAL_MESSAGE = 'PDF Studio could not complete the request. Check the Directus log for the details.';
@@ -302,7 +280,7 @@ const INTERNAL_MESSAGE = 'PDF Studio could not complete the request. Check the D
 export function describeFailure(error: unknown): Failure {
 	if (error instanceof PdfStudioError) {
 		return {
-			status: STATUS_BY_CODE[error.code],
+			status: ERROR_CODES[error.code].status,
 			body: {
 				errors: [{
 					message: error.message,

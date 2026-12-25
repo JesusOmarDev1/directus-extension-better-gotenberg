@@ -131,7 +131,7 @@ Diagnostics are the product surface a user reads, so they are part of the contra
 1. A **stable `PDF_STUDIO_*` code** from a factory in [`src/shared/errors.ts`](../../src/shared/errors.ts)
    — a plain `PdfStudioError` subclass, not `@directus/errors`, because that import would become an
    external runtime dependency.
-2. A **status mapping** in `STATUS_BY_CODE` in [`src/endpoint/handler.ts`](../../src/endpoint/handler.ts).
+2. A **status mapping** in `ERROR_CODES` (`src/shared/errors.ts)` in [`src/endpoint/handler.ts`](../../src/endpoint/handler.ts).
    A missing entry silently falls back to 500, so add the entry even when 500 is right; the
    table is the contract, not the fallback.
 3. **Both locale messages**, when the text is requester-facing — a key in `enUS` and the same key

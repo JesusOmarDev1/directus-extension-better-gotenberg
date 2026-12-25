@@ -190,14 +190,14 @@ which pin the locale list.
 
 **Error code.** Touch each of these:
 
-1. `PDF_STUDIO_CODES` in `src/shared/errors.ts`.
+1. Its record in `ERROR_CODES`, `src/shared/errors.ts`: HTTP status, failure kind and
+   administrator link, retry, and whether the message may be copied. The endpoint and
+   Studio derive from it.
 2. A factory, next to its callers' other factories (`src/shared/errors.ts`,
    `src/generate/diagnostics.ts` or `src/endpoint/diagnostics.ts`).
-3. `STATUS_BY_CODE` in `src/endpoint/handler.ts`.
-4. The message key in both catalogs, `src/shared/i18n/messages.ts`.
-5. `src/shared/failure.ts`, which decides what Studio offers for the code.
-6. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
-7. Tests for the code, status and both messages.
+3. The message key in both catalogs, `src/shared/i18n/messages.ts`.
+4. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
+5. The code's row in `test/shared/error-codes.test.js`, and tests for both messages.
 
 **Theme preset.** See [Adding a theme preset](../CONTRIBUTING.md#adding-a-theme-preset).
 

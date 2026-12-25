@@ -1,4 +1,4 @@
-import { PdfStudioError } from '../shared/errors.ts';
+import { ERROR_CODES, PdfStudioError } from '../shared/errors.ts';
 import { isReady } from '../shared/readiness.ts';
 
 /**
@@ -65,7 +65,7 @@ export class ThemeInUseError extends PdfStudioError {
 	 */
 	override name = 'DirectusError';
 
-	readonly status = 409;
+	readonly status = ERROR_CODES.PDF_STUDIO_THEME_IN_USE.status;
 	readonly extensions = {};
 
 	constructor() {
@@ -80,7 +80,7 @@ export class ThemeInUseError extends PdfStudioError {
 class ThemeGuardNotReadyError extends PdfStudioError {
 	override name = 'DirectusError';
 
-	readonly status = 503;
+	readonly status = ERROR_CODES.PDF_STUDIO_NOT_READY.status;
 	readonly extensions = {};
 
 	constructor() {
