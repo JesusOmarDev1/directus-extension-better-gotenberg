@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { loadTemplate, loadTheme } from '../../src/generate/template.ts';
 import { describeFailure } from '../../src/endpoint/handler.ts';
-import { fakeDataPort } from './support.js';
+import { fakeDataPort, inLocale } from './support.js';
 
 const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'p{}', theme: null };
 
@@ -103,7 +103,7 @@ test('S1/S2: absent, unreadable and inaccessible assignments share one public co
 	for (const { label, reads, data, request } of cases) {
 		const plainData = data();
 		const plain = await rejection(() => loadTemplate(plainData, request));
-		const mexican = await rejection(() => loadTemplate(data(), { ...request, locale: 'es-MX' }));
+		const mexican = inLocale(await rejection(() => loadTemplate(data(), request)), 'es-MX');
 
 		assert.equal(plain.code, 'PDF_STUDIO_INVALID_CONFIGURATION', label);
 		assert.equal(describeFailure(plain).status, 500, label);
@@ -209,8 +209,8 @@ test('S14: the four template-resolution diagnostics follow the requester locale'
 
 	for (const { label, code, data, input, english, spanish, forbidden } of cases) {
 		const plain = await rejection(() => loadTemplate(data(), input));
-		const mexican = await rejection(() => loadTemplate(data(), { ...input, locale: 'es-MX' }));
-		const unknown = await rejection(() => loadTemplate(data(), { ...input, locale: 'de-DE' }));
+		const mexican = inLocale(await rejection(() => loadTemplate(data(), input)), 'es-MX');
+		const unknown = inLocale(await rejection(() => loadTemplate(data(), input)), 'de-DE');
 
 		assert.equal(plain.code, code, label);
 		assert.match(plain.message, english, label);
@@ -310,7 +310,9 @@ test('S8: a template syntax error keeps its line and column', async () => {
 	const data = fakeDataPort({ ...assigned(7), templatesById: { 7: { ...TEMPLATE, footer_html: '<p>\n  {{ nope }}</p>' } } });
 
 	for (const [locale, position] of [['en-US', '(line 2, column 3)'], ['es-MX', '(línea 2, columna 3)']]) {
-		await assert.rejects(() => loadTemplate(data, { collection: 'invoices', locale }), (error) => {
+		await assert.rejects(() => loadTemplate(data, { collection: 'invoices' }), (raised) => {
+			const error = inLocale(raised, locale);
+
 			assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
 			assert.ok(error.message.endsWith(`pdf_templates.footer_html: unknown marker ${position}`), error.message);
 			return true;

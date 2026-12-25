@@ -63,7 +63,7 @@ export function assertReady(requester: Requester = {}): void {
 	requester.report?.(detail);
 
 	// The same code either way, so the status is unchanged: only the wording differs.
-	throw requester.admin === true ? notReady(detail) : notReadyForRequester(requester.locale);
+	throw requester.admin === true ? notReady(detail) : notReadyForRequester();
 }
 
 export type PreviewRequest = {
@@ -90,10 +90,10 @@ export async function previewRecord(
 ): Promise<PreviewResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'request.invalid.preview_collection', requester.locale);
-	const id = required(request.id, 'request.invalid.preview_id', requester.locale);
+	const collection = required(request.collection, 'request.invalid.preview_collection');
+	const id = required(request.id, 'request.invalid.preview_id');
 
-	return { html: await previewHtml({ collection, id, templateId: request.templateId, locale: requester.locale }, data) };
+	return { html: await previewHtml({ collection, id, templateId: request.templateId }, data) };
 }
 
 export type DocumentRequest = {
@@ -132,25 +132,24 @@ export async function streamDocument(
 ): Promise<GenerateResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'request.invalid.document_collection', requester.locale);
+	const collection = required(request.collection, 'request.invalid.document_collection');
 	const ids = request.literalId === true ? literalSelection(request.ids) : parseSelection(request.ids);
 
-	if (ids.length === 0) throw requestInvalid('request.invalid.document_ids', requester.locale);
+	if (ids.length === 0) throw requestInvalid('request.invalid.document_ids');
 
 	return generate(
 		{
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
-			output: parseOutput(request.output, requester.locale),
+			output: parseOutput(request.output),
 			filenameSuffix: null,
-			locale: requester.locale,
 		},
 		dependencies,
 	);
 }
 
-function parseOutput(value: unknown, locale?: string | null): 'zip' | 'merged' | null {
+function parseOutput(value: unknown): 'zip' | 'merged' | null {
 	if (value === null || value === undefined) return null;
 
 	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -158,7 +157,7 @@ function parseOutput(value: unknown, locale?: string | null): 'zip' | 'merged' |
 	if (text === '') return null;
 	if (text === 'zip' || text === 'merged') return text;
 
-	throw requestInvalid('request.invalid.output', locale);
+	throw requestInvalid('request.invalid.output');
 }
 
 /** The `:id` path segment is one literal id; commas inside it stay part of the id. */
@@ -227,13 +226,13 @@ export const STATUS_BY_CODE = Object.fromEntries(
 const INTERNAL_CODE = 'PDF_STUDIO_INTERNAL_ERROR';
 const INTERNAL_MESSAGE = 'PDF Studio could not complete the request. Check the Directus log for the details.';
 
-export function describeFailure(error: unknown): Failure {
+export function describeFailure(error: unknown, locale?: string | null): Failure {
 	if (error instanceof PdfStudioError) {
 		return {
 			status: ERROR_CODES[error.code].status,
 			body: {
 				errors: [{
-					message: error.message,
+					message: error.messageFor(locale),
 					extensions: { code: error.code, ...(error.records && { records: error.records }) },
 				}],
 			},
@@ -267,10 +266,10 @@ function encodeRfc5987(value: string): string {
 }
 
 /** A required, trimmed request value. */
-function required(value: unknown, key: InvalidRequestKey, locale?: string | null): string {
+function required(value: unknown, key: InvalidRequestKey): string {
 	const text = typeof value === 'string' ? value.trim() : '';
 
-	if (text === '') throw requestInvalid(key, locale);
+	if (text === '') throw requestInvalid(key);
 
 	return text;
 }

@@ -24,7 +24,7 @@ import type { DataPort, RecordRow } from './types.ts';
  */
 export function createRecordRenderer(
 	template: LoadedTemplate,
-	options: { locale?: string | null; shellsFirst?: boolean } = {},
+	options: { shellsFirst?: boolean } = {},
 ): (record: RecordRow, id: string) => { renderedHtml: string; headerHtml: string | null; footerHtml: string | null } {
 	const body = compileTemplate(template.html);
 	const header = template.headerHtml === null ? null : compileTemplate(template.headerHtml);
@@ -36,7 +36,7 @@ export function createRecordRenderer(
 			try {
 				return renderCompiledTemplate(nodes, record, { logo });
 			} catch (error) {
-				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), options.locale);
+				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
 			}
 		};
 		// A header or footer is optional and never blocks a run when it is empty (S10).
@@ -57,23 +57,22 @@ export function createRecordRenderer(
 
 /** Renders one existing record as a complete, self-contained HTML document. */
 export async function previewHtml(
-	request: { collection: string; id: string; templateId?: string | null; locale?: string | null },
+	request: { collection: string; id: string; templateId?: string | null },
 	data: DataPort,
 ): Promise<string> {
-	const { collection, id, locale } = request;
-	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null, locale });
-	const theme = await loadTheme(data, template.theme, locale);
+	const { collection, id } = request;
+	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const theme = await loadTheme(data, template.theme);
 	const rows = await data.readRecords(collection, [id]);
 	const record = rows[0];
 
-	if (record === null || record === undefined) throw recordUnreadable(1, [id], locale);
+	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
 	const composed = composeDocument({
-		...createRecordRenderer(template, { locale, shellsFirst: true })(record, id),
+		...createRecordRenderer(template, { shellsFirst: true })(record, id),
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
 		language: template.language,
-		locale,
 	});
 
 	return previewPageSheet(composed, template.css);

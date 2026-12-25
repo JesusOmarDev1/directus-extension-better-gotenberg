@@ -63,17 +63,31 @@ export function errorCodeRecord(code: string | null): ErrorCodeRecord | undefine
 	return code !== null && Object.hasOwn(ERROR_CODES, code) ? ERROR_CODES[code as PdfStudioErrorCode] : undefined;
 }
 
+/** A message as given, or one rendered in whichever locale the reader asks for. */
+export type Wording = string | ((locale?: string | null) => string);
+
+/**
+ * `message` is the English wording; `messageFor` renders it in a requester's locale (S11),
+ * so the code that raises a diagnostic never needs to know who is asking.
+ */
 export class PdfStudioError extends Error {
 	readonly code: PdfStudioErrorCode;
 
 	/** The unreadable ids of a `PDF_STUDIO_RECORD_UNREADABLE`, all of them sent by the caller. */
 	readonly records?: readonly string[];
 
-	constructor(code: PdfStudioErrorCode, message: string, records?: readonly string[]) {
-		super(message);
+	readonly #wording: Wording;
+
+	constructor(code: PdfStudioErrorCode, wording: Wording, records?: readonly string[]) {
+		super(typeof wording === 'function' ? wording() : wording);
+		this.#wording = wording;
 		this.records = records;
 		this.name = 'PdfStudioError';
 		this.code = code;
+	}
+
+	messageFor(locale?: string | null): string {
+		return typeof this.#wording === 'function' ? this.#wording(locale) : this.#wording;
 	}
 }
 
@@ -86,7 +100,7 @@ export function notReady(detail: string): PdfStudioError {
 }
 
 /** A template, theme or settings value is missing or unusable. */
-export function invalidConfiguration(detail: string): PdfStudioError {
+export function invalidConfiguration(detail: Wording): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_INVALID_CONFIGURATION', detail);
 }
 

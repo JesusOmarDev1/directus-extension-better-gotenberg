@@ -1,7 +1,7 @@
 import { templateAssignmentUnavailable, templateInvalid, templateOverrideRefused, themeUnavailable } from './diagnostics.ts';
 import { loadLogo } from './logo.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
-import { t } from '../shared/i18n/index.ts';
+import { t, wording } from '../shared/i18n/index.ts';
 import { isLanguageTag } from '../shared/validation.ts';
 import type { LoadedLogo } from './logo.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
@@ -45,8 +45,6 @@ export type LoadTemplateInput = {
 	 * compared only after the assigned template is read with the caller's permissions (S2).
 	 */
 	templateId?: string | null;
-	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
-	locale?: string | null;
 };
 
 export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Promise<LoadedTemplate> {
@@ -57,11 +55,11 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 	// and unreadable assignments answer the same uniform configuration error as an
 	// assigned template the requester cannot read.
 	if (assignment.state === 'unassigned') {
-		throw templateAssignmentUnavailable(collection, 'unassigned', input.locale);
+		throw templateAssignmentUnavailable(collection, 'unassigned');
 	}
 
 	if (assignment.state === 'unreadable') {
-		throw templateAssignmentUnavailable(collection, 'assignment-unreadable', input.locale);
+		throw templateAssignmentUnavailable(collection, 'assignment-unreadable');
 	}
 
 	const assigned = assignment.templateId;
@@ -71,7 +69,7 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 	// the same uniform diagnostic: there is no implicit fallback to another template and
 	// the assigned id never leaves the server.
 	if (template === null) {
-		throw templateAssignmentUnavailable(collection, 'assigned-template-unreadable', input.locale);
+		throw templateAssignmentUnavailable(collection, 'assigned-template-unreadable');
 	}
 
 	// A valid restatement is compared only after the assigned template was read with the
@@ -80,28 +78,28 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 	const requested = input.templateId === null || input.templateId === undefined ? '' : String(input.templateId).trim();
 
 	if (requested !== '' && requested !== String(assigned)) {
-		throw templateOverrideRefused(requested, collection, input.locale);
+		throw templateOverrideRefused(requested, collection);
 	}
 
-	return withLogo(data, template, input.locale);
+	return withLogo(data, template);
 }
 
 /** A template that already was read with the caller's permissions, validated and with its logo. */
-export async function withLogo(data: DataPort, template: TemplateRow, locale?: string | null): Promise<LoadedTemplate> {
-	const base = validated(template, locale);
+export async function withLogo(data: DataPort, template: TemplateRow): Promise<LoadedTemplate> {
+	const base = validated(template);
 	// The logo belongs to the template configuration: it is validated on every request
 	// even when the markup has no {{logo}} marker, and reused by all paths and records.
-	const logo = await loadLogo(data, template.logo ?? null, locale);
+	const logo = await loadLogo(data, template.logo ?? null);
 
 	return { ...base, logo };
 }
 
 /** A template that cannot render is refused before any record is read. */
-function validated(template: TemplateRow, locale?: string | null): LoadedTemplate {
+function validated(template: TemplateRow): LoadedTemplate {
 	const html = template.html ?? '';
 
 	if (html.trim() === '') {
-		throw templateInvalid(t(locale, 'template.empty', { id: template.id }));
+		throw templateInvalid(wording('template.empty', { id: template.id }));
 	}
 
 	// A header and a footer are optional, but when present they carry the body syntax,
@@ -109,14 +107,14 @@ function validated(template: TemplateRow, locale?: string | null): LoadedTemplat
 	const headerHtml = optionalMarkup(template.header_html);
 	const footerHtml = optionalMarkup(template.footer_html);
 
-	assertRenderable(template.id, html, null, locale);
-	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html', locale);
-	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html', locale);
+	assertRenderable(template.id, html, null);
+	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html');
+	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html');
 
 	const language = typeof template.pdf_language === 'string' ? template.pdf_language.trim() : '';
 
 	if (language !== '' && !isLanguageTag(language)) {
-		throw templateInvalid(t(locale, 'template.language_invalid', { id: template.id }));
+		throw templateInvalid(wording('template.language_invalid', { id: template.id }));
 	}
 
 	const bookmarks = template.pdf_bookmarks === true;
@@ -139,7 +137,6 @@ function assertRenderable(
 	id: string | number,
 	source: string,
 	field: 'header_html' | 'footer_html' | null,
-	locale?: string | null,
 ): void {
 	try {
 		validateTemplate(source);
@@ -147,9 +144,13 @@ function assertRenderable(
 		if (error instanceof TemplateError) {
 			const where = field === null ? '' : `pdf_templates.${field}: `;
 
-			const position = error.line == null ? '' : t(locale, 'template.position', { line: error.line, column: error.column ?? 0 });
+			const { line, column, message: detail } = error;
 
-			throw templateInvalid(t(locale, 'template.unrenderable', { id, field: where, detail: error.message, position }));
+			throw templateInvalid((locale) => {
+				const position = line == null ? '' : t(locale, 'template.position', { line, column: column ?? 0 });
+
+				return t(locale, 'template.unrenderable', { id, field: where, detail, position });
+			});
 		}
 
 		throw error;
@@ -169,13 +170,12 @@ function optionalMarkup(value: string | null | undefined): string | null {
 export async function loadTheme(
 	data: DataPort,
 	themeId: string | number | null | undefined,
-	locale?: string | null,
 ): Promise<ThemeRow> {
-	if (themeId === null || themeId === undefined || String(themeId).trim() === '') throw themeUnavailable(null, locale);
+	if (themeId === null || themeId === undefined || String(themeId).trim() === '') throw themeUnavailable(null);
 
 	const theme = await data.readThemeById(themeId);
 
-	if (theme === null) throw themeUnavailable(themeId, locale);
+	if (theme === null) throw themeUnavailable(themeId);
 
 	return theme;
 }

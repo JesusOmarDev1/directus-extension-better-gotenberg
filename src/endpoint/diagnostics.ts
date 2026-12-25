@@ -1,5 +1,5 @@
 import { PdfStudioError } from '../shared/errors.ts';
-import { t, type MessageKey } from '../shared/i18n/index.ts';
+import { wording, type MessageKey } from '../shared/i18n/index.ts';
 
 /**
  * Diagnostics that only the endpoint can raise.
@@ -13,8 +13,8 @@ import { t, type MessageKey } from '../shared/i18n/index.ts';
 export type InvalidRequestKey = Extract<MessageKey, `request.invalid.${string}`>;
 
 /** The request itself is unusable: a missing path value or an invalid query. */
-export function requestInvalid(key: InvalidRequestKey, locale?: string | null): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', t(locale, key));
+export function requestInvalid(key: InvalidRequestKey): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording(key));
 }
 
 /**
@@ -25,8 +25,8 @@ export function requestInvalid(key: InvalidRequestKey, locale?: string | null): 
  * every other requester. This keeps the same code, so the status does not change, with
  * a message that names no part of the schema.
  */
-export function notReadyForRequester(locale?: string | null): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_NOT_READY', t(locale, 'not_ready.neutral'));
+export function notReadyForRequester(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_NOT_READY', wording('not_ready.neutral'));
 }
 
 /**
@@ -35,6 +35,6 @@ export function notReadyForRequester(locale?: string | null): PdfStudioError {
  * This is refused instead of read: a `DataPort` built from an absent accountability
  * would read as the system user, which S7 forbids everywhere.
  */
-export function unidentifiedRequest(locale?: string | null): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_UNIDENTIFIED_REQUEST', t(locale, 'request.unidentified'));
+export function unidentifiedRequest(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_UNIDENTIFIED_REQUEST', wording('request.unidentified'));
 }

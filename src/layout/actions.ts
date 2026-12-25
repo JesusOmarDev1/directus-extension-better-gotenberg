@@ -1,4 +1,5 @@
-import { isList } from '../shared/passes.ts';
+import { PASSES, isList } from '../shared/passes.ts';
+import type { PassField } from '../shared/passes.ts';
 import { t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
@@ -125,13 +126,7 @@ const COLOR_MODES = ['color', 'gray', 'cmyk', 'rgb'] as const;
 export type AdvancedColorMode = (typeof COLOR_MODES)[number];
 
 /** The five lossless optimizer passes, named as the panel edits them (S33/S35). */
-export type AdvancedPasses = {
-	objectStreams: boolean;
-	dedup: boolean;
-	recompressImages: boolean;
-	compressStreams: boolean;
-	subsetFonts: boolean;
-};
+export type AdvancedPasses = Record<PassField, boolean>;
 
 /** The advanced settings form state, with the engine defaults already applied. */
 export type AdvancedSettings = {
@@ -146,15 +141,6 @@ export type AdvancedSettingsState = {
 	optimize: boolean | null;
 	passes: { [K in keyof AdvancedPasses]: boolean | null };
 };
-
-/** The panel field name and the `pdf_settings` column it reads and writes (S33). */
-const ADVANCED_PASSES = [
-	['objectStreams', 'object_streams'],
-	['dedup', 'dedup'],
-	['recompressImages', 'recompress_images'],
-	['compressStreams', 'compress_streams'],
-	['subsetFonts', 'subset_fonts'],
-] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -181,7 +167,7 @@ function normalizePasses(value: unknown): AdvancedSettingsState['passes'] {
 	const source = isRecord(value) ? value : {};
 	const passes = {} as AdvancedSettingsState['passes'];
 
-	for (const [field, column] of ADVANCED_PASSES) {
+	for (const { field, column } of PASSES) {
 		passes[field] = isList(value) ? value.includes(column) : booleanOrNull(source[column]);
 	}
 
@@ -245,8 +231,8 @@ function advancedSettingsBody(baseline: AdvancedSettings, settings: AdvancedSett
 	if (settings.colorMode !== baseline.colorMode) body.color_mode = settings.colorMode;
 	if (settings.optimize !== baseline.optimize) body.optimize = settings.optimize;
 
-	if (ADVANCED_PASSES.some(([field]) => settings.passes[field] !== baseline.passes[field])) {
-		body.optimize_passes = ADVANCED_PASSES.filter(([field]) => settings.passes[field]).map(([, column]) => column);
+	if (PASSES.some(({ field }) => settings.passes[field] !== baseline.passes[field])) {
+		body.optimize_passes = PASSES.filter(({ field }) => settings.passes[field]).map(({ column }) => column);
 	}
 
 	return body;
@@ -274,13 +260,7 @@ export function advancedSettingsForm(state: AdvancedSettingsState | null): Advan
 	return {
 		colorMode: state?.colorMode ?? 'color',
 		optimize: state?.optimize ?? true,
-		passes: {
-			objectStreams: state?.passes.objectStreams ?? true,
-			dedup: state?.passes.dedup ?? true,
-			recompressImages: state?.passes.recompressImages ?? true,
-			compressStreams: state?.passes.compressStreams ?? true,
-			subsetFonts: state?.passes.subsetFonts ?? true,
-		},
+		passes: Object.fromEntries(PASSES.map(({ field }) => [field, state?.passes[field] ?? true])) as AdvancedPasses,
 	};
 }
 
@@ -288,12 +268,12 @@ export function advancedSettingsForm(state: AdvancedSettingsState | null): Advan
 export function advancedSettingsDirty(baseline: AdvancedSettings, form: AdvancedSettings): boolean {
 	if (baseline.colorMode !== form.colorMode || baseline.optimize !== form.optimize) return true;
 
-	return ADVANCED_PASSES.some(([field]) => baseline.passes[field] !== form.passes[field]);
+	return PASSES.some(({ field }) => baseline.passes[field] !== form.passes[field]);
 }
 
 /** How many of the five optimizer passes are active (S2). */
 export function activeAdvancedPasses(passes: AdvancedPasses): number {
-	return ADVANCED_PASSES.filter(([field]) => passes[field]).length;
+	return PASSES.filter(({ field }) => passes[field]).length;
 }
 
 /** Whether the save action is usable: loaded, editable, changed and not busy (S35). */
@@ -320,6 +300,6 @@ export function advancedSaveState(state: { pending: boolean; dirty: boolean; sav
 export function advancedPassesSummary(locale: unknown, passes: AdvancedPasses): string {
 	return t(locale, 'layout.pdf.advanced.passes_summary', {
 		active: activeAdvancedPasses(passes),
-		total: ADVANCED_PASSES.length,
+		total: PASSES.length,
 	});
 }

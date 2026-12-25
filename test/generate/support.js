@@ -213,3 +213,8 @@ export function fakeFontTree(spec = {}, { rootEntries, missingRoot = false } = {
 export function emptyFonts() {
 	return { fs: fakeFontTree({}) };
 }
+
+/** A diagnostic as a request of `locale` reads it (S11). */
+export function inLocale(error, locale) {
+	return { code: error.code, name: error.name, message: error.messageFor(locale) };
+}

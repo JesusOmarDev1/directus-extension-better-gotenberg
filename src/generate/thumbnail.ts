@@ -1,6 +1,6 @@
 import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { PdfStudioError, invalidConfiguration } from '../shared/errors.ts';
-import { t } from '../shared/i18n/index.ts';
+import { wording } from '../shared/i18n/index.ts';
 import { MAX_CACHED_THUMBNAILS, MAX_CONCURRENT_THUMBNAILS, MAX_QUEUED_THUMBNAILS, THUMBNAIL_TIMEOUT_SECONDS } from '../shared/limits.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import { templateInvalid } from './diagnostics.ts';
@@ -22,7 +22,7 @@ import type { GenerateDependencies } from './pipeline.ts';
  * image is returned in memory, and nothing the engine or the settings said is repeated.
  */
 
-export type ThumbnailRequest = { templateId: string; locale?: string | null };
+export type ThumbnailRequest = { templateId: string };
 
 export type Thumbnail = { bytes: Uint8Array; contentType: 'image/jpeg'; etag: string };
 
@@ -34,14 +34,13 @@ const SAMPLE_ROWS = 3;
 
 export async function renderThumbnail(request: ThumbnailRequest, dependencies: GenerateDependencies): Promise<Thumbnail> {
 	const { data } = dependencies;
-	const locale = request.locale;
 	const row = await data.readTemplateById(request.templateId);
 
 	// Missing and unreadable are one answer, so the route discloses neither.
-	if (row === null) throw invalidConfiguration(t(locale, 'template.thumbnail_unavailable'));
+	if (row === null) throw invalidConfiguration(wording('template.thumbnail_unavailable'));
 
-	const template = await withLogo(data, row, locale);
-	const theme = await loadTheme(data, template.theme, locale);
+	const template = await withLogo(data, row);
+	const theme = await loadTheme(data, template.theme);
 	const sheet = pageSheetFromCss(template.css);
 	const nodes = compileTemplate(template.html);
 	let renderedHtml: string;
@@ -49,17 +48,16 @@ export async function renderThumbnail(request: ThumbnailRequest, dependencies: G
 	try {
 		renderedHtml = renderCompiledTemplate(nodes, sampleRecord(nodes), { logo: template.logo?.dataUri ?? null });
 	} catch {
-		throw templateInvalid(t(locale, 'template.thumbnail_unavailable'));
+		throw templateInvalid(wording('template.thumbnail_unavailable'));
 	}
 
-	const fonts = dependencies.fonts ? await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root, locale }) : [];
+	const fonts = dependencies.fonts ? await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root }) : [];
 	const composed = composeDocument({
 		renderedHtml,
 		templateCss: template.css,
 		themeCss: theme.css ?? null,
 		fonts: referencedFonts(fonts, [template.css, theme.css, renderedHtml]),
 		language: template.language,
-		locale,
 	});
 	// A screenshot ignores `@page`, so the print margin becomes the body padding.
 	const style = `<style>html,body{margin:0;background:#fff}body{padding:${sheet.margin}mm;box-sizing:border-box}</style>`;
@@ -67,7 +65,7 @@ export async function renderThumbnail(request: ThumbnailRequest, dependencies: G
 	try {
 		const settings = parsePdfSettings((await data.readSettings()) ?? {});
 		const input = {
-			baseUrl: resolveBaseUrl(settings.gotenberg_url, locale),
+			baseUrl: resolveBaseUrl(settings.gotenberg_url),
 			html: composed.html.replace('</head>', () => `${style}\n</head>`),
 			assets: composed.assets,
 			fonts: composed.fonts,
@@ -82,17 +80,16 @@ export async function renderThumbnail(request: ThumbnailRequest, dependencies: G
 
 		if (cached !== undefined) return { bytes: cached, contentType: 'image/jpeg', etag };
 
-		const bytes = await withSlot(locale, dependencies.signal, async () => {
+		const bytes = await withSlot(dependencies.signal, async () => {
 			try {
 				return await screenshotHtml({
 					...input,
 					http: dependencies.http,
 					timeoutMs: Math.min(requestTimeoutMs(settings.timeout_seconds), THUMBNAIL_TIMEOUT_SECONDS * 1000),
-					locale,
 					signal: dependencies.signal,
 				});
 			} catch (error) {
-				throw neutral(error, locale);
+				throw neutral(error);
 			}
 		});
 
@@ -101,7 +98,7 @@ export async function renderThumbnail(request: ThumbnailRequest, dependencies: G
 
 		return { bytes, contentType: 'image/jpeg', etag };
 	} catch (error) {
-		throw neutral(error, locale);
+		throw neutral(error);
 	}
 }
 
@@ -141,10 +138,10 @@ async function digest(value: unknown): Promise<string> {
  * setting stays in the error name, which only the server log reads. A full queue quotes
  * nothing, so its busy message passes unchanged.
  */
-function neutral(error: unknown, locale?: string | null): unknown {
+function neutral(error: unknown): unknown {
 	if (!(error instanceof PdfStudioError) || error.code === 'PDF_STUDIO_ENGINE_BUSY') return error;
 
-	const safe = new PdfStudioError(error.code, t(locale, 'template.thumbnail_unavailable'));
+	const safe = new PdfStudioError(error.code, wording('template.thumbnail_unavailable'));
 
 	safe.name = `${error.name} [${error.message}]`;
 

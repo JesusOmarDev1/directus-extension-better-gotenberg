@@ -34,6 +34,8 @@ export type ThemeRow = {
 	css: string | null;
 };
 
+import type { OptimizePasses } from '../shared/passes.ts';
+
 /** The `pdf_settings` singleton, narrowed to what generation uses. */
 export type SettingsRow = {
 	gotenberg_url: string | null;
@@ -46,15 +48,6 @@ export type SettingsRow = {
 	optimize?: boolean | null;
 	/** The optimizer's five lossless passes; absent passes mean true (S33). */
 	optimize_passes?: OptimizePasses | null;
-};
-
-/** The five lossless optimizer passes (S33). */
-export type OptimizePasses = {
-	object_streams?: boolean | null;
-	dedup?: boolean | null;
-	recompress_images?: boolean | null;
-	compress_streams?: boolean | null;
-	subset_fonts?: boolean | null;
 };
 
 /** One record as the request accountability sees it. */

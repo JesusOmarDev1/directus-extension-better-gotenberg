@@ -1,5 +1,5 @@
 import { invalidConfiguration } from '../shared/errors.ts';
-import { t } from '../shared/i18n/index.ts';
+import { wording } from '../shared/i18n/index.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
 import type { DataPort } from './types.ts';
 
@@ -31,7 +31,6 @@ const MAX_LOGO_KIB = MAX_LOGO_BYTES / 1024;
 export async function loadLogo(
 	data: Pick<DataPort, 'readLogoById'>,
 	logoId: string | number | null | undefined,
-	locale?: string | null,
 ): Promise<LoadedLogo | null> {
 	const id = logoId === null || logoId === undefined ? '' : String(logoId).trim();
 
@@ -40,29 +39,29 @@ export async function loadLogo(
 	const asset = await data.readLogoById(id);
 
 	if (asset.state === 'unreadable') {
-		throw invalidConfiguration(t(locale, 'logo.unreadable'));
+		throw invalidConfiguration(wording('logo.unreadable'));
 	}
 
 	if (asset.state === 'too-large') {
-		throw invalidConfiguration(t(locale, 'logo.too_large', { maxKiB: MAX_LOGO_KIB }));
+		throw invalidConfiguration(wording('logo.too_large', { maxKiB: MAX_LOGO_KIB }));
 	}
 
 	if (asset.bytes.byteLength > MAX_LOGO_BYTES) {
-		throw invalidConfiguration(t(locale, 'logo.too_large', { maxKiB: MAX_LOGO_KIB }));
+		throw invalidConfiguration(wording('logo.too_large', { maxKiB: MAX_LOGO_KIB }));
 	}
 
 	if (asset.bytes.byteLength === 0) {
-		throw invalidConfiguration(t(locale, 'logo.invalid'));
+		throw invalidConfiguration(wording('logo.invalid'));
 	}
 
 	const contentType = normalizeContentType(asset.type);
 
 	if (contentType === null) {
-		throw invalidConfiguration(t(locale, 'logo.unsupported_type'));
+		throw invalidConfiguration(wording('logo.unsupported_type'));
 	}
 
 	if (!matchesSignature(contentType, asset.bytes)) {
-		throw invalidConfiguration(t(locale, 'logo.invalid'));
+		throw invalidConfiguration(wording('logo.invalid'));
 	}
 
 	return {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mountEndpoint } from '../../src/endpoint/index.ts';
 import { generate } from '../../src/generate/pipeline.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
-import { fakeDataPort, fakeHttp, settings } from '../generate/support.js';
+import { fakeDataPort, fakeHttp, settings, inLocale } from '../generate/support.js';
 
 /**
  * S11: the requester's locale reaches the generation diagnostics.
@@ -38,9 +38,9 @@ test('S11: an absent or unknown locale keeps the English diagnostics', async () 
 	assert.equal(absent.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 	assert.match(absent.message, /This run selected 2 records/);
 
-	const unknown = await rejection(() =>
-		generate({ collection: 'invoices', ids: ['r1', 'r2'], locale: 'fr-FR' }, { data: capped(), http: fakeHttp().http }),
-	);
+	const unknown = inLocale(await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data: capped(), http: fakeHttp().http }),
+	), 'fr-FR');
 
 	assert.equal(unknown.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 	assert.equal(unknown.message, absent.message, 'an unsupported locale never changes the wording');
@@ -50,28 +50,28 @@ test('S11: es-MX reaches the generation diagnostics and the codes stay unchanged
 	const cases = [
 		{
 			code: 'PDF_STUDIO_NO_RECORDS',
-			run: () => generate({ collection: 'invoices', ids: [], locale: 'es-MX' }, { data: dataFor(), http: fakeHttp().http }),
+			run: () => generate({ collection: 'invoices', ids: [] }, { data: dataFor(), http: fakeHttp().http }),
 			spanish: /no tiene ids de registros/,
 		},
 		{
 			code: 'PDF_STUDIO_BATCH_TOO_LARGE',
 			run: () =>
 				generate(
-					{ collection: 'invoices', ids: ['r1', 'r2', 'r3'], locale: 'es-MX' },
+					{ collection: 'invoices', ids: ['r1', 'r2', 'r3'] },
 					{ data: dataFor({ settings: settings({ batch_size: 2 }), records: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] }), http: fakeHttp().http },
 				),
 			spanish: /Esta ejecución seleccionó 3 registros/,
 		},
 		{
 			code: 'PDF_STUDIO_THEME_UNAVAILABLE',
-			run: () => generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data: dataFor(), http: fakeHttp().http }),
+			run: () => generate({ collection: 'invoices', ids: ['r1'] }, { data: dataFor(), http: fakeHttp().http }),
 			spanish: /pdf_templates\.theme está vacío/,
 		},
 		{
 			code: 'PDF_STUDIO_TEMPLATE_INVALID',
 			run: () =>
 				generate(
-					{ collection: 'invoices', ids: ['r1'], locale: 'es-MX' },
+					{ collection: 'invoices', ids: ['r1'] },
 					{
 						data: fakeDataPort({
 							templatesForCollection: [{ ...TEMPLATE, html: '   ' }],
@@ -85,7 +85,7 @@ test('S11: es-MX reaches the generation diagnostics and the codes stay unchanged
 	];
 
 	for (const { code, run, spanish } of cases) {
-		const error = await rejection(run);
+		const error = inLocale(await rejection(run), 'es-MX');
 
 		assert.equal(error.code, code, code);
 		assert.match(error.message, spanish, code);
@@ -94,12 +94,12 @@ test('S11: es-MX reaches the generation diagnostics and the codes stay unchanged
 });
 
 test('S11: es-MX messages interpolate their named parameters', async () => {
-	const error = await rejection(() =>
+	const error = inLocale(await rejection(() =>
 		generate(
-			{ collection: 'invoices', ids: ['r1', 'r2', 'r3'], locale: 'es-MX' },
+			{ collection: 'invoices', ids: ['r1', 'r2', 'r3'] },
 			{ data: dataFor({ settings: settings({ batch_size: 2 }), records: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] }), http: fakeHttp().http },
 		),
-	);
+	), 'es-MX');
 
 	assert.match(error.message, /3 registros/, 'the selected count');
 	assert.match(error.message, /límite es 2/, 'the configured maximum');
@@ -109,9 +109,9 @@ test('S23: the hard batch ceiling rejects 101 records before any read in the req
 	const ids = Array.from({ length: 101 }, (unused, index) => `r${index + 1}`);
 	const data = dataFor();
 
-	const error = await rejection(() =>
-		generate({ collection: 'invoices', ids, locale: 'es-MX' }, { data, http: fakeHttp().http }),
-	);
+	const error = inLocale(await rejection(() =>
+		generate({ collection: 'invoices', ids }, { data, http: fakeHttp().http }),
+	), 'es-MX');
 
 	assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 	assert.match(error.message, /101 registros/);

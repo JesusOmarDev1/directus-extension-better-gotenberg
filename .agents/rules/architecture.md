@@ -135,7 +135,7 @@ Diagnostics are the product surface a user reads, so they are part of the contra
    Studio kind, admin target, retry and whether its message may be copied. The endpoint and the
    Studio derive from it.
 3. **Both locale messages**, when the text is requester-facing — a key in `enUS` and the same key
-   in `esMX`, added through the `t()` call site, not a literal in the message factory.
+   in `esMX`, added through the `wording()` call site, not a literal in the message factory.
 4. A **row in [`docs/troubleshooting.md`](../../docs/troubleshooting.md)** with the endpoint status,
    the meaning and what to do.
 

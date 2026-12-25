@@ -62,7 +62,7 @@ Optional variables and mounts are in [Installation](installation.md).
 | `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
 | `src/interface/`, `src/layout/`, `src/collection-template/` | Studio entries. |
-| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness, the Studio download (`http/download.ts`) and toast (`notify.ts`). |
+| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness, the optimizer passes (`passes.ts`: names, columns, defaults, engine stage), the Studio download (`http/download.ts`) and toast (`notify.ts`). |
 
 Boundary rules are in [.agents/rules/architecture.md](../.agents/rules/architecture.md).
 
@@ -195,7 +195,9 @@ which pin the locale list.
    Studio derive from it.
 2. A factory, next to its callers' other factories (`src/shared/errors.ts`,
    `src/generate/diagnostics.ts` or `src/endpoint/diagnostics.ts`).
-3. The message key in both catalogs, `src/shared/i18n/messages.ts`.
+3. The message key in both catalogs, `src/shared/i18n/messages.ts`. The factory passes
+   `wording(key, params)` to the error, never a locale.
+   The endpoint renders it with `messageFor` in the locale of the request it answers.
 4. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
 5. The code's row in `test/shared/error-codes.test.js`, and tests for both messages.
 

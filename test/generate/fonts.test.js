@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { FONTS_STYLESHEET, fontsStylesheet, loadFonts } from '../../src/generate/fonts.ts';
-import { fakeFontFs, fakeFontTree } from './support.js';
+import { fakeFontFs, fakeFontTree, inLocale } from './support.js';
 
 /** One tree per extension, so the content type and the `format()` mapping are both covered. */
 const EXTENSIONS = {
@@ -314,9 +314,9 @@ test('S14: a font conflict is reported in the requester locale, en-US by default
 	};
 
 	const english = await conflict();
-	const explicitEnglish = await conflict({ locale: 'en-US' });
-	const spanish = await conflict({ locale: 'es-MX' });
-	const unknown = await conflict({ locale: 'ja-JP' });
+	const explicitEnglish = inLocale(await conflict(), 'en-US');
+	const spanish = inLocale(await conflict(), 'es-MX');
+	const unknown = inLocale(await conflict(), 'ja-JP');
 
 	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
 	assert.equal(

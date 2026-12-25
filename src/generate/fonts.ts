@@ -107,8 +107,6 @@ export type FontFile = {
 export type LoadFontsOptions = {
 	/** The directory on disk to scan; `fonts` by default. It never appears in the document. */
 	root?: string;
-	/** The requester's locale for the conflict diagnostic; absent means `en-US` (S11). */
-	locale?: string | null;
 };
 
 /**
@@ -150,7 +148,7 @@ export async function loadFonts(fs: FsPort, options: LoadFontsOptions = {}): Pro
 			const previous = taken.get(entry.name);
 
 			if (previous !== undefined) {
-				throw fontConflict(entry.name, previous, `${FONTS_DIRECTORY}/${family}/${entry.name}`, options.locale);
+				throw fontConflict(entry.name, previous, `${FONTS_DIRECTORY}/${family}/${entry.name}`);
 			}
 
 			taken.set(entry.name, `${FONTS_DIRECTORY}/${family}/${entry.name}`);
