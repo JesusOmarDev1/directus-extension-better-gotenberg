@@ -82,13 +82,19 @@ export async function renderThumbnail(request: ThumbnailRequest, dependencies: G
 
 		if (cached !== undefined) return { bytes: cached, contentType: 'image/jpeg', etag };
 
-		const bytes = await withSlot(locale, dependencies.signal, () => screenshotHtml({
-			...input,
-			http: dependencies.http,
-			timeoutMs: Math.min(requestTimeoutMs(settings.timeout_seconds), THUMBNAIL_TIMEOUT_SECONDS * 1000),
-			locale,
-			signal: dependencies.signal,
-		}));
+		const bytes = await withSlot(locale, dependencies.signal, async () => {
+			try {
+				return await screenshotHtml({
+					...input,
+					http: dependencies.http,
+					timeoutMs: Math.min(requestTimeoutMs(settings.timeout_seconds), THUMBNAIL_TIMEOUT_SECONDS * 1000),
+					locale,
+					signal: dependencies.signal,
+				});
+			} catch (error) {
+				throw neutral(error, locale);
+			}
+		});
 
 		cache.set(etag, bytes);
 		if (cache.size > MAX_CACHED_THUMBNAILS) cache.delete(cache.keys().next().value as string);

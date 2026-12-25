@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
+import { referencedFonts } from '../../src/generate/fonts.ts';
 import { renderThumbnail } from '../../src/generate/thumbnail.ts';
 import { loadFonts } from '../../src/generate/fonts.ts';
 import { convertHtml } from '../../src/generate/gotenberg.ts';
@@ -163,4 +164,11 @@ test('S26 follow-up: the transport cause reaches the logged name, not the messag
 		} }),
 		(error) => /ECONNREFUSED/.test(error.name) && !/ECONNREFUSED/.test(error.message),
 	);
+});
+
+test('S19: many unclosed comment openers in a value are scanned in one pass', { timeout: 10_000 }, () => {
+	const fonts = [{ name: 'lato-bold.ttf', family: 'lato', familyName: 'Lato', bytes: new Uint8Array() }];
+
+	assert.equal(referencedFonts(fonts, ['/*'.repeat(400_000), 'h1{font-family:Lato}']).length, 1);
+	assert.equal(referencedFonts(fonts, ['/* Lato */']).length, 0);
 });

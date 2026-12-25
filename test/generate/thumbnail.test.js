@@ -113,7 +113,11 @@ test('S31: at most two screenshots run at once and the queue is capped', async (
 		running -= 1;
 		return { status: 200, ok: true, traceId: null, bytes: JPEG, message: '' };
 	};
-	const runs = Array.from({ length: 40 }, () => renderThumbnail({ templateId: '7' }, { data: data(), http }).then(() => 'ok', (error) => error.code));
+	const runs = Array.from({ length: 40 }, () => renderThumbnail({ templateId: '7' }, { data: data(), http }).then(() => 'ok', (error) => {
+		// A full queue keeps its own message; it is not rewritten as an unavailable thumbnail.
+		assert.match(error.message, /busy/i);
+		return error.code;
+	}));
 	let done = false;
 	const all = Promise.all(runs).then((results) => { done = true; return results; });
 

@@ -190,9 +190,7 @@ export function referencedFonts(fonts: readonly FontFile[], texts: readonly (str
 	if (fonts.length === 0) return [];
 
 	const text = flatten(
-		texts
-			.join('\n')
-			.replace(/\/\*[\s\S]*?\*\//g, ' ')
+		stripComments(texts.join('\n'))
 			.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (_, hex: string | undefined, char: string) =>
 				hex === undefined ? char : String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff))),
 	);
@@ -203,6 +201,22 @@ export function referencedFonts(fonts: readonly FontFile[], texts: readonly (str
 	);
 
 	return fonts.filter((font) => named.has(font.family));
+}
+
+/** Each closed CSS comment becomes a space. One forward scan: record values reach this text. */
+function stripComments(text: string): string {
+	let out = '';
+	let from = 0;
+
+	for (;;) {
+		const open = text.indexOf('/*', from);
+		const close = open === -1 ? -1 : text.indexOf('*/', open + 2);
+
+		if (close === -1) return out + text.slice(from);
+
+		out += `${text.slice(from, open)} `;
+		from = close + 2;
+	}
 }
 
 function flatten(value: string): string {
