@@ -1,7 +1,7 @@
 # directus-extension-better-gotenberg
 
 [![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
-[![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
+[![Gotenberg 9.16.0](https://img.shields.io/badge/gotenberg-9.16.0-orange)](#requirements)
 [![tests: Node test suite](https://img.shields.io/badge/tests-node%3Atest-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
 [![docs: 8 pages](https://img.shields.io/badge/docs-8%20pages-informational)](docs/)
@@ -22,7 +22,7 @@ checks, same diagnostics.
 | --- | --- |
 | Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
 | Database | PostgreSQL only |
-| Gotenberg | 9.x, pinned |
+| Gotenberg | 9.16.0, pinned |
 | Web SQL engines | not supported |
 
 ## What the bundle contains
@@ -67,7 +67,7 @@ docker compose up -d
 ```
 
 `docker-compose.yml` runs Directus 12.2.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
-default `9.13`). It mounts `package.json` and `dist/` at
+default `9.16.0`). It mounts `package.json` and `dist/` at
 `/directus/extensions/directus-extension-better-gotenberg/`, and `fonts/` at `/directus/fonts`. It requires `SECRET`,
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment or in a local `.env` file.
 

@@ -1,4 +1,4 @@
-# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.13.
+# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.16.0.
 #
 # The extension is not baked into an image. It is built locally with `npm run build`
 # and mounted into the Directus container, which is the documented install path for
@@ -63,8 +63,8 @@ services:
       - ./fonts:/directus/fonts:ro
 
   gotenberg:
-    # Pinned to the verified minor; bump only together with the integration checks.
-    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9.13}
+    # Always pin the exact latest Gotenberg release, and re-run E2E on each bump.
+    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9.16.0}
     restart: unless-stopped
     command:
       # Keep the engine ceiling above pdf_settings.timeout_seconds (30 by default) so a

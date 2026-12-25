@@ -81,6 +81,18 @@ test('S1: the E2E port documentation matches e2e/support.js and the Compose defa
 	}
 });
 
+test('Gotenberg is pinned to one exact release in Compose and in the documents that state it', async () => {
+	const compose = await read('docker-compose.yml');
+	const version = /gotenberg\/gotenberg:\$\{GOTENBERG_VERSION:-(\d+\.\d+\.\d+)\}/.exec(compose)?.[1];
+
+	assert.ok(version, 'the Compose default is an exact x.y.z tag');
+	assert.ok((await read('.tools-versions.toml')).includes(`gotenberg = "${version}"`), '.tools-versions.toml states the pin');
+
+	for (const path of ['README.md', 'RISKS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/installation.md', '.agents/rules/code.md']) {
+		assert.ok((await read(path)).includes(version), `${path} states ${version}`);
+	}
+});
+
 test('S1: tsconfig keeps the TypeScript include scope and the docs describe it accurately', async () => {
 	const tsconfig = JSON.parse(await read('tsconfig.json'));
 	const contributing = await read('CONTRIBUTING.md');

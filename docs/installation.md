@@ -29,7 +29,7 @@ interface `collection-template`) are declared under `directus:extension.entries`
 
 This is the supported path for this cycle. `docker-compose.yml` in this repository is the
 complete host: Directus 12.2.0 (the floor of the supported `^12.2.0` range), PostgreSQL 16 and
-Gotenberg 9.13.
+Gotenberg 9.16.0.
 
 ```sh
 npm install && npm run build
@@ -46,7 +46,7 @@ Required environment (compose refuses to start without the first three):
 | `PUBLIC_URL` | Public base URL, default `http://localhost:8055` |
 | `DIRECTUS_PORT` | Host port for Directus, default `8055` |
 | `DIRECTUS_VERSION` | Directus image tag, default `12.2.0` |
-| `GOTENBERG_VERSION` | Gotenberg tag, default `9.13` |
+| `GOTENBERG_VERSION` | Gotenberg tag, default `9.16.0` |
 | `MARKETPLACE_TRUST` | Directus Marketplace trust, default `all`; see [Install from the Marketplace](#install-from-the-marketplace) |
 | `DB_DATABASE`, `DB_USER`, `DB_PASSWORD` | PostgreSQL credentials, default `directus` |
 | `TZ` | Container time zone |

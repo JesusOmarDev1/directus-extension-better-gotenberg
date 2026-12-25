@@ -72,7 +72,7 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the rule stated be
   diagnostics modules) with the status the docs state.
 - **Do not write version claims you did not test.** Documented versions are the tested ones:
   Directus `^12.2.0` (tested on 12.2.0 and 12.6.1), PostgreSQL only, Gotenberg
-  9.x.
+  9.16.0.
 
 ## Dependencies
 

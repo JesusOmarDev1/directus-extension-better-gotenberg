@@ -15,7 +15,7 @@ This is a pre-release line. Only the current line receives security fixes.
 | anything else | no — no earlier release exists |
 
 Host versions this line is verified against: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
-PostgreSQL, Gotenberg 9.x. Anything outside that is unsupported, not merely
+PostgreSQL, Gotenberg 9.16.0. Anything outside that is unsupported, not merely
 untested.
 
 ## Reporting a vulnerability

@@ -105,8 +105,9 @@ A theme a user creates needs none of this: it is a row with CSS.
 - Every error code documented must exist in the source (`src/shared/errors.ts` and the
   diagnostics modules), with the status the docs state.
 - Documented versions are the tested ones: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
-  PostgreSQL only, Gotenberg 9.x. Do not write "works with any version" style
+  PostgreSQL only, Gotenberg 9.16.0. Do not write "works with any version" style
   claims.
+- Always pin the exact latest Gotenberg release, and re-run E2E on each bump.
 - CSS snippets in `DESIGN.md` are illustrative; only the template syntax page is bound to
   tests.
 - All artifacts are English.

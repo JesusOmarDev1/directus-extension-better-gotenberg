@@ -10,7 +10,7 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 | --- | --- | --- |
 | Directus | `^12.2.0`, within major 12 | 12.2.0 (floor, the compose default) |
 | Database | PostgreSQL only | PostgreSQL 16 (`postgres:16-alpine`) |
-| Gotenberg | 9.x, pinned | 9.13.0 with Chromium; 9.13.1 (the `9.13` compose tag) for one single-record PDF |
+| Gotenberg | 9.16.0, pinned | 9.16.0 (Playwright E2E on Directus 12.2.0). Earlier observations: 9.13.0 with Chromium; 9.13.1 for one single-record PDF |
 
 **Not supported, and why:**
 
@@ -23,8 +23,10 @@ hosts named in it. Anything outside this page is not supported, not merely untes
   engine is rejected by design rather than left as an untested maybe.
 - **Gotenberg 8** — the engine changed its route layout between 8 and 9. This bundle posts to
   `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`; the v8
-  merge route 404s on 9, and the 9 routes were never exercised on 8. Pin 9.x and bump it together
+  merge route 404s on 9, and the 9 routes were never exercised on 8. Pin 9.16.0 and bump it together
   with the integration checks.
+- **Fonts the engine now supplies** — Gotenberg 9.16 adds font stand-ins; a template that names a
+  family such as Tahoma without delivering it under `fonts/` can lay out differently than on 9.13.
 
 ## Recommended use cases
 
