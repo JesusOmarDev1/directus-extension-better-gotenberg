@@ -232,3 +232,48 @@ test('S12: the adapter never reads as system, and tells a refusal from a failed 
 	assert.deepEqual(await fail('FORBIDDEN'), { state: 'unreadable' });
 	assert.deepEqual(await fail('ILLEGAL_ASSET_TRANSFORMATION'), { state: 'unprocessable' });
 });
+
+test('L8: over the run budget, reading stops and the first failure in template order answers', async () => {
+	const count = 40;
+	const ids = Array.from({ length: count }, (_, index) => `${String(index).padStart(8, '0')}-1111-4222-8333-444444444444`);
+	const full = asset(png(MAX_IMAGE_BYTES));
+	const studio = setup({ html: ids.map((id) => `{{image "${id}"}}`).join(''), records: ids.slice(0, 1).map((id) => ({ id })) });
+	let reads = 0;
+
+	// The first file is refused, but answers after the others have filled the run budget.
+	studio.data.readImageById = async (id) => {
+		reads += 1;
+
+		if (id !== ids[0]) return full;
+
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		return { state: 'unreadable' };
+	};
+
+	await assert.rejects(studio.run(), /not found or you may not read it/);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.ok(reads <= MAX_RUN_IMAGE_BYTES / MAX_IMAGE_BYTES + 4, `${reads} reads`);
+});
+
+test('L8: a failure other than a refusal is logged', async () => {
+	const warnings = [];
+	const port = createDataPort({
+		accountability: { user: 'u' },
+		database: {},
+		getSchema: async () => ({ collections: {}, relations: [] }),
+		logger: { warn: (message) => warnings.push(message) },
+		services: {
+			AssetsService: class {
+				async getAsset(id) {
+					throw Object.assign(new Error(id === OTHER ? 'denied' : 'sharp exploded'), { code: id === OTHER ? 'FORBIDDEN' : 'X' });
+				}
+			},
+		},
+	});
+
+	assert.deepEqual(await port.readImageById(ID, { width: null, height: null }), { state: 'unprocessable' });
+	assert.deepEqual(await port.readImageById(OTHER, { width: null, height: null }), { state: 'unreadable' });
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /sharp exploded/);
+});

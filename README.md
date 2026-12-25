@@ -203,6 +203,7 @@ This is a complete template, and the exact fixture the tests render:
 | `{{ $customer.name }}` | Nested value, same scope; longer paths follow further relations. |
 | `{{money $total "MXN"}}` | Format helpers `money`, `number`, `percent`, `date`, `datetime`; see [Format helpers](docs/template-syntax.md#format-helpers). |
 | `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
+| `{{label $status}}`, `{{badge $status}}` | The text of a dropdown choice, plain or as a colored badge; see [labels and badges](docs/template-syntax.md#labels-and-badges). |
 | `{{image $photo width=200}}` | A Directus Files image of a record field, or of a quoted file id; see [images](docs/template-syntax.md#images). |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
 | `{{#if $status == "paid" and $total > 0}}…{{/if}}` | Compares values (`== != > >= < <=`, `and`, `or`); see [Comparisons](docs/template-syntax.md#comparisons). |

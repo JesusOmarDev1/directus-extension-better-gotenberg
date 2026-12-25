@@ -3,7 +3,7 @@ import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { loadImages } from './images.ts';
-import type { CompiledTemplate, ImageRequest, TemplateReads } from '../render/index.ts';
+import type { CompiledTemplate, FieldChoices, ImageRequest, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
 import type { DataPort, RecordRow } from './types.ts';
@@ -21,7 +21,10 @@ type RenderedRecord = { renderedHtml: string; headerHtml: string | null; footerH
 export type ImageSource = (part: string, request: ImageRequest) => string;
 
 /** The renderer of one record, carrying what it will read from that record. */
-export type RecordRenderer = ((record: RecordRow, id: string, image?: ImageSource) => RenderedRecord) & { reads: TemplateReads };
+export type RecordRenderer = ((record: RecordRow, id: string, image?: ImageSource, choices?: Choices) => RenderedRecord) & { reads: TemplateReads };
+
+/** The choices of the labelled fields, by their dotted path (S13). */
+export type Choices = ReadonlyMap<string, FieldChoices>;
 
 /**
  * Compiles a template once and returns the renderer of one record: its body, header
@@ -43,13 +46,14 @@ export function createRecordRenderer(
 	const logo = template.logo?.dataUri ?? null;
 
 	const reads = templateReads([body, header, footer, watermark].filter((nodes) => nodes !== null));
-	const renderOne = (record: RecordRow, id: string, image?: ImageSource): RenderedRecord => {
+	const renderOne = (record: RecordRow, id: string, image?: ImageSource, choices?: Choices): RenderedRecord => {
 		const render = (nodes: CompiledTemplate, part: string, plain = false): string => {
 			try {
 				return renderCompiledTemplate(nodes, record, {
 					logo,
 					image: image && ((request) => image(part, request)),
 					plain,
+					choices: choices && ((field) => choices.get(field) ?? null),
 					locale: template.language,
 					timeZone: template.timeZone,
 				});
@@ -79,6 +83,18 @@ export function createRecordRenderer(
 	return Object.assign(renderOne, { reads });
 }
 
+/** Field metadata is read once per run, and only for a template that labels a value (S14). */
+export async function loadChoices(
+	render: RecordRenderer,
+	data: DataPort,
+	collection: string,
+	language: string | null,
+): Promise<Choices | undefined> {
+	const { labels } = render.reads;
+
+	return labels === undefined ? undefined : data.readChoices(collection, labels, language ?? 'en-US');
+}
+
 /** Renders one existing record as a complete, self-contained HTML document. */
 export async function previewHtml(
 	request: { collection: string; id: string; templateId?: string | null },
@@ -94,8 +110,10 @@ export async function previewHtml(
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
 	const images = await loadImages(renderRecord, [{ record, id }], data);
+	const choices = await loadChoices(renderRecord, data, collection, template.language);
 	const composed = composeDocument({
-		...renderRecord(record, id, images),
+		...renderRecord(record, id, images, choices),
+		badges: renderRecord.reads.badges,
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
 		language: template.language,

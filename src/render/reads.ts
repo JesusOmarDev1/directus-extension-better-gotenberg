@@ -11,12 +11,18 @@ export type TemplateReads = {
 	lists: string[][];
 	/** Present when an `{{image}}` marker may ask for a file. */
 	images?: true;
+	/** The fields of `{{label}}` and `{{badge}}` markers, when there are any. */
+	labels?: string[][];
+	/** Present when a `{{badge}}` marker needs its style. */
+	badges?: true;
 };
 
 export function templateReads(templates: readonly (readonly TemplateNode[])[]): TemplateReads {
 	const paths = new Map<string, string[]>();
 	const lists = new Map<string, string[]>();
 	let images = false;
+	const labels = new Map<string, string[]>();
+	let badges = false;
 
 	// `item` is the path of the enclosing loop; the parser allows `@item` only inside one.
 	const visit = (nodes: readonly TemplateNode[], item: string[]): void => {
@@ -66,6 +72,13 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 		for (const node of nodes) {
 			if (node.kind === 'value') walk(node.expression);
 
+			if (node.kind === 'label') {
+				const field = read(node.path);
+
+				labels.set(field.join('.'), field);
+				badges ||= node.badge;
+			}
+
 			if (node.kind === 'image') {
 				images = true;
 				if ('path' in node.source) read(node.source.path);
@@ -92,5 +105,11 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 	for (const nodes of templates) visit(nodes, []);
 
-	return { paths: [...paths.values()], lists: [...lists.values()], ...(images ? { images: true as const } : {}) };
+	return {
+		paths: [...paths.values()],
+		lists: [...lists.values()],
+		...(images ? { images: true as const } : {}),
+		...(labels.size > 0 && { labels: [...labels.values()] }),
+		...(badges ? { badges: true as const } : {}),
+	};
 }

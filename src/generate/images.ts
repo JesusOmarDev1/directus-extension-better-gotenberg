@@ -62,8 +62,8 @@ export async function loadImages(
 
 			loaded.set(key, image);
 
-			if (typeof image === 'string') failed = true;
-			else if ((held += image.byteLength) > MAX_RUN_IMAGE_BYTES) throw runImagesTooLarge();
+			// Nothing is thrown here: which read finished first must not choose the error.
+			if (typeof image === 'string' || (held += image.byteLength) > MAX_RUN_IMAGE_BYTES) failed = true;
 		}
 	};
 
@@ -71,11 +71,16 @@ export async function loadImages(
 
 	if (signal?.aborted === true) throw abortError();
 
-	// Reads start in order, so the first failure in that order is the same on every run.
+	// Reads start in order and every started one finishes, so what was read is a prefix of
+	// the queue and its first failure in that order is the same on every run.
+	let read = 0;
+
 	for (const [key, { record, wanted: [part, request] }] of queue) {
 		const image = loaded.get(key);
 
+		if (image === undefined) break;
 		if (typeof image === 'string') throw imageRefused(image, { record, part, line: request.line, column: request.column });
+		if ((read += image.byteLength) > MAX_RUN_IMAGE_BYTES) throw runImagesTooLarge();
 	}
 
 	const embedded = (one: Wanted) => loaded.get(keyOf(one)) as { dataUri: string; byteLength: number };

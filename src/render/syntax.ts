@@ -22,6 +22,8 @@ import type { Condition } from './conditions.ts';
  *   there, a bare name is a field of the row and `@item` is the enclosing loop's row.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
  *   `N - items` times after the real rows, and never truncates a real item.
+ * - `{{label $status}}` and `{{badge $status}}` print the text of the field's choice, in
+ *   text positions only (S13).
  * - `{{logo}}` is the template logo marker: it renders only in text positions, never
  *   inside HTML attributes, and renders empty when the template has no logo (S2).
  * - `{{image $photo width=200 height=100 alt="…"}}` prints a Directus Files image, in text
@@ -48,6 +50,15 @@ export type ValueNode = {
 	css: 'code' | 'text' | null;
 	/** The helper that formats the value, or `null` to print it as stored. */
 	format: Format | null;
+	line: number;
+	column: number;
+};
+
+export type LabelNode = {
+	kind: 'label';
+	/** `{{badge}}` wraps each value in its badge element. */
+	badge: boolean;
+	path: ValuePath;
 	line: number;
 	column: number;
 };
@@ -93,7 +104,7 @@ export type EachNode = {
 	alternate: TemplateNode[] | null;
 };
 
-export type TemplateNode = TextNode | ValueNode | BlankNode | LogoNode | ImageNode | IfNode | EachNode;
+export type TemplateNode = TextNode | ValueNode | LabelNode | BlankNode | LogoNode | ImageNode | IfNode | EachNode;
 
 type BlockNode = IfNode | EachNode;
 
@@ -484,6 +495,15 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (call?.[2] !== undefined && call[1] === 'image') {
 			requireOutsideStyle('an image', position);
 			current.push(parseImage(decodeEntities(call[2]).trim(), position));
+			return;
+		}
+
+		if (call?.[2] !== undefined && (call[1] === 'label' || call[1] === 'badge')) {
+			requireOutsideStyle('a label', position);
+
+			const path = readPath(decodeEntities(call[2]).trim(), position);
+
+			current.push({ kind: 'label', badge: call[1] === 'badge', path, ...position });
 			return;
 		}
 

@@ -54,6 +54,14 @@ caller's accountability; there is no system or null-accountability fallback and 
   assignment, and any other well-formed value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
   without fetching the requested id. Malformed or repeated values are refused before any read.
 
+`{{label}}` and `{{badge}}` read the field's configuration through Directus `FieldsService` with
+the requester's accountability, and `$t:` texts from `directus_translations` the same way. Only
+the fields those markers name are read, once per request. Nothing here blocks a document: what
+the role cannot read prints the stored value, without color, and the failure is logged. Roles
+with app access can read both. A role without app access needs **read** on
+`directus_translations` for `$t:` texts to resolve. The record field itself still needs read
+permission.
+
 `{{image}}` reads each file with the requester's accountability through Directus `AssetsService`,
 so the role needs **read** on `directus_files` for every file a template prints, whether it comes
 from a record field or a fixed id. Item rules on that permission apply. A file the role cannot

@@ -1,3 +1,5 @@
+import { badgeClass, badgeColors, choiceValues } from './badge.ts';
+import type { FieldChoices } from './badge.ts';
 import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
 import { calculate } from './expression.ts';
@@ -5,7 +7,7 @@ import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { sortRows } from './sort.ts';
 import { FILE_ID, parseTemplate } from './syntax.ts';
-import type { EachNode, ImageNode, TemplateNode, ValuePath } from './syntax.ts';
+import type { EachNode, ImageNode, LabelNode, TemplateNode, ValuePath } from './syntax.ts';
 
 /** The record a template is rendered with, as read through the request accountability. */
 export type TemplateRecord = Record<string, unknown>;
@@ -29,6 +31,11 @@ export type RenderOptions = {
 	 * caller loads them. Without it, or for an empty answer, `{{image}}` prints nothing.
 	 */
 	image?: ((request: ImageRequest) => string) | null;
+	/**
+	 * The choices of a `{{label}}` or `{{badge}}` field, named by its path from the record
+	 * (S13). Without them the stored value prints.
+	 */
+	choices?: ((field: string) => FieldChoices | null) | null;
 	/** Text output for a value that is not HTML: nothing is escaped, `{{logo}}` and `{{image}}` print nothing. */
 	plain?: boolean;
 	/** Language tag the format helpers write in; `en-US` without one (S7). */
@@ -43,6 +50,9 @@ type Scope = {
 	hasItem: boolean;
 	logo: string | null;
 	image: RenderOptions['image'];
+	choices: RenderOptions['choices'];
+	/** The path of the list the innermost loop repeats over. */
+	itemPath: string[];
 	plain: boolean;
 	locale: string;
 	timeZone: string;
@@ -77,7 +87,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, image: options.image, plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, image: options.image, choices: options.choices, itemPath: [], plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -113,6 +123,10 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				break;
 			}
 
+			case 'label':
+				html += renderLabel(node, scope);
+				break;
+
 			case 'blank':
 				// Blank rows only render through the padded branch of an `#each`.
 				break;
@@ -144,7 +158,7 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 }
 
 function renderEach(node: EachNode, scope: Scope): string {
-	const inner: Scope = { ...scope, block: node.block, inLoop: true };
+	const inner: Scope = { ...scope, block: node.block, inLoop: true, itemPath: fieldPath(node.path, scope) };
 	const list = resolveValue(node.path, inner, node);
 
 	if (!Array.isArray(list)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
@@ -227,6 +241,30 @@ function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition)
 	}
 
 	return value;
+}
+
+function fieldPath(path: ValuePath, scope: Scope): string[] {
+	return path.scope === 'item' ? [...scope.itemPath, ...path.segments] : path.segments;
+}
+
+/** Each value's choice text, or its badge element (S13); several are joined. */
+function renderLabel(node: LabelNode, scope: Scope): string {
+	const values = choiceValues(resolveValue(node.path, scope, node), node);
+	const choices = values.length === 0 ? null : (scope.choices?.(fieldPath(node.path, scope).join('.')) ?? null);
+	const badge = node.badge && !scope.plain;
+	const parts = values.map((value) => {
+		const choice = choices?.get(value);
+		const text = choice?.text ?? value;
+
+		if (scope.plain) return text;
+		if (!badge) return escapeHtml(text);
+
+		const colors = choice ? badgeColors(choice) : '';
+
+		return `<span class="${escapeHtml(badgeClass(value))}"${colors && ` style="${colors}"`}>${escapeHtml(text)}</span>`;
+	});
+
+	return parts.join(badge ? ' ' : ', ');
 }
 
 /**

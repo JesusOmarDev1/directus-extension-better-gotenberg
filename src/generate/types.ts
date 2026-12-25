@@ -8,7 +8,7 @@
  */
 
 /** One `pdf_templates` row, narrowed to what generation uses. */
-import type { TemplateReads } from '../render/index.ts';
+import type { FieldChoices, TemplateReads } from '../render/index.ts';
 
 export type TemplateRow = {
 	id: string | number;
@@ -116,6 +116,12 @@ export type DataPort = {
 	readLogoById(id: string | number): Promise<LogoAsset>;
 	/** A template image resized for its box, always under the requester's accountability (S12). */
 	readImageById(id: string, size: ImageSize): Promise<ImageAsset>;
+	/**
+	 * The choices of the `{{label}}` and `{{badge}}` fields, by their dotted path, with
+	 * `$t:` texts in `language`; always under the requester's accountability (S14). A field
+	 * whose metadata cannot be read has no entry.
+	 */
+	readChoices(collection: string, paths: readonly (readonly string[])[], language: string): Promise<ReadonlyMap<string, FieldChoices>>;
 	/**
 	 * One entry per id, in the same order, `null` where the record is not readable.
 	 * `reads` is what the template takes from a record; absent means one relation hop.

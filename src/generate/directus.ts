@@ -1,7 +1,7 @@
 import { narrowedPasses } from '../shared/passes.ts';
 import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
-import type { TemplateReads } from '../render/index.ts';
+import type { Choice, FieldChoices, TemplateReads } from '../render/index.ts';
 import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
 /**
@@ -52,7 +52,13 @@ type AssetsApi = {
 	getAsset(id: string, transformation?: { transformationParams: Record<string, unknown> }): Promise<AssetResultLike>;
 };
 
+/** The native field service: `readOne` answers a field's `meta` to a user who may read it. */
+type FieldsApi = {
+	readOne(collection: string, field: string): Promise<unknown>;
+};
+
 type ServicesLike = {
+	FieldsService?: new (options: ServiceOptions) => FieldsApi;
 	ItemsService: new (collection: string, options: ServiceOptions) => ItemsApi;
 	CollectionsService: new (options: ServiceOptions) => CollectionsApi;
 	AssetsService?: new (options: ServiceOptions) => AssetsApi;
@@ -74,6 +80,8 @@ export type DataContext = {
 	database: unknown;
 	accountability: unknown;
 	getSchema(options?: { bypassCache?: boolean }): Promise<unknown>;
+	/** The host logger; only failures the response does not explain are written to it. */
+	logger?: unknown;
 };
 
 const TEMPLATES = 'pdf_templates';
@@ -126,6 +134,40 @@ export function createDataPort(context: DataContext): DataPort {
 			: null;
 
 		return { state: 'ok', bytes, type };
+	};
+
+	const warn = (message: string, error: unknown): void => {
+		const logger = context.logger as { warn?: (message: string) => void } | undefined;
+
+		logger?.warn?.(`[pdf-studio] ${message}: ${error instanceof Error ? error.message : String(error)}`);
+	};
+
+	/** `$t:` texts from `directus_translations`: the document language, then en-US, else `null`. */
+	const translate = async (choices: Choice[], language: string): Promise<void> => {
+		const keyed = choices.flatMap((choice) => (choice.text?.startsWith('$t:') ? [{ choice, name: choice.text.slice(3) }] : []));
+
+		if (keyed.length === 0) return;
+
+		let rows: Record<string, unknown>[] = [];
+
+		try {
+			rows = (await (await items('directus_translations')).readByQuery({
+				filter: {
+					key: { _in: [...new Set(keyed.map(({ name }) => name))] },
+					language: { _in: [...new Set([language, 'en-US'])] },
+				},
+				fields: ['key', 'language', 'value'],
+				limit: -1,
+			})) as Record<string, unknown>[];
+		} catch (error) {
+			warn('the translations of choices cannot be read', error);
+		}
+
+		for (const { choice, name } of keyed) {
+			const of = (tag: string) => rows.find(({ key: stored, language: its }) => stored === name && its === tag)?.value;
+
+			choice.text = text(of(language) ?? of('en-US'));
+		}
 	};
 
 	return {
@@ -196,13 +238,55 @@ export function createDataPort(context: DataContext): DataPort {
 			}
 		},
 
+		async readChoices(collection, paths, language) {
+			const found = new Map<string, FieldChoices>();
+			const accountability = context.accountability;
+
+			// Metadata is read for the requester, never as the system user (S14).
+			if (accountability === null || accountability === undefined) return found;
+			if (typeof services.FieldsService !== 'function') return found;
+
+			const overviewForCollection = await schema();
+			const fields = new services.FieldsService({ knex: context.database, accountability, schema: overviewForCollection });
+			const read = new Map<string, Map<string, Choice> | null>();
+
+			for (const path of paths) {
+				const target = fieldAt(overviewForCollection, collection, path);
+
+				if (target === null) continue;
+
+				const name = `${target.collection}.${target.field}`;
+
+				if (!read.has(name)) {
+					try {
+						read.set(name, choicesOf(await fields.readOne(target.collection, target.field)));
+					} catch (error) {
+						warn(`the choices of ${name} cannot be read`, error);
+						read.set(name, null);
+					}
+				}
+
+				const choices = read.get(name);
+
+				if (choices) found.set(path.join('.'), choices);
+			}
+
+			await translate([...read.values()].flatMap((choices) => [...(choices?.values() ?? [])]), language);
+
+			return found;
+		},
+
 		async readImageById(id, size) {
 			try {
 				return await readAsset(id, MAX_IMAGE_BYTES, imageTransformation(size));
 			} catch (error) {
 				// Directus checks access first and answers a missing file the same way; any
 				// other failure comes after it, so telling it apart discloses nothing.
-				return { state: isForbidden(error) ? 'unreadable' : 'unprocessable' };
+				if (isForbidden(error)) return { state: 'unreadable' };
+
+				warn('an image cannot be read', error);
+
+				return { state: 'unprocessable' };
 			}
 		},
 
@@ -309,7 +393,58 @@ function followRelations(overview: SchemaOverviewLike, collection: string, path:
 		toMany = !one?.related_collection;
 	}
 
-	return { fields, toManyRelation: related && toMany };
+	return { fields, toManyRelation: related && toMany, collection: current };
+}
+
+/** The schema field a path ends on, through its relations, or `null` when it names none. */
+function fieldAt(overview: SchemaOverviewLike, collection: string, path: readonly string[]) {
+	const names = path.filter((part) => !/^\d+$/.test(part));
+	const { fields, collection: owner } = followRelations(overview, collection, names);
+	const field = names[names.length - 1];
+
+	// The walk stops early inside a JSON field or at an unknown name.
+	if (field === undefined || fields.length !== names.length) return null;
+
+	return Object.hasOwn(overview.collections[owner]?.fields ?? {}, field) ? { collection: owner, field } : null;
+}
+
+/**
+ * The choices of a field's `meta`: the interface's, and the `labels` display's, whose
+ * colors win when it has a background. `select-multiple-checkbox-tree` nests them.
+ */
+function choicesOf(field: unknown): Map<string, Choice> {
+	type Meta = { options?: { choices?: unknown } | null; display?: unknown; display_options?: { choices?: unknown } | null };
+	const meta = (field as { meta?: Meta | null } | null)?.meta;
+	const choices = new Map<string, Choice>();
+	const each = (list: unknown, visit: (value: string, entry: Record<string, unknown>) => void): void => {
+		if (!Array.isArray(list)) return;
+
+		for (const entry of list as (Record<string, unknown> | null)[]) {
+			if (entry === null || typeof entry !== 'object') continue;
+			if (entry.value !== null && entry.value !== undefined) visit(String(entry.value), entry);
+
+			each(entry.children, visit);
+		}
+	};
+
+	each(meta?.options?.choices, (value, entry) => {
+		choices.set(value, { text: text(entry.text), background: text(entry.color), foreground: null });
+	});
+
+	if (meta?.display !== 'labels') return choices;
+
+	each(meta.display_options?.choices, (value, entry) => {
+		const choice = choices.get(value) ?? { text: null, background: null, foreground: null };
+		const background = text(entry.background);
+
+		choices.set(value, {
+			text: choice.text ?? text(entry.text),
+			background: background || choice.background,
+			foreground: background ? text(entry.foreground) : null,
+		});
+	});
+
+	return choices;
 }
 
 /**

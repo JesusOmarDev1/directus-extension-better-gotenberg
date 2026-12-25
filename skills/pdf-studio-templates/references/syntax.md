@@ -33,6 +33,24 @@ Closed list; any other name is an error. Text positions only, never in attribute
 - Language from `pdf_language`, else `en-US`. A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
 - `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
 
+## Labels and badges
+
+`label` prints the text of a dropdown's choice, `badge` the same inside
+`<span class="pdf-badge pdf-badge--<value>">` with the choice's hex color. One field, text
+positions only.
+
+```html body
+<p>{{label $title}}</p>
+<p>{{badge $tags}}</p>
+<ul>{{#each $lines}}<li>{{badge @item.product}}</li>{{/each}}</ul>
+```
+
+- Multi-value fields print every value. No matching choice, or unreadable field metadata, prints
+  the stored value. Empty prints nothing.
+- `$t:` choice texts follow `pdf_language`, then `en-US`.
+- Restyle with `.pdf-badge` and `.pdf-badge--<value>` (lower case, other characters become `-`).
+- Comparisons use the stored value, not the label.
+
 ## Conditionals
 
 ```html body

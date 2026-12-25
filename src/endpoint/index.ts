@@ -119,7 +119,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		if (accountability === null || accountability === undefined) throw unidentifiedRequest();
 
 		return createAccountableDataPort(
-			{ services: context.services, database: context.database, getSchema: (options) => context.getSchema(options) },
+			{ services: context.services, database: context.database, getSchema: (options) => context.getSchema(options), logger: context.logger },
 			accountability,
 		);
 	};

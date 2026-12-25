@@ -41,6 +41,7 @@ export type DataContextLike = {
 	services: unknown;
 	database: unknown;
 	getSchema(options?: { bypassCache?: boolean }): Promise<unknown>;
+	logger?: unknown;
 };
 
 export function createAccountableDataPort(context: DataContextLike, accountability: unknown): DataPort {
@@ -63,6 +64,7 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 		readThemeById: (id) => requester.readThemeById(id),
 		readLogoById: (id) => requester.readLogoById(id),
 		readImageById: (id, size) => requester.readImageById(id, size),
+		readChoices: (collection, paths, language) => requester.readChoices(collection, paths, language),
 		readRecords: (collection, ids, reads): Promise<readonly (RecordRow | null)[]> =>
 			requester.readRecords(collection, ids, reads),
 	};
