@@ -107,9 +107,10 @@ function renderEach(node: EachNode, scope: Scope): string {
 	if (!Array.isArray(collection)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
 
 	if (collection.length === 0) {
-		if (node.alternate !== null) return renderNodes(node.alternate, { ...inner, item: null, hasItem: false });
+		// The `else` branch stands where the rows would be, so the padding still follows it.
+		const empty = node.alternate === null ? '' : renderNodes(node.alternate, { ...inner, item: null, hasItem: false });
 
-		return renderBlank(node, inner, node.padTo ?? 0);
+		return empty + renderBlank(node, inner, node.padTo ?? 0);
 	}
 
 	let html = '';

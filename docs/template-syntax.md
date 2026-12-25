@@ -95,6 +95,16 @@ Example:
 - A remote URL from a record is still refused.
 - Markers are not allowed in `style` attributes.
 
+### HTML comments
+
+```html
+<!-- don't edit: {{ $number }} -->
+```
+
+A comment is preserved, and its quotes and tags are ignored. Markers inside it are still read:
+they are validated and rendered like anywhere else, with `>` escaped, so a value cannot close
+the comment.
+
 ### Template logo
 
 A template can carry one optional logo selected in Directus Files on `pdf_templates.logo`.
@@ -176,6 +186,8 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
 - `padTo=N` with a `{{blank}}` branch renders the blank branch `N − items` times, after the real
   rows. It never truncates: with `padTo=4`, zero items render four blank rows, two render two,
   four render none, and six render six real rows and no blank row.
+- With both `{{else}}` and `{{blank}}`, zero items render the `{{else}}` branch once and then
+  the `N` blank rows.
 - `{{blank}}` belongs to the loop body: it is written inside `{{#each}}…{{/each}}`, after the
   rows.
 - `padTo` is a whole number from 0 to 1000 inclusive. `padTo=0` is accepted and adds no blank
@@ -206,8 +218,12 @@ A template is validated **before any record is read**, so a structural mistake c
 - a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
 - nested loops;
-- `#each` over something that is not a list;
 - `{{#if}}` or `{{#each}}` without a path.
+
+A syntax error reports its line and column within the field that holds it.
+
+`#each` over something that is not a list is rejected too, but only when the document is
+rendered, because it depends on the record (`PDF_STUDIO_TEMPLATE_VALUE`).
 
 An empty `html` field is rejected too: a template needs a body.
 

@@ -157,11 +157,25 @@ function sanitizeElement(element: HtmlElement, validateReference: ReferenceValid
 
 	if (OPAQUE_ELEMENTS.has(tagName)) throw invalidMarkup();
 
+	keepLeadingNewline(element, tagName);
+
 	sanitizeChildren(element, validateReference);
 
 	const content = templateContentOf(element);
 
 	if (content !== null) sanitizeChildren(content, validateReference);
+}
+
+/**
+ * The parser drops one newline right after these start tags and the serializer does not
+ * write it back, so a text that begins with a blank line would lose it (S6).
+ */
+function keepLeadingNewline(element: HtmlElement, tagName: string): void {
+	if (tagName !== 'pre' && tagName !== 'textarea' && tagName !== 'listing') return;
+
+	const first = childList(element)[0];
+
+	if (first !== undefined && isTextNode(first) && first.value.startsWith('\n')) first.value = `\n${first.value}`;
 }
 
 function sanitizeAttributes(element: HtmlElement, validateReference: ReferenceValidator): void {

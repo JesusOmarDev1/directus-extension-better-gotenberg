@@ -55,7 +55,7 @@ const enUS = {
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language is not a language tag. Use one such as es-MX or en-US, or leave it empty.',
 	'template.unrenderable':
-		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}',
+		'The PDF Studio template "{id}" cannot be rendered: {field}{detail} (line {line}, column {column})',
 	'template.assignment_unavailable':
 		'Collection "{collection}" has no readable PDF Studio template assigned. An administrator must assign a readable template in the collection configuration (PDF Template) or check the pdf_templates permissions before anything can be rendered or downloaded.',
 	'template.override_refused':
@@ -292,7 +292,7 @@ const esMX: Record<MessageKey, string> = {
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language no es una etiqueta de idioma. Usa una como es-MX o en-US, o deja el campo vacío.',
 	'template.unrenderable':
-		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}',
+		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail} (línea {line}, columna {column})',
 	'template.assignment_unavailable':
 		'La colección "{collection}" no tiene ninguna plantilla de PDF Studio legible asignada. Un administrador debe asignar una plantilla legible en la configuración de la colección (Plantilla PDF) o revisar los permisos de pdf_templates antes de poder renderizar o descargar algo.',
 	'template.override_refused':

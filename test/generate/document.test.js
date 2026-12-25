@@ -601,3 +601,16 @@ test('S2: page-rule detection stays linear on a long at-rule name', () => {
 	assert.equal(documentApi.pageSheetFromCss('@\\page { margin: 5mm; }').margin, 5);
 	assert.equal(documentApi.pageSheetFromCss('@media print {} @page :first { margin: 7mm; }').margin, 7);
 });
+
+test('S6: pre and textarea keep the template whitespace, including a leading blank line', () => {
+	for (const markup of [
+		'<pre>\n\n  a\n</pre>',
+		'<textarea>\n\nb </textarea>',
+		'<listing>\n\nc</listing>',
+		'<template><pre>\n\nd</pre></template>',
+	]) {
+		assert.ok(composeDocument({ renderedHtml: markup }).html.includes(markup), JSON.stringify(markup));
+	}
+
+	assert.ok(composeDocument({ renderedHtml: '<pre>e\n\n</pre>' }).html.includes('<pre>e\n\n</pre>'));
+});

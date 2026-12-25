@@ -69,8 +69,8 @@ test('S1: a duplicated blank marker is rejected', () => {
 test('S4: else and blank are never interchangeable', () => {
 	const both = '{{#each $lines padTo=3}}[{{ @item.n }}]{{blank}}[-]{{else}}none{{/each}}';
 
-	// else is not a blank row: on zero items it renders once and pads nothing.
-	assert.equal(renderTemplate(both, { lines: [] }), 'none');
+	// else is not a blank row: on zero items it renders once, before the padding (S7).
+	assert.equal(renderTemplate(both, { lines: [] }), 'none[-][-][-]');
 	// blank is not else: with items it only fills the padding.
 	assert.equal(renderTemplate(both, { lines: lines(2) }), '[1][2][-]');
 	assert.equal(renderTemplate(both, { lines: lines(3) }), '[1][2][3]');

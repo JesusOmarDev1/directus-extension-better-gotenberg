@@ -383,24 +383,19 @@ export function parseTemplate(source: string): TemplateNode[] {
 			}
 		}
 
-		if (char === '<') {
+		// Markup inside a comment is inert: its quotes open nothing and it opens no <style>.
+		if (char === '<' && cursor >= commentEnd) {
 			if (inStyle) {
 				// A style element is raw text: only its own end tag is markup.
 				if (startsAt(STYLE_CLOSE, cursor)) {
 					inStyle = false;
 					inTag = true;
 				}
+			} else if (source.startsWith('<!--', cursor)) {
+				commentEnd = commentEndAt(source, cursor);
 			} else if (isTagStart(source[cursor + 1])) {
 				inTag = true;
-
-				// A <style> written inside a comment is not an element.
-				if (source.startsWith('<!--', cursor)) {
-					const end = source.indexOf('-->', cursor + 4);
-
-					commentEnd = end === -1 ? source.length : end;
-				}
-
-				opensStyle = cursor >= commentEnd && startsAt(STYLE_OPEN, cursor);
+				opensStyle = startsAt(STYLE_OPEN, cursor);
 			}
 		}
 
@@ -416,6 +411,14 @@ export function parseTemplate(source: string): TemplateNode[] {
 	}
 
 	return nodes;
+}
+
+/** The index after the comment opened at `start`; `<!-->` and `<!--->` are complete comments. */
+function commentEndAt(source: string, start: number): number {
+	const close = /<!--(?:-?>|[\s\S]*?--!?>)/y;
+	close.lastIndex = start;
+
+	return close.test(source) ? close.lastIndex : source.length;
 }
 
 /** `<` starts a tag only when a name follows, so `2 < 3` stays text. */
