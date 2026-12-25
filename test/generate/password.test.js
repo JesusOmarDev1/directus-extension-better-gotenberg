@@ -170,7 +170,7 @@ test('S4: the password and watermark settings are read in system scope, so no ro
 		async readMany(keys) { return keys.map((id) => ({ id, ...(id === 'readable' && { pin: 'first-s3cret' }) })); }
 	}
 	class CollectionsService {
-		async readOne() { return { meta: { pdf_studio_template: 7 } }; }
+		async readOne() { return { meta: { pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } } }; }
 	}
 	const data = createDataPort({ services: { ItemsService, CollectionsService }, database: {}, accountability: { user: 'u' }, getSchema: async () => ({ collections: {} }) });
 	const transport = fakeHttp();

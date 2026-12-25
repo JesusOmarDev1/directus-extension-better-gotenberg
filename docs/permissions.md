@@ -2,7 +2,7 @@
 
 One audience reaches PDF Studio: a signed-in user calling the HTTP endpoint directly or through
 the bundle's Studio entries (the item actions interface and the collection sidebar). The template
-assignment is edited in the collection configuration through the `collection-template` interface
+assignment is edited in the collection configuration through Directus's item dropdown
 by an administrator: Directus 12.2 requires an admin identity to update a collection's
 configuration. There is no Flow operation, and nothing is written to Directus Files or Directus
 Folders.
@@ -10,7 +10,7 @@ Folders.
 | Audience | Path | Grants |
 | --- | --- | --- |
 | Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
-| Administrator | Collection Configuration → **PDF Template** (`Plantilla PDF`) | an admin identity: Directus 12.2 only lets an administrator update collection configuration, which saves `directus_collections.pdf_studio_template` |
+| Administrator | Collection Configuration → **PDF Template** (`Plantilla PDF`) | an admin identity: Directus 12.2 only lets an administrator update collection configuration, which saves `directus_collections.pdf_studio_template_ref` |
 | Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only |
 
 ## The editor path
@@ -47,7 +47,7 @@ caller's accountability; there is no system or null-accountability fallback and 
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record is read. Grant read on the
   `directus_files` file or select a readable PNG/JPEG file.
 - The template of a collection is saved once in the collection configuration
-  (`directus_collections.pdf_studio_template`) and applies to every user. Content editors cannot
+  (`directus_collections.pdf_studio_template_ref`) and applies to every user. Content editors cannot
   change it and cannot override it through the API: `?template=<id>` is compared only after the
   assigned template is read with the caller's permissions, is accepted only when it matches the
   assignment, and any other well-formed value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)

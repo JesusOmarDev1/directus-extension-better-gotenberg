@@ -96,17 +96,24 @@ async function initializationPass(port: SchemaPort, options: InitializationOptio
 	// logged and the generator still opens (S12).
 	const renamed = await optionalStep('translation labels', () => port.ensureTranslations(TRANSLATION_STRINGS), logger);
 	const migrated = await optionalStep('optimization passes migration', () => port.migrateOptimizePasses(), logger);
+	const assigned = await optionalStep('template assignment migration', () => port.migrateCollectionTemplates(), logger, 'the old values are kept and the next start tries again');
 	markReady();
+	if (assigned) logger?.info(`${PREFIX} moved the template assignment of ${assigned} collection(s).`);
 	if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);
 	if (renamed) logger?.info(`${PREFIX} renamed ${renamed} translation label(s).`);
 	logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
 }
 
-async function optionalStep(name: string, run: () => Promise<number>, logger?: InitializationLogger): Promise<number> {
+async function optionalStep(
+	name: string,
+	run: () => Promise<number>,
+	logger?: InitializationLogger,
+	consequence = 'PDF generation is not affected',
+): Promise<number> {
 	try {
 		return await run();
 	} catch (error) {
-		logger?.error(`${PREFIX} ${name} failed; PDF generation is not affected: ${errorText(error)}`);
+		logger?.error(`${PREFIX} ${name} failed; ${consequence}: ${errorText(error)}`);
 
 		return 0;
 	}

@@ -10,7 +10,7 @@ import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
  * Template and theme resolution (S4, S2).
  *
  * The template of a collection is the one an administrator assigned to that collection
- * in its configuration (`directus_collections.pdf_studio_template`). Resolution never
+ * in its configuration (`directus_collections.pdf_studio_template_ref`). Resolution never
  * looks for a template of its own: a collection without an assignment is refused even
  * when readable templates exist, and a request may only restate the assigned id. The
  * assigned template is read with the caller's permissions before a restatement is

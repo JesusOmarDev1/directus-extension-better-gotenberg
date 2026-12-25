@@ -3,8 +3,8 @@
 The bundle registers two optional Studio entries that call the authenticated endpoint: the
 **PDF Studio actions** interface on a record page, and the **PDF** collection sidebar. Both send
 the signed-in user's identity, never use Flows, and never write to Directus Files or Directus
-Folders. A third interface, `collection-template`, assigns the collection's template from its
-configuration instead of calling the endpoint; see [Assigning a template](#assigning-a-template).
+Folders. The collection's template is assigned from its
+configuration with Directus's own item dropdown; see [Assigning a template](#assigning-a-template).
 
 ## Install the interface
 
@@ -26,7 +26,7 @@ The interface labels follow the Studio document language when it is `es-MX` or `
 
 The record interface has no field options. An administrator enables PDF Studio and assigns a
 readable template in [the collection's configuration](configuration.md#enable-pdf-studio-for-a-collection).
-Use the native menu next to **PDF Template** to edit, copy or paste the raw template ID, and save
+Use the native menu next to **PDF Template** to edit, copy or paste the raw value (`{"key": <template id>, "collection": "pdf_templates"}`), and save
 with **Save** (`Guardar`). The assignment applies to all users, subject to [permissions](permissions.md).
 
 ## Error messages

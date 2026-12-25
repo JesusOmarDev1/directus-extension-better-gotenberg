@@ -152,7 +152,7 @@ function fakeHost(config = {}) {
 		}
 	}
 
-	/** The native collection configuration: `meta.pdf_studio_template` is read here (S1, S2). */
+	/** The native collection configuration: `meta.pdf_studio_template_ref` is read here (S1, S2). */
 	class CollectionsService {
 		constructor(options) {
 			this.options = options;
@@ -175,12 +175,12 @@ function fakeHost(config = {}) {
 			const note = 'Internal collection note';
 
 			if (config.assignedTemplate !== undefined) {
-				return { collection, meta: { pdf_studio_template: config.assignedTemplate, note } };
+				return { collection, meta: { pdf_studio_template_ref: { key: config.assignedTemplate, collection: 'pdf_templates' }, note } };
 			}
 
 			const first = (config.templates ?? [])[0];
 
-			return { collection, meta: { pdf_studio_template: first === undefined ? null : first.id, note } };
+			return { collection, meta: { pdf_studio_template_ref: first === undefined ? null : { key: first.id, collection: 'pdf_templates' }, note } };
 		}
 	}
 

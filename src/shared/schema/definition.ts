@@ -1,3 +1,4 @@
+import { COLLECTION_TEMPLATE_FIELD, LEGACY_COLLECTION_TEMPLATE_FIELD } from '../template-assignment.ts';
 import { OPTIMIZE_PASSES, SEEDED_PASSES } from '../passes.ts';
 import { LANGUAGE_TAG_PATTERN, parsePdfSettings } from '../validation.ts';
 import { assertPresetSeeds } from './preset-css.ts';
@@ -1853,10 +1854,10 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
  */
 export const COLLECTION_DIVIDER_FIELD = 'pdf_studio_divider';
 export const COLLECTION_ENABLED_FIELD = 'pdf_studio_enabled';
-export const COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template';
+export { COLLECTION_TEMPLATE_FIELD, LEGACY_COLLECTION_TEMPLATE_FIELD };
 
-/** The one interface allowed to edit the assignment (S1). */
-export const COLLECTION_TEMPLATE_INTERFACE = 'pdf-studio-collection-template';
+/** Directus's own item selector edits the assignment (S1). */
+export const COLLECTION_TEMPLATE_INTERFACE = 'collection-item-dropdown';
 
 /**
  * The bundle's part of a collection Directus owns.
@@ -1894,9 +1895,21 @@ export const SYSTEM_SCHEMA: DesiredSchema = [
 				sort: 101,
 			},
 			{
-				field: COLLECTION_TEMPLATE_FIELD,
+				// The column earlier releases assigned into: hidden where it exists, never
+				// created and never dropped. Initialization moves its values (S2).
+				field: LEGACY_COLLECTION_TEMPLATE_FIELD,
 				type: 'integer',
+				interface: 'input',
+				hidden: true,
+				nullable: true,
+				onlyExisting: true,
+			},
+			{
+				field: COLLECTION_TEMPLATE_FIELD,
+				type: 'json',
 				interface: COLLECTION_TEMPLATE_INTERFACE,
+				special: ['cast-json'],
+				options: { selectedCollection: 'pdf_templates', template: '{{name}}' },
 				nullable: true,
 				translations: fieldTranslation('Plantilla PDF'),
 				sort: 102,

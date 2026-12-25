@@ -18,8 +18,7 @@ There is no implicit choice: an absent or unreadable assignment is
 ## Template names and assignment
 
 `pdf_templates.name` is a required, non-null, searchable field. It is presentation only: the
-collection's **PDF Template** selector lists all readable templates by name and falls back to
-`Template {id}` for legacy or malformed rows; resolution is always by template id, never by name.
+collection's **PDF Template** selector lists all readable templates by name; resolution is always by template id, never by name.
 On upgrade, existing rows with a null or blank name are filled as `Template {id}` before the
 column becomes `NOT NULL`, so initialization never blocks on legacy data.
 
@@ -61,9 +60,9 @@ rules and limits are in
 
 ## Choosing a template
 
-**Change template** opens a drawer with every readable template, each shown as a file icon with
-its name and theme, and a search by name. **Use template** puts the choice in the form; the
-collection's Save button persists it. To see how a template renders, use **Preview** on a record.
+The **PDF Template** field is Directus's own item dropdown: it opens a drawer with every readable
+template, and the choice is persisted by the collection's Save button. To see how a template
+renders, use **Preview** on a record.
 
 ## Template logo
 
@@ -87,8 +86,7 @@ permissions. They send `Directus-Locale` from the resolved Studio language (`es-
 (`errors[0].message`), including the JSON body of a failed download. Network or non-JSON failures
 keep the localized generic message, and a 404 carries the cached-extension refresh advisory
 described in [Item actions](item-actions.md#after-an-update). Nothing is written to Directus
-Files or Directus Folders. The third Studio entry, `collection-template`, renders the **PDF
-Template** selector in a collection's configuration and writes only that collection's saved
+Files or Directus Folders. The **PDF Template** field in a collection's configuration writes only that collection's saved
 assignment (see [template names and assignment](#template-names-and-assignment)).
 
 The item actions and sidebar offer downloads only for a collection an administrator turned on

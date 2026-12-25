@@ -1,4 +1,11 @@
 import { migratedPasses } from '../passes.ts';
+import {
+	COLLECTION_TEMPLATE_FIELD,
+	LEGACY_COLLECTION_TEMPLATE_FIELD,
+	normalizeTemplateId,
+	templateAssignmentId,
+	templateAssignmentValue,
+} from '../template-assignment.ts';
 import { RETIRED_TRANSLATIONS } from './definition.ts';
 import type { FieldCondition, FieldTranslation, CollectionTranslation } from './types.ts';
 import type { SchemaPort } from './apply.ts';
@@ -96,7 +103,7 @@ type FieldRecord = {
 
 type CollectionRecord = {
 	collection: string;
-	meta?: { note?: string | null; translations?: unknown; sort_field?: string | null } | null;
+	meta?: ({ note?: string | null; translations?: unknown; sort_field?: string | null } & Record<string, unknown>) | null;
 };
 
 type CollectionsApi = {
@@ -362,6 +369,38 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 					await settings.updateOne(entry.id, { optimize_passes: passes });
 					migrated += 1;
 				}
+			}
+
+			return migrated;
+		},
+
+		/**
+		 * Moves each integer assignment into the json field. Both are columns of one
+		 * `directus_collections` row and go in one update, so the old value is never left
+		 * beside its copy to restore a value cleared later. An unreadable new value keeps both.
+		 */
+		async migrateCollectionTemplates(): Promise<number> {
+			const collections = new services.CollectionsService(options());
+			let migrated = 0;
+
+			for (const { collection, meta } of await collections.readByQuery()) {
+				const legacy = normalizeTemplateId(meta?.[LEGACY_COLLECTION_TEMPLATE_FIELD]);
+
+				if (legacy === null) continue;
+
+				const current = meta?.[COLLECTION_TEMPLATE_FIELD];
+
+				const copy = current === null || current === undefined;
+
+				if (!copy && templateAssignmentId(current) === null) continue;
+
+				await collections.updateOne(collection, {
+					meta: {
+						...(copy ? { [COLLECTION_TEMPLATE_FIELD]: templateAssignmentValue(legacy) } : {}),
+						[LEGACY_COLLECTION_TEMPLATE_FIELD]: null,
+					},
+				});
+				if (copy) migrated += 1;
 			}
 
 			return migrated;

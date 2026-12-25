@@ -19,27 +19,27 @@ async function withStudioContext(component) {
 
 test('S3: the shared rule offers the actions only for an enabled collection with a valid template assignment', () => {
 	assert.equal(COLLECTION_ENABLED_FIELD, 'pdf_studio_enabled');
-	assert.equal(COLLECTION_TEMPLATE_FIELD, 'pdf_studio_template');
+	assert.equal(COLLECTION_TEMPLATE_FIELD, 'pdf_studio_template_ref');
 
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: 7 }), 'enabled');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: '7' }), 'enabled');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'enabled');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: '7', collection: 'pdf_templates' } }), 'enabled');
 
-	assert.notEqual(collectionActionState({ pdf_studio_enabled: false, pdf_studio_template: 7 }), 'enabled');
+	assert.notEqual(collectionActionState({ pdf_studio_enabled: false, pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'enabled');
 	assert.equal(collectionActionState({ pdf_studio_enabled: true }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: null }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: '' }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: 0 }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: -3 }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: 1.5 }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: 'abc' }), 'unassigned');
-	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template: {} }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: null }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: '', collection: 'pdf_templates' } }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: 0, collection: 'pdf_templates' } }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: -3, collection: 'pdf_templates' } }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: 1.5, collection: 'pdf_templates' } }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: 'abc', collection: 'pdf_templates' } }), 'unassigned');
+	assert.equal(collectionActionState({ pdf_studio_enabled: true, pdf_studio_template_ref: { key: {}, collection: 'pdf_templates' } }), 'unassigned');
 });
 
 test('S2/S3: a collection whose flag is absent or not strictly true is disabled, and missing metadata fails closed', () => {
-	assert.equal(collectionActionState({ pdf_studio_template: 7 }), 'disabled');
-	assert.equal(collectionActionState({ pdf_studio_enabled: 'true', pdf_studio_template: 7 }), 'disabled');
-	assert.equal(collectionActionState({ pdf_studio_enabled: 1, pdf_studio_template: 7 }), 'disabled');
-	assert.equal(collectionActionState({ pdf_studio_enabled: null, pdf_studio_template: 7 }), 'disabled');
+	assert.equal(collectionActionState({ pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'disabled');
+	assert.equal(collectionActionState({ pdf_studio_enabled: 'true', pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'disabled');
+	assert.equal(collectionActionState({ pdf_studio_enabled: 1, pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'disabled');
+	assert.equal(collectionActionState({ pdf_studio_enabled: null, pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } }), 'disabled');
 
 	for (const metadata of [null, undefined, '', 'nope', 42, []]) {
 		assert.equal(collectionActionState(metadata), 'disabled', `${JSON.stringify(metadata)} is disabled`);
@@ -97,7 +97,7 @@ test('S3: existing preview controls keep their own disabled conditions', async (
 test('S3: the interface still never writes metadata or reads the readiness gate', async () => {
 	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
-	assert.doesNotMatch(component, /pdf_studio_enabled|pdf_studio_template/, 'the field keys stay in the shared rule');
+	assert.doesNotMatch(component, /pdf_studio_enabled|pdf_studio_template_ref/, 'the field keys stay in the shared rule');
 	assert.doesNotMatch(component, /\bpatch\b/i, 'the item interface never writes collection configuration');
 	assert.doesNotMatch(component, /readiness|isReady\(/i, 'the interface never reads the readiness gate itself');
 });

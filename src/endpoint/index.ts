@@ -42,7 +42,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  *
  * Every read carries the request's accountability, with two deliberate configuration
  * exceptions: `pdf_settings` and the collection's template assignment key
- * (`directus_collections.meta.pdf_studio_template`) are read as system, because
+ * (`directus_collections.meta.pdf_studio_template_ref`) are read as system, because
  * requiring editors to read either would break this path; the assignment lookup returns
  * the assigned template id alone (see `../generate/accountable.ts`).
  *

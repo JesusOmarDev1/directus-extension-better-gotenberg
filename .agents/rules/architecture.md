@@ -46,7 +46,7 @@ only place allowed to make that decision.
 
 - **Configuration is read as system** — `pdf_settings` (administrator-owned operational
   configuration, never granted to a content role) and the collection's template assignment
-  (`directus_collections.pdf_studio_template`). A template's `pdf_password_field` and
+  (`directus_collections.pdf_studio_template_ref`). A template's `pdf_password_field` and
   `pdf_watermark` are also read as system, only after the requester has read that template.
   `accountable.ts` documents all of them.
 - **User data is read with the requester's accountability** — records (including related items),
@@ -64,8 +64,8 @@ configuration, never a fallback for an unreadable user template.
 
 ## Entries — thin adapters only
 
-`src/endpoint/` and `src/hook/` are the bundle's API entries, and `src/interface/`,
-`src/layout/` and `src/collection-template/` are its app entries. Each is an adapter between the
+`src/endpoint/` and `src/hook/` are the bundle's API entries, and `src/interface/` and
+`src/layout/` are its app entries. Each is an adapter between the
 host signal and the shared code.
 
 - **No business logic in an entry.** An entry parses the host's input shape, builds ports from
@@ -77,7 +77,7 @@ host signal and the shared code.
 - **No business logic in an app entry.** The item interface and the collection sidebar call the
   endpoint through the host's authenticated API client and show its localized error message; they
   leave generation and readiness checks to the endpoint. Both read collection metadata for UI
-  availability. The dedicated selector lists readable template names, and the optional **PDF settings**
+  availability. The optional **PDF settings**
   panel reads and updates `pdf_settings`, using the signed-in user's client.
 - **The host signature is the only host coupling.** `defineEndpoint` / `defineHook` and
   `defineInterface` / `defineLayout` and their `context` stay at the edge; cast the context into

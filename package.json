@@ -39,11 +39,6 @@
 				"type": "layout",
 				"name": "pdf-sidebar",
 				"source": "src/layout/index.ts"
-			},
-			{
-				"type": "interface",
-				"name": "collection-template",
-				"source": "src/collection-template/index.ts"
 			}
 		],
 		"host": "^12.2.0"

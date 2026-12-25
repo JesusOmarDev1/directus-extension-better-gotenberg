@@ -61,7 +61,7 @@ Optional variables and mounts are in [Installation](installation.md).
 | `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
 | `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
-| `src/interface/`, `src/layout/`, `src/collection-template/` | Studio entries. The preview's viewer state (page, zoom, fit, search, rail, render and request tokens, teardown) is `interface/viewer.ts`, tested with a fake PDF engine; `interface.vue` binds it to the DOM. |
+| `src/interface/`, `src/layout/` | Studio entries. The preview's viewer state (page, zoom, fit, search, rail, render and request tokens, teardown) is `interface/viewer.ts`, tested with a fake PDF engine; `interface.vue` binds it to the DOM. |
 | `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness, the optimizer passes (`passes.ts`: names, columns, defaults, engine stage), the Studio download (`http/download.ts`) and toast (`notify.ts`). |
 
 Boundary rules are in [.agents/rules/architecture.md](../.agents/rules/architecture.md).
@@ -126,7 +126,7 @@ nothing when it finds a conflict.
 | `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
 | `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
 | `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer |
-| `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template` |
+| `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template_ref` (the older `pdf_studio_template` column, where present, stays hidden) |
 
 The three owned collections also get `id`, audit and `sort` fields. Field labels and notes are
 seeded in `directus_translations` for `es-MX` and `en-US`.

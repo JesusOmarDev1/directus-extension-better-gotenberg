@@ -46,7 +46,7 @@ function host({ row = settings(), template = TEMPLATE, assigned = 7, theme = { i
 		async readOne() {
 			await later();
 
-			return { meta: { pdf_studio_template: assigned } };
+			return { meta: { pdf_studio_template_ref: { key: assigned, collection: 'pdf_templates' } } };
 		}
 	}
 

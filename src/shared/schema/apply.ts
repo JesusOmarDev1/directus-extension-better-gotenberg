@@ -18,6 +18,8 @@ export type SchemaPort = {
 	ensureThemeDeleteRestricted(): Promise<void>;
 	/** Returns how many settings rows had their optimization passes rewritten as a list. */
 	migrateOptimizePasses(): Promise<number>;
+	/** Returns how many integer template assignments were copied into the json field. */
+	migrateCollectionTemplates(): Promise<number>;
 };
 
 /**

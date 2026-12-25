@@ -10,9 +10,9 @@ collection metadata: the PDF Studio toggle and the template assigned to a collec
 2. Under **PDF Studio actions** (`Acciones de PDF Studio`), turn on **Enable PDF Studio**.
 3. In **PDF Template** (`Plantilla PDF`), select a readable template and click Directus's **Save**.
 
-The selector lists all readable templates. You can reuse a template across collections if its
+The field is Directus's own item dropdown over `pdf_templates`. It lists all readable templates. You can reuse a template across collections if its
 markup matches their fields. The native field menu lets you edit, copy or paste the raw
-template ID (an integer, not the template name). Turning PDF Studio off makes the selector
+value, `{"key": 3, "collection": "pdf_templates"}`, where `key` is the template ID. Turning PDF Studio off makes the selector
 read-only without clearing the saved assignment.
 
 - **No automatic migration.** Initialization never assigns a template to a collection; you assign
@@ -113,7 +113,7 @@ both saved with the native **Save** button in the collection configuration:
 | Field | Type | Behavior |
 | --- | --- | --- |
 | `pdf_studio_enabled` | boolean | `false` by default: Studio offers no PDF Studio action for a collection nobody turned on. |
-| `pdf_studio_template` | nullable integer | The assigned template (see above). An enabled collection without a valid assignment withholds the actions too. |
+| `pdf_studio_template_ref` | nullable json | The assigned template as `{key, collection}` (see above). A value of any other shape counts as not assigned. An enabled collection without a valid assignment withholds the actions too. |
 
 - **Studio only.** The item interface and the collection sidebar read the toggle from the
   collection metadata Studio already holds. The endpoint never reads it: the API routes, the
@@ -122,8 +122,11 @@ both saved with the native **Save** button in the collection configuration:
 - **Withheld actions.** While a collection is off, or on without a valid assignment,
   **Preview**, **Download PDF**, merge and ZIP are disabled with a localized explanation of what
   an administrator has to change. Nothing is generated and no request is made.
-- **Existing assignments are retained.** A collection that already had `pdf_studio_template` set
-  keeps it. After an upgrade the actions stay off until each collection is turned on explicitly,
+- **Existing assignments are retained.** Releases before this one stored an integer in
+  `pdf_studio_template`. On startup each such value is copied into `pdf_studio_template_ref`, and the
+  old value is cleared in the same write. The old column stays, hidden. If that write
+  fails, the old value is kept, the failure is logged and the next start tries again.
+  After an upgrade the actions stay off until each collection is turned on explicitly,
   one collection at a time — initialization never turns a collection on.
 - **Unrelated settings keep working.** The sidebar's **PDF settings** section edits `pdf_settings`
   as before, whatever the toggle says for the collection being viewed.

@@ -1,5 +1,6 @@
 import { narrowedPasses } from '../shared/passes.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
+import { COLLECTION_TEMPLATE_FIELD, templateAssignmentId } from '../shared/template-assignment.ts';
 import type { TemplateReads } from '../render/index.ts';
 import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
@@ -14,7 +15,7 @@ import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, T
  * Two reads go through the collection services as system configuration: the
  * template's `pdf_password_field` and `pdf_watermark` (after the requester has read
  * the template itself), so a role's field permissions can never silently drop
- * protection or watermark, and the collection's template assignment key (`directus_collections.meta.pdf_studio_template`, read through
+ * protection or watermark, and the collection's template assignment key (`directus_collections.meta.pdf_studio_template_ref`, read through
  * `readCollectionTemplate`). The assignment is read as system because
  * `directus_collections` is only granted to app-access roles, so an API-only caller
  * with template, theme and record permissions would otherwise lose every request; the
@@ -30,7 +31,7 @@ type ItemsApi = {
 	readMany(keys: readonly unknown[], query?: unknown): Promise<unknown[]>;
 };
 
-/** The native collection configuration service: `meta.pdf_studio_template` lives here (S1, S2). */
+/** The native collection configuration service: `meta.pdf_studio_template_ref` lives here (S1, S2). */
 type CollectionsApi = {
 	readOne(collection: string): Promise<unknown>;
 };
@@ -128,16 +129,12 @@ export function createDataPort(context: DataContext): DataPort {
 				}).readOne(collection);
 				const meta = (row as { meta?: unknown } | null | undefined)?.meta;
 				const raw = meta !== null && typeof meta === 'object'
-					? (meta as Record<string, unknown>).pdf_studio_template
+					? (meta as Record<string, unknown>)[COLLECTION_TEMPLATE_FIELD]
 					: null;
+				// A malformed value is never coerced into a template id: it is not an assignment.
+				const id = templateAssignmentId(raw);
 
-				if (raw === null || raw === undefined || raw === '') return { state: 'unassigned' };
-
-				// A value that is not an integer is never coerced into a template id: the
-				// assignment fails closed instead of selecting something implicitly.
-				const id = integer(raw);
-
-				return id === null ? { state: 'unreadable' } : { state: 'assigned', templateId: id };
+				return id === null ? { state: 'unassigned' } : { state: 'assigned', templateId: id };
 			} catch {
 				return { state: 'unreadable' };
 			}
