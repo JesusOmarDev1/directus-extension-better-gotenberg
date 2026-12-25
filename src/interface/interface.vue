@@ -59,7 +59,7 @@
 						<span class="control-label">{{ ui('interface.rotate_page') }}</span>
 					</v-button>
 					<v-button
-						v-if="previewUrl"
+						v-if="openableInTab"
 						class="open-tab"
 						small
 						outlined
@@ -328,6 +328,7 @@ import {
 	isReadyForRecordActions,
 	ItemActionError,
 	nextRotation,
+	canOpenInTab,
 	notifyToast,
 	PREVIEW_MAX_ZOOM,
 	PREVIEW_MIN_ZOOM,
@@ -390,6 +391,7 @@ export default defineComponent({
 		const status = ref('');
 		const error = ref('');
 		const previewUrl = ref('');
+		const openableInTab = ref(false);
 		const previewFilename = ref('');
 		const previewOpen = ref(false);
 		const previewError = ref('');
@@ -1090,6 +1092,7 @@ export default defineComponent({
 			const objectUrl = URL.createObjectURL(blob);
 			previewObjectUrl = objectUrl;
 			previewUrl.value = objectUrl;
+			openableInTab.value = canOpenInTab(blob);
 			previewFilename.value = filename;
 			previewError.value = '';
 
@@ -1165,6 +1168,7 @@ export default defineComponent({
 			if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
 			previewObjectUrl = null;
 			previewUrl.value = '';
+			openableInTab.value = false;
 		}
 
 		/** Stops pending renders and destroys the active engine; safe to call repeatedly. */
@@ -1371,6 +1375,7 @@ export default defineComponent({
 			status,
 			error,
 			previewUrl,
+			openableInTab,
 			previewFilename,
 			previewOpen,
 			previewError,

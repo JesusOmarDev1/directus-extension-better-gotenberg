@@ -20,6 +20,7 @@ const PREFIX = '[pdf-studio]';
 
 export type InitializationLogger = {
 	info(message: string): void;
+	warn?(message: string): void;
 	error(message: string): void;
 };
 
@@ -27,49 +28,87 @@ export type InitializationOptions = {
 	logger?: InitializationLogger;
 	/** Overridable so a test can plan a smaller definition. */
 	desired?: DesiredSchema;
+	/** Waits before each further attempt after a failed pass; none means one attempt. */
+	retryDelaysMs?: readonly number[];
 };
+
+/** Another process installing into the same database is usually done within seconds. */
+const RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
 
 /** Builds the Directus port and runs one initialization pass. */
 export async function initializeSchema(context: InitializationContext): Promise<void> {
-	await runInitialization(createDirectusPort(context), { logger: context.logger });
+	await runInitialization(createDirectusPort(context), { logger: context.logger, retryDelaysMs: RETRY_DELAYS_MS });
 }
 
 /**
  * One pass over a port: snapshot, plan, apply, and the readiness transition.
  * Never throws — an error is recorded as the failure text and logged once.
+ *
+ * A failed pass is planned again from a fresh snapshot, because a second process
+ * starting on the same database creates the same objects first (S9). Only a thrown
+ * error is retried: a conflict is a decision about the schema, not a race.
  */
 export async function runInitialization(port: SchemaPort, options: InitializationOptions = {}): Promise<void> {
-	const { logger } = options;
+	const { logger, retryDelaysMs = [] } = options;
 
-	try {
-		// The owned schema and the bundle's part of Directus's own collection metadata
-		// are planned together: the readiness gate covers both, and a conflict in either
-		// still writes nothing (S1).
-		const desired = options.desired ?? [...PDF_STUDIO_SCHEMA, ...SYSTEM_SCHEMA];
-		const snapshot = await port.readSnapshot(desired);
-		const plan = planSchema(snapshot, desired);
-
-		if (plan.conflicts.length > 0) {
-			const detail = describeConflicts(plan.conflicts);
-
-			markFailed(detail);
-			logger?.error(`${PREFIX} ${detail} Nothing was written.`);
+	for (let attempt = 0; ; attempt += 1) {
+		try {
+			await initializationPass(port, options);
 			return;
-		}
+		} catch (error) {
+			const detail = errorText(error);
+			const delay = retryDelaysMs[attempt];
 
-		await applyPlan(plan, port);
-		await port.ensureThemeDeleteRestricted();
-		const renamed = await port.ensureTranslations(TRANSLATION_STRINGS);
-		const migrated = await port.migrateOptimizePasses();
-		markReady();
-		if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);
-		if (renamed) logger?.info(`${PREFIX} renamed ${renamed} translation label(s).`);
-		logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
-	} catch (error) {
-		const detail = errorText(error);
+			if (delay === undefined) {
+				markFailed(detail);
+				logger?.error(`${PREFIX} schema initialization failed: ${detail}`);
+				return;
+			}
+
+			logger?.info(`${PREFIX} schema initialization failed and will be retried: ${detail}`);
+			await new Promise((resolve) => setTimeout(resolve, delay));
+		}
+	}
+}
+
+async function initializationPass(port: SchemaPort, options: InitializationOptions): Promise<void> {
+	const { logger } = options;
+	// The owned schema and the bundle's part of Directus's own collection metadata
+	// are planned together: the readiness gate covers both, and a conflict in either
+	// still writes nothing (S1).
+	const desired = options.desired ?? [...PDF_STUDIO_SCHEMA, ...SYSTEM_SCHEMA];
+	const snapshot = await port.readSnapshot(desired);
+	const plan = planSchema(snapshot, desired);
+
+	if (plan.conflicts.length > 0) {
+		const detail = describeConflicts(plan.conflicts);
 
 		markFailed(detail);
-		logger?.error(`${PREFIX} schema initialization failed: ${detail}`);
+		logger?.error(`${PREFIX} ${detail} Nothing was written.`);
+		return;
+	}
+
+	for (const warning of plan.warnings) (logger?.warn ?? logger?.info)?.call(logger, `${PREFIX} warning: ${warning}`);
+
+	await applyPlan(plan, port);
+	await port.ensureThemeDeleteRestricted();
+	// Labels and the passes rewrite are not needed to generate, so their failure is
+	// logged and the generator still opens (S12).
+	const renamed = await optionalStep('translation labels', () => port.ensureTranslations(TRANSLATION_STRINGS), logger);
+	const migrated = await optionalStep('optimization passes migration', () => port.migrateOptimizePasses(), logger);
+	markReady();
+	if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);
+	if (renamed) logger?.info(`${PREFIX} renamed ${renamed} translation label(s).`);
+	logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
+}
+
+async function optionalStep(name: string, run: () => Promise<number>, logger?: InitializationLogger): Promise<number> {
+	try {
+		return await run();
+	} catch (error) {
+		logger?.error(`${PREFIX} ${name} failed; PDF generation is not affected: ${errorText(error)}`);
+
+		return 0;
 	}
 }
 

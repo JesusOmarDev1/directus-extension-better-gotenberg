@@ -154,7 +154,7 @@ test('S2: a bare key is treated as a one-key selection', async () => {
 	assert.deepEqual(reads[0].queries[0].filter, { theme: { _in: ['theme-a'] } });
 });
 
-test('S2: a closed readiness gate reads nothing and refuses the delete (fail closed)', async () => {
+test('S10: a closed readiness gate reads nothing and refuses the delete as not ready (fail closed)', async () => {
 	resetReadiness();
 
 	const { context, reads } = fakeHost({ referenced: [] });
@@ -164,8 +164,9 @@ test('S2: a closed readiness gate reads nothing and refuses the delete (fail clo
 	await assert.rejects(() => handler(keys), (error) => {
 		assert.ok(error instanceof PdfStudioError);
 		assert.equal(error.name, 'DirectusError');
-		assert.equal(error.status, 409);
-		assert.equal(error.code, 'PDF_STUDIO_THEME_IN_USE');
+		assert.equal(error.status, 503);
+		assert.equal(error.code, 'PDF_STUDIO_NOT_READY');
+		assert.doesNotMatch(error.message, /used by one or more/);
 		return true;
 	});
 	assert.deepEqual(reads, [], 'nothing is queried before initialization vouched for the schema');

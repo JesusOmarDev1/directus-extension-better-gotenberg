@@ -48,6 +48,8 @@ const enUS = {
 		'This run selected {selected} records; the limit is {maximum} per request. Reduce the selection and try again.',
 	'batch.too.large.output':
 		'This multi-record run converted more than {maximum} MiB of PDFs in total. Reduce the selection or split it into smaller batches and try again; nothing was delivered.',
+	'batch.too.large.merged':
+		'The merged PDF is larger than 64 MiB. Reduce the selection or download a ZIP instead; nothing was delivered.',
 	'no.records':
 		'This run has no record ids. Select one or more records and map the trigger payload into the ids option.',
 	'template.empty':
@@ -55,7 +57,9 @@ const enUS = {
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language is not a language tag. Use one such as es-MX or en-US, or leave it empty.',
 	'template.unrenderable':
-		'The PDF Studio template "{id}" cannot be rendered: {field}{detail} (line {line}, column {column})',
+		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}{position}',
+	'template.position':
+		' (line {line}, column {column})',
 	'template.assignment_unavailable':
 		'Collection "{collection}" has no readable PDF Studio template assigned. An administrator must assign a readable template in the collection configuration (PDF Template) or check the pdf_templates permissions before anything can be rendered or downloaded.',
 	'template.override_refused':
@@ -69,7 +73,7 @@ const enUS = {
 	'settings.gotenberg_url_scheme':
 		'pdf_settings.gotenberg_url must use http or https, not "{scheme}".',
 	'settings.row_missing':
-		'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
+		'pdf_settings has no row. Open PDF Settings in the content module, enter the Gotenberg URL and save; no restart is needed.',
 	'font.conflict':
 		'Two font files are named "{name}": {first} and {second}. The document addresses a font by its file name alone, so rename one of them and run the generation again. Nothing was converted.',
 	'logo.unreadable':
@@ -285,6 +289,8 @@ const esMX: Record<MessageKey, string> = {
 		'Esta ejecución seleccionó {selected} registros; el límite es {maximum} por solicitud. Reduce la selección y vuelve a intentarlo.',
 	'batch.too.large.output':
 		'Esta ejecución con varios registros convirtió más de {maximum} MiB de PDF en total. Reduce la selección o divídela en lotes más pequeños y vuelve a intentarlo; no se entregó nada.',
+	'batch.too.large.merged':
+		'El PDF combinado supera los 64 MiB. Reduce la selección o descarga un ZIP; no se entregó nada.',
 	'no.records':
 		'Esta ejecución no tiene ids de registros. Selecciona uno o más registros y mapea el payload del disparador en la opción ids.',
 	'template.empty':
@@ -292,7 +298,9 @@ const esMX: Record<MessageKey, string> = {
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language no es una etiqueta de idioma. Usa una como es-MX o en-US, o deja el campo vacío.',
 	'template.unrenderable':
-		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail} (línea {line}, columna {column})',
+		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}{position}',
+	'template.position':
+		' (línea {line}, columna {column})',
 	'template.assignment_unavailable':
 		'La colección "{collection}" no tiene ninguna plantilla de PDF Studio legible asignada. Un administrador debe asignar una plantilla legible en la configuración de la colección (Plantilla PDF) o revisar los permisos de pdf_templates antes de poder renderizar o descargar algo.',
 	'template.override_refused':
@@ -306,7 +314,7 @@ const esMX: Record<MessageKey, string> = {
 	'settings.gotenberg_url_scheme':
 		'pdf_settings.gotenberg_url debe usar http o https, no "{scheme}".',
 	'settings.row_missing':
-		'pdf_settings no tiene ninguna fila. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote.',
+		'pdf_settings no tiene ninguna fila. Abre Ajustes de PDF en el módulo de contenido, escribe la URL de Gotenberg y guarda; no hace falta reiniciar.',
 	'font.conflict':
 		'Dos archivos de fuente se llaman "{name}": {first} y {second}. El documento referencia una fuente por su nombre de archivo únicamente, así que renombra uno de ellos y vuelve a ejecutar la generación. No se convirtió nada.',
 	'logo.unreadable':

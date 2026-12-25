@@ -122,10 +122,11 @@ test('S28: an operator validation and message are never overwritten', () => {
 	assert.equal(definition.validationMessage, 'Mine');
 });
 
-test('S28: an interface the operator chose is still a conflict', () => {
+test('S14: an interface the operator chose is kept with a warning, not a conflict', () => {
 	const plan = planSchema(legacySnapshot({ optimize_passes: { interface: 'input-multiline' } }), settingsSchema);
 
-	assert.deepEqual(plan.conflicts.map((conflict) => conflict.location), ['pdf_settings.optimize_passes']);
+	assert.deepEqual(plan.conflicts, []);
+	assert.match(plan.warnings.join(), /pdf_settings\.optimize_passes/);
 });
 
 function migrationContext(stored) {

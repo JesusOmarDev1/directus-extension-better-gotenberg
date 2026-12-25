@@ -224,6 +224,11 @@ export function stepPreviewZoom(zoom: number, direction: 1 | -1): number {
 	return Math.min(PREVIEW_MAX_ZOOM, Math.max(PREVIEW_MIN_ZOOM, rounded));
 }
 
+/** Only a PDF is safe to open as its own Studio-origin page (S27). */
+export function canOpenInTab(blob: Blob): boolean {
+	return blob.type.split(';')[0] === 'application/pdf';
+}
+
 export function suggestedFilename(disposition: string | null): string {
 	if (!disposition) return 'document.pdf';
 

@@ -76,6 +76,18 @@ export class ThemeInUseError extends PdfStudioError {
 	}
 }
 
+/** The refusal while initialization has not vouched for the foreign key (S10). */
+class ThemeGuardNotReadyError extends PdfStudioError {
+	override name = 'DirectusError';
+
+	readonly status = 503;
+	readonly extensions = {};
+
+	constructor() {
+		super('PDF_STUDIO_NOT_READY', 'PDF Studio is not ready, so themes cannot be deleted yet. See the [pdf-studio] line in the Directus log.');
+	}
+}
+
 /** The refusal the guard throws instead of a raw database foreign-key error. */
 export function themeInUse(): ThemeInUseError {
 	return new ThemeInUseError();
@@ -96,7 +108,7 @@ async function assertThemesUnreferenced(payload: unknown, context: ThemeGuardCon
 	if (keys.length === 0) return payload;
 	// Fail closed while the gate is closed: before initialization verifies the owned FK it
 	// may still be the legacy SET NULL, so the delete must not reach the database.
-	if (!isReady()) throw themeInUse();
+	if (!isReady()) throw new ThemeGuardNotReadyError();
 	if (await anyTemplateReferences(keys, context)) throw themeInUse();
 
 	return payload;

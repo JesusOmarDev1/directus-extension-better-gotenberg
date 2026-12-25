@@ -11,7 +11,7 @@
 				{{ ui('failure.configure_collection') }}
 			</v-button>
 			<p class="pdf-status" role="status">{{ statusLine }}</p>
-			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: MAX_BATCH_RECORDS }) }}</p>
+			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: batchLimit }) }}</p>
 			<v-button class="pdf-action" full-width :disabled="!canRun('merged')" @click="run('merged')">
 				{{ selectedIds.length > 1 ? ui('layout.pdf.merge') : ui('layout.pdf.download') }}
 			</v-button>
@@ -160,6 +160,7 @@ import {
 	dedupeLayoutsById,
 	exceedsBatchCeiling,
 	loadAdvancedSettings,
+	loadBatchLimit,
 	requestCollectionDocument,
 	saveAdvancedSettings,
 	triggerDownload,
@@ -245,7 +246,11 @@ export default defineComponent({
 				.map((key) => String(key).trim())
 				.filter((key) => key !== ''),
 		);
-		const overCeiling = computed(() => exceedsBatchCeiling(selectedIds.value.length));
+		const batchLimit = ref(MAX_BATCH_RECORDS);
+		const overCeiling = computed(() => exceedsBatchCeiling(selectedIds.value.length, batchLimit.value));
+		onMounted(async () => {
+			batchLimit.value = await loadBatchLimit(api as unknown as CollectionApiClient);
+		});
 
 		// A collection or selection change invalidates any in-flight download and clears its
 		// busy state so a late result or finally from the old context cannot win.
@@ -465,7 +470,7 @@ export default defineComponent({
 			configurationLink,
 			templateId,
 			instanceId,
-			MAX_BATCH_RECORDS,
+			batchLimit,
 			visible,
 			selectedIds,
 			overCeiling,

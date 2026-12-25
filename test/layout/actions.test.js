@@ -16,6 +16,7 @@ import {
 	dedupeLayoutsById,
 	exceedsBatchCeiling,
 	loadAdvancedSettings,
+	loadBatchLimit,
 	requestCollectionDocument,
 	saveAdvancedSettings,
 } from '../../src/layout/actions.ts';
@@ -494,4 +495,13 @@ test('S51 follow-up: stale sidebar outcomes and an old finally never overwrite a
 	assert.match(source, /await extractApiErrorMessage\(cause\);\s*if \(requestId !== runRequestId\) return;/, 'identity is re-checked after awaited error parsing');
 	assert.match(source, /finally \{[\s\S]*?if \(requestId === runRequestId\) busy\.value = null;/, 'a late finally never resets a newer request busy state');
 	assert.match(source, /onBeforeUnmount\(\(\) => \{[\s\S]*?runRequestId \+= 1;/, 'unmount invalidates the in-flight download');
+});
+
+test('S25: the sidebar limit is the configured batch_size capped at 100, or 100 when unreadable', async () => {
+	const answering = (batch_size) => ({ get: async () => ({ data: { data: { batch_size } } }) });
+
+	assert.equal(await loadBatchLimit(answering(10)), 10);
+	assert.equal(await loadBatchLimit(answering(500)), 100);
+	for (const value of [null, 0, 2.5, '10']) assert.equal(await loadBatchLimit(answering(value)), 100);
+	assert.equal(await loadBatchLimit({ get: async () => { throw new Error('403'); } }), 100);
 });

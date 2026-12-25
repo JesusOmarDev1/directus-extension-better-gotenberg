@@ -197,7 +197,7 @@ test('S20: the new-tab control is a v-button that stays a real link, and only th
 	const component = await componentSource();
 	const template = component.slice(0, component.indexOf('<script'));
 
-	assert.match(template, /<v-button\s+v-if="previewUrl"\s+class="open-tab"[^>]*outlined[^>]*:href="previewUrl"/, 'href makes v-button render an anchor in a new tab');
+	assert.match(template, /<v-button\s+v-if="openableInTab"\s+class="open-tab"[^>]*outlined[^>]*:href="previewUrl"/, 'href makes v-button render an anchor in a new tab');
 	assert.doesNotMatch(template, /<a\s/);
 	assert.equal((template.match(/<button\b/g) ?? []).length, 1);
 	assert.match(template, /<button[\s\S]{0,200}class="rail-thumb"/);

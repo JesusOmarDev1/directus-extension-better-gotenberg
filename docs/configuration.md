@@ -131,7 +131,7 @@ network address). Saving it applies to the next generation with no restart.
 | `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
-| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. The settings form accepts 1 to 300 when saving; a larger value already stored keeps working. Gotenberg has its own limit, `--api-timeout` (30 seconds by default): a value above it has no effect. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
+| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. The settings form accepts 1 to 300 when saving; a larger value already stored keeps working, up to a maximum of 3600 (anything higher is applied as 3600). Gotenberg has its own limit, `--api-timeout` (30 seconds by default): a value above it has no effect. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
 | `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` (**Gray** / **Grises**), `cmyk` (for print; vivid colors may look duller) and `rgb` (for screens) convert the generated PDF through the engine's convert-colors stage. Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
 | `optimize` | boolean | When true (the default when empty), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. |
 | `optimize_passes` | json | The list of active optimizer passes, shown as five checkboxes while `optimize` is on: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An empty list turns all five off; an empty value (`null`) or an unusable one runs all five. Only applies when `optimize` is true. |
@@ -139,7 +139,14 @@ network address). Saving it applies to the next generation with no restart.
 **Where to edit these.** The collection sidebar's **PDF settings** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel asks them to contact an administrator; the download actions keep working. Edit the remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) in the **PDF Settings** singleton. See [Permissions](permissions.md#pdf_settings).
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
-reading any record.
+reading any record. To recover, open **PDF Settings** in the content module, enter
+`gotenberg_url` and save; no restart is needed.
+
+**What a restart keeps.** Initialization adds only what is missing: operator-added field choices,
+edited choice texts and edited labels or translations stay. A changed interface on one of the
+bundle's fields is kept too, and logged as a warning. A failed translation or passes-migration
+step is logged and does not close the generator. A pass that fails, for example because another
+instance is installing into the same database, is retried up to four times (about 8 seconds).
 
 The row is validated on every run, before any template or record is read, and nothing is coerced.
 `gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at

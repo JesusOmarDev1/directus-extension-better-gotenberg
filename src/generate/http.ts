@@ -1,3 +1,4 @@
+import { RESPONSE_TOO_LARGE } from './gotenberg.ts';
 import type { HttpResponse, HttpPort } from './gotenberg.ts';
 
 /**
@@ -151,7 +152,7 @@ function contentLength(value: string | null): number | null {
 }
 
 function responseTooLarge(): Error {
-	return new Error(`Gotenberg response exceeded the maximum allowed size of ${MAX_PDF_SIZE}`);
+	return Object.assign(new Error(`Gotenberg response exceeded the maximum allowed size of ${MAX_PDF_SIZE}`), { name: RESPONSE_TOO_LARGE });
 }
 
 async function cancelReader(reader: ResponseReader): Promise<void> {

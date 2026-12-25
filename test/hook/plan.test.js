@@ -198,6 +198,7 @@ test('S3: a second run after a successful first run has nothing to create', () =
 		'skip',
 		'updateCollections',
 		'updateFields',
+		'warnings',
 	]);
 	assert.equal(
 		plan.createCollections.length + plan.addFields.length + plan.createRelations.length + plan.seedItems.length,
@@ -242,15 +243,16 @@ test('S3: a mismatched field names the exact field and blocks the plan', () => {
 	assert.match(plan.conflicts[0].reason, /type "integer"/);
 });
 
-test('S3: a field that kept its type but lost the Code interface conflicts', () => {
+test('S14: a field that kept its type but lost the Code interface warns instead of conflicting', () => {
 	const snapshot = installedSnapshot();
 	snapshot.collections.pdf_themes.fields.css = { type: 'text', interface: 'input-multiline', special: [] };
 
 	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
 
-	assert.equal(plan.conflicts.length, 1);
-	assert.equal(plan.conflicts[0].location, 'pdf_themes.css');
-	assert.match(plan.conflicts[0].reason, /interface "input-code"/);
+	assert.deepEqual(plan.conflicts, []);
+	assert.match(plan.warnings.join(), /pdf_themes\.css.*"input-multiline".*"input-code"/);
+	const update = plan.updateFields.find((entry) => entry.collection === 'pdf_themes' && entry.definition.field === 'css');
+	assert.equal(update.definition.interface, 'input-multiline', 'the operator interface is kept');
 });
 
 test('S3: a missing field on an existing collection is added without recreating anything', () => {
@@ -1061,4 +1063,27 @@ test('S1–S2: all nine presets ship complete stylesheets and keep their seeded 
 		themeBatches[0].rows.map((row) => row.css),
 		THEME_SEEDS.map((theme) => theme.css),
 	);
+});
+
+test('S13: operator choices and edited labels survive, and only what is missing is added', () => {
+	const snapshot = installedSnapshot();
+	const colorMode = snapshot.collections.pdf_settings.fields.color_mode;
+	const operator = { text: 'Sepia', value: 'sepia' };
+	const edited = { text: 'Full color', value: 'color' };
+
+	colorMode.options = { ...colorMode.options, choices: [edited, operator] };
+	colorMode.translations = [{ language: 'en-US', translation: 'Ink' }];
+	snapshot.collections.pdf_templates.translations = [{ language: 'en-US', translation: 'Layouts', singular: 'Layout', plural: 'Layouts' }];
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+	const update = plan.updateFields.find((entry) => entry.definition.field === 'color_mode');
+	const choices = update.definition.options.choices;
+
+	assert.deepEqual(choices.slice(0, 2), [edited, operator]);
+	assert.deepEqual(choices.map((choice) => choice.value), ['color', 'sepia', 'gray', 'cmyk', 'rgb']);
+	assert.deepEqual(update.definition.translations.map((entry) => [entry.language, entry.translation]), [['en-US', 'Ink'], ['es-MX', 'Modo de color']]);
+
+	const collection = plan.updateCollections.find((entry) => entry.collection === 'pdf_templates');
+	assert.equal(collection.translations.find((entry) => entry.language === 'en-US').translation, 'Layouts');
+	assert.ok(collection.translations.some((entry) => entry.language === 'es-MX'));
 });

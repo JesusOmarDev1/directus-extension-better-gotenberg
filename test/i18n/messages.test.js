@@ -102,8 +102,8 @@ const S14_MESSAGES = [
 	{
 		key: 'settings.row_missing',
 		params: {},
-		english: /^pdf_settings has no row\. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings\.$/,
-		spanish: /^pdf_settings no tiene ninguna fila\. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote\.$/,
+		english: /^pdf_settings has no row\. Open PDF Settings in the content module, enter the Gotenberg URL and save; no restart is needed\.$/,
+		spanish: /^pdf_settings no tiene ninguna fila\. Abre Ajustes de PDF en el módulo de contenido, escribe la URL de Gotenberg y guarda; no hace falta reiniciar\.$/,
 	},
 	{
 		key: 'font.conflict',

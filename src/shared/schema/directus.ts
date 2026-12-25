@@ -308,7 +308,11 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		},
 
 		async seedItems(collection: string, rows: readonly SeedRow[]): Promise<void> {
-			await itemsService(collection).createMany(rows.map((row) => ({ ...row })));
+			// A singleton has no unique column, so the seeded settings row takes a fixed key:
+			// a second process seeding at the same time fails on it instead of adding a row (S9).
+			const key = collection === 'pdf_settings' ? { id: 1 } : {};
+
+			await itemsService(collection).createMany(rows.map((row) => ({ ...key, ...row })));
 		},
 
 		async ensureTranslations(rows: readonly TranslationSeed[]): Promise<number> {
