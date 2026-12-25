@@ -2,6 +2,8 @@ import type { BigNumber } from 'bignumber.js';
 import { Decimal, toDecimal } from './decimal.ts';
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
+import { closingParen, evaluateCondition, parseFilter } from './conditions.ts';
+import type { Condition } from './conditions.ts';
 import type { ValuePath } from './syntax.ts';
 
 /**
@@ -13,7 +15,8 @@ import type { ValuePath } from './syntax.ts';
  *     aggregate  := ("sum" | "avg" | "min" | "max") "(" list "," sum ")" | "count" "(" list ")"
  *
  * Binary operators need a space on both sides, because `-`, `+` and `*` may be part of
- * a field name. Inside an aggregate a bare name is a field of each row.
+ * a field name. Inside an aggregate a bare name is a field of each row, and the list may
+ * be followed by `where(<condition>)` (see `conditions.ts`).
  */
 export type Expression =
 	| { kind: 'path'; path: ValuePath }
@@ -25,8 +28,8 @@ export type Expression =
 	| Aggregate;
 
 export type Aggregate =
-	| { kind: 'aggregate'; name: 'count'; list: ValuePath; term: null }
-	| { kind: 'aggregate'; name: 'sum' | 'avg' | 'min' | 'max'; list: ValuePath; term: Expression };
+	| { kind: 'aggregate'; name: 'count'; list: ValuePath; where: Condition | null; term: null }
+	| { kind: 'aggregate'; name: 'sum' | 'avg' | 'min' | 'max'; list: ValuePath; where: Condition | null; term: Expression };
 
 type BinaryOperator = '+' | '-' | '*' | '/';
 
@@ -48,12 +51,21 @@ const TOKEN = /\s*(?:([(),])|([^\s(),"']+))/y;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 const FIELD = /^[^.#/@${}=<>"'\s+*]+(?:\.[^.#/@${}=<>"'\s+*]+)*$/;
 
-/** Reads the one calculation starting at `from`; `end` is the index right after it. */
+/** A bare field name of a row, as its segments; a leading `-` is negation or a descending sort. */
+export function rowName(text: string): string[] | null {
+	return FIELD.test(text) && !/^-|[(),]/.test(text) ? text.split('.') : null;
+}
+
+/**
+ * Reads the one calculation starting at `from`; `end` is the index right after it.
+ * `totalRefused` is given where bare names are row fields and a total cannot stand.
+ */
 export function parseExpression(
 	source: string,
 	from: number,
 	readPath: ReadPath,
 	position: TemplatePosition,
+	totalRefused: string | null = null,
 ): { expression: Expression; end: number } {
 	const fail = (message = 'unreadable calculation') => new TemplateError(TEMPLATE_SYNTAX, message, position);
 	const spacing = () => fail('put spaces around + - * / in a calculation');
@@ -140,7 +152,7 @@ export function parseExpression(
 		cursor = token.end;
 
 		if (/^(?:sum|avg|min|max|count)$/.test(token.text) && peek()?.text === '(') {
-			if (row) throw fail('a total cannot hold another total');
+			if (row) throw fail(totalRefused ?? 'a total cannot hold another total');
 
 			return aggregate(token.text as Aggregate['name']);
 		}
@@ -171,12 +183,13 @@ export function parseExpression(
 
 		cursor = token.end;
 		const list = readPath(token.text);
+		const where = filter();
 		let node: Aggregate;
 
-		if (name === 'count') node = { kind: 'aggregate', name, list, term: null };
+		if (name === 'count') node = { kind: 'aggregate', name, list, where, term: null };
 		else {
 			expect(',');
-			node = { kind: 'aggregate', name, list, term: sum(true) };
+			node = { kind: 'aggregate', name, list, where, term: sum(true) };
 		}
 
 		close();
@@ -184,7 +197,20 @@ export function parseExpression(
 		return node;
 	};
 
-	const expression = unary(false);
+	const filter = (): Condition | null => {
+		if (peek()?.text !== 'where') return null;
+		cursor = (peek() as { end: number }).end;
+
+		const opening = peek();
+		const end = opening?.text === '(' ? closingParen(source, opening.start) : -1;
+
+		if (end === -1) throw fail();
+		cursor = end + 1;
+
+		return parseFilter(source.slice((opening as { end: number }).end, end), readPath, position);
+	};
+
+	const expression = unary(totalRefused !== null);
 
 	return { expression, end: cursor };
 }
@@ -198,8 +224,9 @@ export function parseCalculation(
 	from: number,
 	readPath: ReadPath,
 	position: TemplatePosition,
+	totalRefused: string | null = null,
 ): { expression: Expression; end: number } {
-	const parsed = parseExpression(source, from, readPath, position);
+	const parsed = parseExpression(source, from, readPath, position, totalRefused);
 
 	if (parsed.expression.kind === 'path' || parsed.expression.kind === 'number') {
 		throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable calculation', position);
@@ -276,17 +303,10 @@ function evaluate(
 			return read(resolve(expression.path));
 
 		case 'row': {
-			let value = (row as Row).value;
+			// In a filter there is no total around: the caller resolves the row.
+			if (row === null) return read(resolve({ scope: 'row', segments: expression.segments }));
 
-			for (const segment of expression.segments) {
-				if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) {
-					throw fail('field not available');
-				}
-
-				value = (value as Record<string, unknown>)[segment];
-			}
-
-			return read(value);
+			return read(readRow(row.value, expression.segments, () => fail('field not available')));
 		}
 
 		case 'negate': {
@@ -319,17 +339,42 @@ function evaluate(
 	}
 }
 
+function readRow(row: unknown, segments: string[], unavailable: () => TemplateError): unknown {
+	let value = row;
+
+	for (const segment of segments) {
+		if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) throw unavailable();
+
+		value = (value as Record<string, unknown>)[segment];
+	}
+
+	return value;
+}
+
 function total(node: Aggregate, resolve: Resolve, position: TemplatePosition): Result | null {
 	const list = resolve(node.list);
 
 	if (!Array.isArray(list)) throw new TemplateError(TEMPLATE_VALUE, 'a total expects a list', position);
-	if (node.name === 'count') return { number: new Decimal(list.length), divided: false };
+	// Rows keep their position in the list, so a message still names the right one.
+	let rows = list.map((value: unknown, index) => ({ value, index: index + 1 }));
+	const where = node.where;
+
+	if (where !== null) {
+		rows = rows.filter(({ value, index }) => {
+			const unavailable = () => new TemplateError(TEMPLATE_VALUE, `field not available in row ${index}`, position);
+			const read = (path: ValuePath) => (path.scope === 'row' ? readRow(value, path.segments, unavailable) : resolve(path));
+
+			return evaluateCondition(where, read, position);
+		});
+	}
+
+	if (node.name === 'count') return { number: new Decimal(rows.length), divided: false };
 
 	let result: Result | null = null;
 	let divided = false;
 
-	for (const [index, value] of list.entries()) {
-		const item = evaluate(node.term, resolve, { value, index: index + 1 }, position) as Result;
+	for (const row of rows) {
+		const item = evaluate(node.term, resolve, row, position) as Result;
 
 		divided ||= item.divided;
 
@@ -340,7 +385,7 @@ function total(node: Aggregate, resolve: Resolve, position: TemplatePosition): R
 	}
 
 	if (result === null) return node.name === 'sum' ? { number: new Decimal(0), divided: false } : null;
-	if (node.name === 'avg') return { number: result.number.dividedBy(list.length), divided: true };
+	if (node.name === 'avg') return { number: result.number.dividedBy(rows.length), divided: true };
 
 	return { number: result.number, divided };
 }

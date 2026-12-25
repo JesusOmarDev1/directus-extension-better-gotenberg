@@ -85,7 +85,19 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 ```
 
 - The path must be a list; looping a `null` value fails, so wrap a nullable JSON list in `{{#if}}`.
-- All related items are read (a relation named `_…` stops at the host's limit, 100 by default). Order is as Directus returns it.
+- All related items are read (a relation named `_…` stops at the host's limit, 100 by default). Order is as Directus returns it, unless `sort` is given.
+
+## Filtering and sorting
+
+```html body
+<ul>{{#each $lines where(active == true) sort(-quantity, product)}}<li>{{ @item.product }}</li>{{else}}<li>Nothing active</li>{{/each}}</ul>
+<p>{{sum($lines where(active == true), quantity)}} of {{count $lines}}</p>
+```
+
+- Inside `where` and `sort` a bare name is a field of the row. In `where`, `$field` reads the record and `@item` the enclosing loop's row; `true`, `false`, `null`, `and`, `or` are not field names.
+- `where` takes comparisons with `and` / `or` and calculations, but no total. Guard a nullable relation first: `where(product and product.active == true)`.
+- `sort` takes fields, `-` for descending. Numeric strings compare as numbers, text by `pdf_language`; numbers, then text, then booleans; empty values last either way.
+- Each at most once, any order, with `padTo` (counts the rows that pass). Totals accept `where`, not `sort`.
 
 ## Many-to-many and one nested loop
 

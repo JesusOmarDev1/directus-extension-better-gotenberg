@@ -207,7 +207,8 @@ and `$a-1` names a field called `a-1`.
 `true`, `false` and `null` cannot be calculated.
 
 **Totals.** `sum`, `avg`, `min` and `max` take a list and a calculation for each row;
-`count` takes a list, and may also be written `{{count $lines}}`.
+`count` takes a list, and may also be written `{{count $lines}}`. The list may carry a
+[filter](#filtering-and-sorting).
 
 - The list is `$path`, or `@item.path` inside a loop (`{{sum(@item.lines, qty)}}`).
 - Inside the total, a bare name (`qty`, `product.price`) is a field of the row, also when it is
@@ -387,6 +388,69 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   inside another loop are limited to 100000 per rendered field; above that the document fails
   with `PDF_STUDIO_FIELD_UNAVAILABLE`.
 
+### Filtering and sorting
+
+```html
+{{#each $lines where(active == true) sort(-amount, name)}}[{{ @item.name }}]{{else}}none{{/each}}
+{{#each $lines where(category == $category)}}[{{ @item.name }}]{{/each}}
+{{#each $lines where(product and product.active == true) sort(product.name)}}[{{ @item.product.name }}]{{/each}}
+{{#each $groups}}{{#each @item.lines where(category == @item.id) sort(name)}}[{{ @item.name }}]{{/each}}{{/each}}
+{{money sum($lines where(active == true), amount) "USD"}} / {{count($lines where(active == true))}}
+```
+
+With `category: 'y'`, the lines `{ name: 'b', category: 'x', amount: '9', active: true, product: { name: 'Zed', active: true } }`,
+`{ name: 'a', category: 'y', amount: '10.50', active: false, product: null }` and
+`{ name: 'c', category: 'y', amount: '9.00', active: true, product: { name: 'Ant', active: false } }`,
+and one group `{ id: 'y' }` holding the same lines, the five rows print:
+
+```text
+[b][c]
+[a][c]
+[Zed]
+[a][c]
+$18.00 / 2
+```
+
+- `where(…)` keeps the rows that pass, `sort(…)` orders them. Both are optional, in any order,
+  once each, and combine with `padTo=N`, which counts the rows that pass. `{{else}}` renders
+  when none passes.
+- They work on a copy: the record keeps its order, so one list can be looped twice with
+  different options.
+- All rows are read before filtering, and every field named in `where` or `sort` is requested
+  with the record.
+
+**`where`** takes a condition as in [Comparisons](#comparisons), with `and`, `or` and
+calculations.
+
+- A bare name (`active`, `product.name`, `unit-price`) is a field of the row. `$path` reads the
+  record. `@item` is the row of the enclosing loop, so it works only in a nested loop.
+- `true`, `false`, `null`, `and` and `or` are never field names, and neither is a number. A bare
+  name cannot start with `-`.
+- A calculation may use row fields (`where((qty * price) > 100)`) but no total.
+- A field a row does not have is an error when it is read, and so is a dotted name through a
+  `null` relation. Guard it first: `where(product and product.active == true)` stops at
+  `product` when it is empty.
+- Rows that are bare keys (a relation the user cannot read) or plain values have no fields:
+  naming one is an error.
+
+**`sort`** takes field names separated by commas; `-` in front of a name sorts it descending.
+
+- Later fields break ties; rows that still tie keep the record's order.
+- Numbers and numeric strings compare as exact decimals. Other text follows the collation of the
+  template's `pdf_language` (`en-US` when empty or unknown). ISO dates are text, so they order by
+  date when written the same way; time zones are not converted.
+- Ascending, numbers come before text and text before booleans (`false`, then `true`);
+  descending reverses this.
+- `null`, empty and blank strings are last in both directions.
+- A missing field is an error. So is a list, an object or a non-finite number as a value.
+- `$path` and `@item` cannot be sort fields, and a field whose name starts with `-` cannot be
+  named.
+
+**Totals** take the same `where` after the list, without `sort`:
+`sum($lines where(active == true), qty * price)`, `count($lines where(active == true))`.
+`{{count $lines}}` without parentheses takes no filter. A row number in an error message is the
+row's position in the unfiltered list.
+
 ### Padding a table
 
 ```html
@@ -433,7 +497,9 @@ A template is validated **before any record is read**, so a structural mistake c
 - a marker with no field name (`{{ $ }}`);
 - `{{logo}}`, a format helper or a calculation inside a `<style>` element;
 - an unreadable calculation: a missing space around an operator, unbalanced or too deeply nested
-  parentheses, parentheses around a single value, or a total without its list;
+  parentheses, parentheses around only a field or a number (`($a)`; around a total, as in
+  `(count($lines))`, they are accepted), or a total without its list;
+- an unreadable or repeated `where` or `sort`, including an empty one;
 - an unknown helper name, or a helper with arguments it cannot use (such as a missing or unknown
   currency code);
 - a block that opens or closes a `<style>` element without containing all of it;

@@ -3,6 +3,7 @@ import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
 import { calculate } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
+import { sortRows } from './sort.ts';
 import { parseTemplate } from './syntax.ts';
 import type { EachNode, TemplateNode, ValuePath } from './syntax.ts';
 
@@ -131,9 +132,11 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 
 function renderEach(node: EachNode, scope: Scope): string {
 	const inner: Scope = { ...scope, block: node.block, inLoop: true };
-	const collection = resolveValue(node.path, inner, node);
+	const list = resolveValue(node.path, inner, node);
 
-	if (!Array.isArray(collection)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
+	if (!Array.isArray(list)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
+
+	const collection = arrangeRows(node, list, scope);
 
 	if (collection.length === 0) {
 		// The `else` branch stands where the rows would be, so the padding still follows it.
@@ -152,6 +155,24 @@ function renderEach(node: EachNode, scope: Scope): string {
 	if (node.padTo !== null) html += renderBlank(node, scope, Math.max(0, node.padTo - collection.length));
 
 	return html;
+}
+
+/** The rows a loop prints: those its `where` keeps, in its `sort` order, as a new list. */
+function arrangeRows(node: EachNode, list: unknown[], scope: Scope): unknown[] {
+	const { where, sort } = node;
+	// `$` and `@item` are read around the loop; only a bare name is read from the row.
+	const outer: Scope = { ...scope, block: node.block };
+	const fromRow = (row: unknown, segments: string[]) =>
+		resolveValue({ scope: 'item', segments }, { ...outer, item: row, hasItem: true }, node);
+	const rows = where === null
+		? list
+		: list.filter((row) => evaluateCondition(
+			where,
+			(path) => (path.scope === 'row' ? fromRow(row, path.segments) : resolveValue(path, outer, node)),
+			node,
+		));
+
+	return sort === null ? rows : sortRows(rows, sort, scope.locale, fromRow, node);
 }
 
 function renderBlank(node: EachNode, outer: Scope, count: number): string {

@@ -137,7 +137,7 @@ export function formatValue(
 }
 
 /** An unknown or malformed tag would otherwise format in the server's own language. */
-function usableLocale(locale: string): string {
+export function usableLocale(locale: string): string {
 	try {
 		return Intl.DateTimeFormat.supportedLocalesOf(locale).length > 0 ? locale : 'en-US';
 	} catch {

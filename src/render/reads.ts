@@ -1,4 +1,5 @@
 import { conditionExpressions } from './conditions.ts';
+import type { Condition } from './conditions.ts';
 import type { Expression } from './expression.ts';
 import type { TemplateNode, ValuePath } from './syntax.ts';
 
@@ -16,8 +17,9 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 	// `item` is the path of the enclosing loop; the parser allows `@item` only inside one.
 	const visit = (nodes: readonly TemplateNode[], item: string[]): void => {
-		const read = (path: ValuePath): string[] => {
-			const full = path.scope === 'item' ? [...item, ...path.segments] : path.segments;
+		const read = (path: ValuePath, row: string[] = []): string[] => {
+			const base = path.scope === 'item' ? item : path.scope === 'row' ? row : [];
+			const full = [...base, ...path.segments];
 
 			paths.set(full.join('.'), full);
 
@@ -30,11 +32,11 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 			return list;
 		};
-		// `row` is the list an aggregate is on; its bare names are fields of each row.
+		// `row` is the list a total or a `where` is on; its bare names are fields of each row.
 		const walk = (expression: Expression, row: string[] = []): void => {
 			switch (expression.kind) {
 				case 'path':
-					read(expression.path);
+					read(expression.path, row);
 					break;
 				case 'row':
 					read({ scope: 'root', segments: [...row, ...expression.segments] });
@@ -49,22 +51,29 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 				case 'aggregate': {
 					const list = addList(expression.list);
 
+					if (expression.where !== null) test(expression.where, list);
 					if (expression.term !== null) walk(expression.term, list);
 				}
 			}
+		};
+		const test = (condition: Condition, row: string[] = []): void => {
+			for (const expression of conditionExpressions(condition)) walk(expression, row);
 		};
 
 		for (const node of nodes) {
 			if (node.kind === 'value') walk(node.expression);
 
 			if (node.kind === 'if') {
-				for (const expression of conditionExpressions(node.condition)) walk(expression);
+				test(node.condition);
 				visit(node.consequent, item);
 				visit(node.alternate ?? [], item);
 			}
 
 			if (node.kind === 'each') {
 				const list = addList(node.path);
+
+				if (node.where !== null) test(node.where, list);
+				for (const key of node.sort ?? []) read({ scope: 'row', segments: key.segments }, list);
 
 				visit(node.body, list);
 				visit(node.blank ?? [], item);

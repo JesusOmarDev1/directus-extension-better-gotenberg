@@ -206,6 +206,7 @@ This is a complete template, and the exact fixture the tests render:
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
 | `{{#if $status == "paid" and $total > 0}}…{{/if}}` | Compares values (`== != > >= < <=`, `and`, `or`); see [Comparisons](docs/template-syntax.md#comparisons). |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
+| `{{#each $lines where(active == true) sort(-amount, name)}}…{{/each}}` | Filters and sorts the rows; totals take `where` too. See [Filtering and sorting](docs/template-syntax.md#filtering-and-sorting). |
 | `{{#each $tags}}{{ @item.tags_id.name }}{{/each}}` | Many-to-many: the target's field through the junction. |
 | `{{#each $lines}}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}` | One nested loop; `@item` is the innermost item. |
 | `<tbody>{{#each $lines padTo=4}}<tr>{{ @item.n }}</tr>{{blank}}<tr>-</tr>{{/each}}</tbody>` | Pads the loop: the `{{blank}}` branch renders `4 − items` times after the real rows. |

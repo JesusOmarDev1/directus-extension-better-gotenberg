@@ -105,7 +105,8 @@ Details live in the docs; this page only names them.
 A list a template loops over is read whole, past the host's default row limit of 100, and every
 selected record carries its own. Nothing caps the number of related rows read, so very large
 lists across a large batch cost API memory. Only rows of loops inside another loop are capped
-(100000 per rendered field). A looped relation whose name starts with `_` is still cut at the
+(100000 per rendered field). `where` and `sort` run in memory over the whole list, and rows a
+filter drops do not count toward that cap. A looped relation whose name starts with `_` is still cut at the
 host limit, with no warning.
 
 ## If in doubt

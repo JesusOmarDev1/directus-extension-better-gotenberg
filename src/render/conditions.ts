@@ -1,6 +1,6 @@
 import { toDecimal } from './decimal.ts';
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
-import { CALCULATION, calculate, parseCalculation } from './expression.ts';
+import { CALCULATION, calculate, parseCalculation, rowName } from './expression.ts';
 import type { Expression } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import type { ValuePath } from './syntax.ts';
@@ -8,7 +8,8 @@ import type { ValuePath } from './syntax.ts';
 /**
  * The condition of an `#if` block: a path tested for presence, or comparisons joined by
  * `and` / `or`, where `and` binds tighter. Parentheses hold a calculation (see
- * `expression.ts`), never a group of tests, and nothing is evaluated as code.
+ * `expression.ts`), never a group of tests, and nothing is evaluated as code. The `where`
+ * of a loop or a total takes the same conditions, with bare names as fields of each row.
  */
 export type Operand =
 	| { kind: 'path'; path: ValuePath }
@@ -48,6 +49,25 @@ export function conditionEnd(source: string, from: number): number {
 	return -1;
 }
 
+/** A quoted string, skipped whole, or a parenthesis. */
+const PAREN_OR_STRING = /"[^"\r\n]*"|'[^'\r\n]*'|[()"']/g;
+
+/** Where the `)` closing the `(` at `open` is, or -1. */
+export function closingParen(source: string, open: number): number {
+	const scan = new RegExp(PAREN_OR_STRING);
+	let depth = 0;
+
+	scan.lastIndex = open;
+
+	for (let match = scan.exec(source); match !== null; match = scan.exec(source)) {
+		if (match[0] === '"' || match[0] === "'") return -1;
+		if (match[0] === '(') depth += 1;
+		if (match[0] === ')' && --depth === 0) return match.index;
+	}
+
+	return -1;
+}
+
 type Token = {
 	quoted: string | null;
 	operator: Operator | null;
@@ -66,15 +86,44 @@ export function parseCondition(
 	readPath: (text: string) => ValuePath,
 	position: TemplatePosition,
 ): Condition {
+	return readCondition(decodeEntities(source), readPath, position, false);
+}
+
+/** The condition of a `where(…)`, from text whose entities are already decoded. */
+export function parseFilter(
+	source: string,
+	readPath: (text: string) => ValuePath,
+	position: TemplatePosition,
+): Condition {
+	const rowPath = (word: string): ValuePath => {
+		if (word.startsWith('$') || word === '@item' || word.startsWith('@item.')) return readPath(word);
+
+		const segments = word === 'and' || word === 'or' ? null : rowName(word);
+
+		if (segments === null) throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
+
+		return { scope: 'row', segments };
+	};
+
+	return readCondition(source, rowPath, position, true);
+}
+
+function readCondition(
+	source: string,
+	readPath: (text: string) => ValuePath,
+	position: TemplatePosition,
+	filter: boolean,
+): Condition {
 	const fail = () => new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
-	const text = decodeEntities(source).trim();
+	const text = source.trim();
 	const tokens: Token[] = [];
 
 	for (let at = 0; at < text.length; at = TOKEN.lastIndex) {
 		CALCULATION.lastIndex = at;
 
 		if (CALCULATION.test(text)) {
-			const { expression, end } = parseCalculation(text, at, readPath, position);
+			// The paths of a calculation are `$` and `@item`; its bare names are row fields.
+			const { expression, end } = parseCalculation(text, at, readPath, position, filter ? 'where cannot hold a total' : null);
 
 			tokens.push({ quoted: null, operator: null, word: null, calculation: expression });
 			TOKEN.lastIndex = end;
