@@ -1,13 +1,9 @@
-import { composeDocument, pageSheetCss, pageSheetFromCss } from '../generate/document.ts';
-import { fieldUnavailable, recordUnreadable } from '../generate/diagnostics.ts';
 import { generate, uniqueIds } from '../generate/pipeline.ts';
-import { loadTemplate, loadTheme } from '../generate/template.ts';
-import { renderTemplate } from '../render/index.ts';
+import { previewHtml } from '../generate/record.ts';
 import { ERROR_CODES, PDF_STUDIO_CODES, PdfStudioError, notReady } from '../shared/errors.ts';
 import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid, type InvalidRequestKey } from './diagnostics.ts';
-import type { ComposedDocument } from '../generate/document.ts';
 import type { GenerateDependencies } from '../generate/pipeline.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
 
@@ -97,53 +93,7 @@ export async function previewRecord(
 	const collection = required(request.collection, 'request.invalid.preview_collection', requester.locale);
 	const id = required(request.id, 'request.invalid.preview_id', requester.locale);
 
-	const template = await loadTemplate(data, {
-		collection,
-		templateId: request.templateId ?? null,
-		locale: requester.locale,
-	});
-	const theme = await loadTheme(data, template.theme, requester.locale);
-	const rows = await data.readRecords(collection, [id]);
-	const record = rows[0];
-
-	if (record === null || record === undefined) throw recordUnreadable(1, [id], requester.locale);
-
-	// The preview renders the body inside a page-sized sheet (S40): the header/footer
-	// shells are print-only fixed geometry the flowed sheet cannot reproduce, so the
-	// preview composes body markup only. Their field markers still render (and a broken
-	// header still fails the run), or a record that satisfies the body would ship a PDF
-	// with a header the preview hid.
-	let rendered: string;
-	let header: string | null;
-	let footer: string | null;
-
-	// The header/footer markers must still render: a record that satisfies the body but
-	// breaks a header must fail the preview the same way the PDF run would (S40).
-	const logo = template.logo?.dataUri ?? null;
-
-	try {
-		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record, { logo });
-		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record, { logo });
-		rendered = renderTemplate(template.html, record, { logo });
-	} catch (error) {
-		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), requester.locale);
-	}
-
-	// The shells are print-only fixed geometry; the flowed sheet composes the body only.
-	void header;
-	void footer;
-
-	const composed = composeDocument({
-		renderedHtml: rendered,
-		headerHtml: header,
-		footerHtml: footer,
-		templateCss: template.css,
-		themeCss: theme?.css ?? null,
-		language: template.language,
-		locale: requester.locale,
-	});
-
-	return { html: previewPageSheet(composed, template.css) };
+	return { html: await previewHtml({ collection, id, templateId: request.templateId, locale: requester.locale }, data) };
 }
 
 export type DocumentRequest = {
@@ -323,48 +273,4 @@ function required(value: unknown, key: InvalidRequestKey, locale?: string | null
 	if (text === '') throw requestInvalid(key, locale);
 
 	return text;
-}
-
-/**
- * Sizes the preview to the real print page (S40).
- *
- * A browser document is responsive by default, but the PDF is not: it is whatever the
- * `@page` rule names (A4 portrait and 12mm by default). The preview therefore wraps the
- * flowed content in one `.pdf-studio-page` sheet with the page's own width, minimum
- * height and padding, centered on a neutral viewer canvas like a paper viewer would.
- * The fixed header/footer shells stay outside the sheet: their print geometry lives in
- * `global.css`, which the browser cannot reproduce in a flowed preview anyway.
- */
-function previewPageSheet(document: ComposedDocument, templateCss: string | null): string {
-	const sheet = pageSheetFromCss(templateCss);
-	const content = inlineStylesheets(document);
-	const style = `<style data-asset="preview-sheet.css">\n${pageSheetCss(sheet).replace(/<\/style/gi, '<\\/style')}\n</style>`;
-
-	// The composed document opens `<body>` and flows header/footer/content; the sheet wraps
-	// the flow, and the viewer rules style the html/body around it.
-	const opened = content.replace('<body>', () => `<body>\n${style}\n<div class="pdf-studio-page">`);
-	const closed = opened.replace('</body>', () => `</div>\n</body>`);
-
-	return closed;
-}
-
-/**
- * Turns the composed document's stylesheet links into inline `style` elements.
- *
- * Composition addresses its stylesheets by the names the converter serves them under,
- * which a browser cannot resolve: the preview would lose every style. The stylesheets
- * are the ones composition already validated, and `</style` is escaped so a stylesheet
- * cannot end the element early.
- */
-function inlineStylesheets(document: ComposedDocument): string {
-	let html = document.html;
-
-	for (const asset of document.assets) {
-		const link = `<link rel="stylesheet" href="${asset.name}">`;
-		const style = `<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`;
-
-		html = html.replace(link, () => style);
-	}
-
-	return html;
 }

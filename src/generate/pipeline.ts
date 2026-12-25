@@ -1,20 +1,19 @@
 import { activePasses } from '../shared/passes.ts';
-import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
 import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS, MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS } from '../shared/limits.ts';
 import { t } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
-import { batchTooLarge, batchTooLargePdf, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
+import { batchTooLarge, batchTooLargePdf, noRecords, recordUnreadable } from './diagnostics.ts';
 import { createDocumentComposer } from './document.ts';
 import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
 import { abortError, createSlots } from './slots.ts';
+import { createRecordRenderer } from './record.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
 import type { FsPort } from './fonts.ts';
-import type { CompiledTemplate } from '../render/index.ts';
 import type { DataPort, GenerateResult, RecordRow } from './types.ts';
 import type { HttpPort } from './gotenberg.ts';
 
@@ -112,31 +111,11 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
-	const compiled: { body: CompiledTemplate; header: CompiledTemplate | null; footer: CompiledTemplate | null } = {
-		body: compileTemplate(template.html),
-		header: template.headerHtml === null ? null : compileTemplate(template.headerHtml),
-		footer: template.footerHtml === null ? null : compileTemplate(template.footerHtml),
-	};
-
-	const logo = template.logo?.dataUri ?? null;
-
+	const renderRecord = createRecordRenderer(template, { locale });
 	const rendered = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
-		const render = (nodes: CompiledTemplate): string => {
-			try {
-				return renderCompiledTemplate(nodes, record, { logo });
-			} catch (error) {
-				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
-			}
-		};
 
-		return {
-			label: `record ${recordIdentifier}`,
-			renderedHtml: render(compiled.body),
-			// A header or footer is optional and never blocks a run when it is empty (S10).
-			headerHtml: compiled.header === null ? null : render(compiled.header),
-			footerHtml: compiled.footer === null ? null : render(compiled.footer),
-		};
+		return { label: `record ${recordIdentifier}`, ...renderRecord(record, recordIdentifier) };
 	});
 
 	const themeCss = theme?.css ?? null;

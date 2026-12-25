@@ -59,10 +59,10 @@ Optional variables and mounts are in [Installation](installation.md).
 | --- | --- |
 | `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion. |
 | `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
-| `src/generate/` | Template and theme loading, pipeline, document composition, Gotenberg, ZIP, naming. |
+| `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
 | `src/interface/`, `src/layout/`, `src/collection-template/` | Studio entries. |
-| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness. |
+| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness, the Studio download (`http/download.ts`) and toast (`notify.ts`). |
 
 Boundary rules are in [.agents/rules/architecture.md](../.agents/rules/architecture.md).
 
