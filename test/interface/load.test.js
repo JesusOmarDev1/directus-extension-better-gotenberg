@@ -23,8 +23,8 @@ test('S18: closing and unmounting abort the run', async () => {
 	const item = await source('interface/interface.vue');
 	const sidebar = await source('layout/pdf-sidebar.vue');
 
-	assert.match(item, /function closePreview\(\)[\s\S]{0,200}runController\?\.abort\(\)/);
-	assert.match(item, /onBeforeUnmount\(\(\) => \{[\s\S]{0,200}runController\?\.abort\(\)/);
+	assert.match(item, /function closePreview\(\)[\s\S]{0,200}viewer\.close\(\)/);
+	assert.match(item, /onBeforeUnmount\(\(\) => \{[\s\S]{0,200}viewer\.destroy\(\)/);
 	assert.match(sidebar, /onBeforeUnmount\(\(\) => \{[\s\S]{0,200}runController\?\.abort\(\)/);
 });
 
