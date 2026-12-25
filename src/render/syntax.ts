@@ -25,8 +25,8 @@ export type TextNode = { kind: 'text'; value: string };
 export type ValueNode = {
 	kind: 'value';
 	path: ValuePath;
-	/** The marker sits inside a `<style>` element, so its value is escaped as CSS (S3). */
-	css: boolean;
+	/** Inside `<style>` (S3): CSS code, or `text` for a CSS string or comment; `null` outside. */
+	css: 'code' | 'text' | null;
 	line: number;
 	column: number;
 };
@@ -97,6 +97,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 	let inStyle = false;
 	let opensStyle = false;
 	let commentEnd = 0;
+	// The open CSS string's quote or `/*` inside the current <style>, `null` in code.
+	let cssText: string | null = null;
 
 	const startsAt = (pattern: RegExp, index: number): boolean => {
 		pattern.lastIndex = index;
@@ -312,7 +314,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		current.push({
 			kind: 'value',
 			path: readPath(marker, position),
-			css: inStyle,
+			css: inStyle ? (cssText === null ? 'code' : 'text') : null,
 			line: position.line,
 			column: position.column,
 		});
@@ -338,6 +340,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			} else if (char === '>') {
 				inTag = false;
 				inStyle = opensStyle;
+				cssText = null;
 				opensStyle = false;
 			}
 
@@ -356,6 +359,28 @@ export function parseTemplate(source: string): TemplateNode[] {
 			textStart = close + 2;
 			cursor = close + 2;
 			continue;
+		}
+
+		if (inStyle && char !== '<') {
+			const next = source[cursor + 1];
+
+			if (cssText === '/*') {
+				if (char === '*' && next === '/') {
+					cssText = null;
+					cursor += 1;
+				}
+			} else if (char === '\\') {
+				// An escaped character; a marker or a tag after the backslash is still read.
+				if (next !== '{' && next !== '<') cursor += next === '\r' && source[cursor + 2] === '\n' ? 2 : 1;
+			} else if (cssText !== null) {
+				// An unescaped newline ends a CSS string too.
+				if (char === cssText || /[\n\r\f]/.test(char)) cssText = null;
+			} else if (char === '"' || char === "'") {
+				cssText = char;
+			} else if (char === '/' && next === '*') {
+				cssText = '/*';
+				cursor += 1;
+			}
 		}
 
 		if (char === '<') {

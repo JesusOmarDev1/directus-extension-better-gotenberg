@@ -65,3 +65,27 @@ test('S3: a block cannot open or close a <style> element', () => {
 test('S3: markers stay rejected in style attributes', () => {
 	assert.throws(() => validateTemplate('<p style="color:{{ $c }}">x</p>'), /inside HTML attributes/);
 });
+
+test('S3: a value in CSS code that cannot break out prints verbatim', () => {
+	for (const value of ['12px/1.5 Georgia', '1 / 2', 'translate(10px, 5px)', '"Helvetica Neue", Arial']) {
+		// The quotes, escapes and comments before the marker are all closed, so it sits in code.
+		const before = '<style>/* it\'s */.a::after{content:"\\"/*"}.b{x:';
+
+		assert.equal(css(`${before}{{ $c }}}</style>`, value), `${before}${value}}</style>`);
+	}
+});
+
+test('S3: a value that could break out of CSS code is escaped', () => {
+	for (const value of ['red} body{display:none', 'a; color:red', 'x) ', ')x(', '[x', '"x', "a'", 'a\nb', 'a /* b', 'a */ b', '@x y', 'a\\ b']) {
+		assert.doesNotMatch(css('<style>.a{x:{{ $c }}}</style>', value), /x:[^\\]*\}<\/style>/, value);
+	}
+});
+
+test('S3: a value in a CSS string or comment is escaped even when safe in code', () => {
+	for (const [open, close] of [['content:"', '"'], ["content:'\\' ", "'"], ['/* ', ' */']]) {
+		assert.equal(
+			css(`<style>.a{${open}{{ $c }}${close}}</style>`, 'a "b"'),
+			`<style>.a{${open}a\\20 \\22 b\\22 ${close}}</style>`,
+		);
+	}
+});

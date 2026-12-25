@@ -84,9 +84,11 @@ Example:
 <style>h1 { color: {{ $color }}; } h1::after { content: "{{ $note }}"; }</style>
 ```
 
-- A hex color, an `rgb()`/`hsl()`/`hwb()`/`lab()`/`lch()`/`oklab()`/`oklch()` color, a number
-  with an optional unit, a plain word, or a space-separated list of these (`1px solid #000`)
-  prints as written.
+- Outside a string or comment, a value prints as written (`12px/1.5 Georgia`,
+  `"Helvetica Neue", Arial`) unless it has ``{ } ; < > \ ` @``, a newline, `/*`, `*/`, an
+  unpaired quote or unbalanced parentheses or brackets.
+- Inside a string or comment, only a color, a number with an optional unit, a plain word, or a
+  list of these (`1px solid #000`) prints as written.
 - Any other value is written with CSS escapes, so it cannot add a declaration or a rule. Inside
   a quoted string it reads as the original text (`O'Brien & <x>`); outside one it is a single
   inert name.
