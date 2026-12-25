@@ -1190,3 +1190,84 @@ test('S32: batch ceiling trusts validated batch_size and falls back only when ab
 	assert.equal((await run(5, 6)).code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 	for (const invalid of [0, 1.5, 101]) assert.equal((await run(invalid, 1)).code, 'PDF_STUDIO_SETTINGS_INVALID');
 });
+
+/** Conversions answer at once; merges are held until the test releases them, and honor abort. */
+function heldMerges() {
+	const held = [];
+	const state = { merges: 0, running: 0, peak: 0 };
+	const answer = (bytes) => ({ status: 200, ok: true, traceId: null, bytes, message: '' });
+	const http = async ({ url, signal }) => {
+		if (!url.endsWith('/forms/pdf/pipe')) return answer(pdfBytes('one'));
+
+		state.merges += 1;
+		state.running += 1;
+		state.peak = Math.max(state.peak, state.running);
+
+		try {
+			await new Promise((resolve, reject) => {
+				held.push(resolve);
+				signal?.addEventListener('abort', () => reject(abortError()), { once: true });
+			});
+		} finally {
+			state.running -= 1;
+		}
+
+		return answer(pdfBytes('merged'));
+	};
+
+	return { http, held, state };
+}
+
+function mergeRun(http, signal) {
+	const data = dataWithTheme({ templatesForCollection: [TEMPLATE], records: [{ id: 'r1', title: 'a' }, { id: 'r2', title: 'b' }] });
+
+	return generate({ collection: 'invoices', ids: ['r1', 'r2'], output: 'merged' }, { data, http, signal });
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+async function releaseAll(engine, runs) {
+	let done = false;
+	const all = Promise.all(runs).finally(() => { done = true; });
+
+	while (!done) {
+		await new Promise((resolve) => setImmediate(resolve));
+		engine.held.shift()?.();
+	}
+
+	return all;
+}
+
+test('S17: two merges run at once, eight wait and the next is refused as busy', async () => {
+	const engine = heldMerges();
+	const runs = Array.from({ length: 12 }, () => mergeRun(engine.http).then(() => 'ok', (error) => `${error.code} ${error.name}`));
+
+	await pause();
+	assert.equal(engine.state.merges, 2);
+
+	const results = await releaseAll(engine, runs);
+	assert.equal(engine.state.peak, 2);
+	assert.equal(engine.state.merges, 10);
+	assert.equal(results.filter((value) => value === 'ok').length, 10);
+	assert.deepEqual(
+		results.filter((value) => value !== 'ok'),
+		Array(2).fill('PDF_STUDIO_ENGINE_BUSY PdfStudioError [engine:merge queue full]'),
+	);
+});
+
+test('S17: a merge cancelled while waiting sends no request and holds no place', async () => {
+	const engine = heldMerges();
+	const runs = [mergeRun(engine.http), mergeRun(engine.http)];
+	const controller = new AbortController();
+
+	await pause();
+	const cancelled = assert.rejects(mergeRun(engine.http, controller.signal), { name: 'AbortError' });
+	await pause();
+	controller.abort();
+	await cancelled;
+	assert.equal(engine.state.merges, 2);
+
+	runs.push(mergeRun(engine.http));
+	await releaseAll(engine, runs);
+	assert.equal(engine.state.merges, 3);
+});

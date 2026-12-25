@@ -1334,8 +1334,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Enter a whole number of seconds from 1 to 300, or leave the field empty to use 30.',
 	],
 	'pdf_studio.field.settings.gotenberg_url.validation': [
-		'Escribe la URL completa, empezando con http:// o https://. Ejemplo: http://gotenberg:3000',
-		'Enter the full URL, starting with http:// or https://. Example: http://gotenberg:3000',
+		'Escribe la URL completa, empezando con http:// o https://, sin usuario ni contraseña. Ejemplo: http://gotenberg:3000',
+		'Enter the full URL, starting with http:// or https://, without a user name or password. Example: http://gotenberg:3000',
 	],
 	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
 	'pdf_studio.field.settings.color_mode.color': ['Color', 'Color'],
@@ -1377,6 +1377,8 @@ export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TR
  * while it still holds exactly this text, so operator wording is never replaced.
  */
 export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
+	{ key: 'pdf_studio.field.settings.gotenberg_url.validation', language: ES_MX, value: 'Escribe la URL completa, empezando con http:// o https://. Ejemplo: http://gotenberg:3000' },
+	{ key: 'pdf_studio.field.settings.gotenberg_url.validation', language: EN_US, value: 'Enter the full URL, starting with http:// or https://. Example: http://gotenberg:3000' },
 	{ key: 'pdf_studio.field.settings.color_mode.gray', language: ES_MX, value: 'Blanco/Negro' },
 	{ key: 'pdf_studio.field.settings.color_mode.gray', language: EN_US, value: 'White/Black' },
 	{ key: 'pdf_studio.field.settings.color_mode.note', language: ES_MX, value: 'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.' },
@@ -1386,6 +1388,10 @@ export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
 	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: ES_MX, value: 'Segundos que puede tardar una conversión individual en Gotenberg.' },
 	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: EN_US, value: 'Seconds a single Gotenberg conversion may take.' },
 ];
+
+function urlRule(pattern: string): Record<string, unknown> {
+	return { _and: [{ gotenberg_url: { _regex: pattern } }] };
+}
 
 function tr(key: string): string {
 	if (!(key in TRANSLATION_TEXT)) throw new Error(`missing translation seed for ${key}`);
@@ -1748,7 +1754,9 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				nullable: false,
 				searchable: false,
 				note: tr('pdf_studio.field.settings.gotenberg_url.note'),
-				validation: { _and: [{ gotenberg_url: { _regex: '^https?://[^\\s/]+' } }] },
+				// The host excludes `@` and `:`, so a user name or password cannot be saved.
+				validation: urlRule('^https?://([^\\s/?#@:\\[\\]]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{0,5})?([/?#].*)?\\s*$'),
+				retiredValidation: urlRule('^https?://[^\\s/]+'),
 				validationMessage: tr('pdf_studio.field.settings.gotenberg_url.validation'),
 				translations: fieldTranslation('URL de Gotenberg'),
 			},

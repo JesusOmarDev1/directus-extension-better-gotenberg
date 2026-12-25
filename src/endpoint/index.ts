@@ -3,7 +3,6 @@ import { defineEndpoint } from '@directus/extensions-sdk';
 
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
-import { renderThumbnail } from '../generate/thumbnail.ts';
 import { createAccountableDataPort } from '../generate/accountable.ts';
 import { requestInvalid, unidentifiedRequest } from './diagnostics.ts';
 import {
@@ -29,12 +28,11 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * already resolved for the request. No content role needs a permission over
  * `directus_flows` (L7, L8).
  *
- * Four routes, one response shape each:
+ * Three routes, one response shape each:
  *
  * | Route                                  | Answer                                        |
  * | -------------------------------------- | --------------------------------------------- |
  * | `GET /preview/:collection/:id`          | `text/html; charset=utf-8`, one record.        |
- * | `GET /thumbnail/:templateId`            | `image/jpeg`, an approximate template image.   |
  * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
  *
@@ -154,51 +152,6 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			response.end(result.html);
 		} catch (error) {
 			fail(response, error, requester.locale, log);
-		}
-	});
-
-	router.get('/thumbnail/:id', async (request: Request & RequestLike, response: Response) => {
-		const controller = new AbortController();
-		const stopWatching = watchDisconnect(request, response, () => controller.abort());
-
-		const requester = requesterFor(request);
-
-		try {
-			assertReady(requester);
-
-			const id = text(request.params?.id);
-
-			if (!/^[1-9][0-9]*$/.test(id)) throw requestInvalid('request.invalid.template');
-
-			const image = await renderThumbnail(
-				{ templateId: id },
-				{ data: dataFor(request), http, fonts, signal: controller.signal },
-			);
-
-			if (controller.signal.aborted || isDestroyed(response)) return;
-
-			// Stored by the browser but revalidated every time, after the permission checks.
-			response.setHeader('ETag', image.etag);
-			response.setHeader('Cache-Control', 'private, no-cache');
-
-			if (headerValue(request.headers, 'If-None-Match') === image.etag) {
-				response.status(304);
-				response.end();
-
-				return;
-			}
-
-			response.status(200);
-			response.setHeader('Content-Type', image.contentType);
-			response.setHeader('Content-Length', String(image.bytes.byteLength));
-			response.setHeader('X-Content-Type-Options', 'nosniff');
-			response.end(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength));
-		} catch (error) {
-			if (controller.signal.aborted || isDestroyed(response)) return;
-
-			fail(response, error, requester.locale, log);
-		} finally {
-			stopWatching();
 		}
 	});
 

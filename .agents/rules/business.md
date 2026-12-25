@@ -91,7 +91,7 @@ collection of the requested records.
   `template.css`, then `fonts.css` when fonts are delivered. Later wins in a cascade, so the order
   is the override policy.
 - **A full-HTML template is a usage error to document, not a mode to support.** Its `<html>`,
-  `<head>` and `<body>` end up nested inside PDF Studio's wrapper. Do not add a "full document"
+  `<head>` and `<body>` wrappers are dropped and the content is flattened into PDF Studio's wrapper. Do not add a "full document"
   toggle to make that shape work.
 - **The header and footer are composed inside the one `index.html`**, not sent as the engine's
   separate header/footer parts, so a run stays one conversion per record and `@page` margins keep
@@ -144,7 +144,7 @@ collection of the requested records.
   unlicensed instance, so that read exposes every flow on the instance and lets the role trigger
   all of them. There is no Flow operation: editors use the endpoint through the item interface and
   the collection sidebar. Do not add a Flow path by granting the permission.
-- **Generation reads `pdf_settings` as system.** Only operators managing the optional Advanced
+- **Generation reads `pdf_settings` as system.** Only operators managing the optional **PDF settings**
   panel need direct read/update access.
 - **The template assignment is configuration, read as system.** Generation reads
   `directus_collections.pdf_studio_template` beside `pdf_settings`, so no editor needs access to

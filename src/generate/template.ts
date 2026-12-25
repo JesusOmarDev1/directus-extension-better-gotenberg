@@ -89,7 +89,7 @@ export async function loadTemplate(data: DataPort, input: LoadTemplateInput): Pr
 }
 
 /** A template that already was read with the caller's permissions, validated and with its logo. */
-export async function withLogo(data: DataPort, template: TemplateRow): Promise<LoadedTemplate> {
+async function withLogo(data: DataPort, template: TemplateRow): Promise<LoadedTemplate> {
 	const base = validated(template);
 	// The logo belongs to the template configuration: it is validated on every request
 	// even when the markup has no {{logo}} marker, and reused by all paths and records.

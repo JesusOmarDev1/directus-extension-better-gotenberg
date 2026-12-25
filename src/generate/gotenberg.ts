@@ -147,48 +147,6 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 	});
 }
 
-export type ScreenshotInput = {
-	http: HttpPort;
-	baseUrl: string;
-	timeoutMs: number;
-	html: string;
-	assets: readonly DocumentAsset[];
-	fonts?: readonly FontFile[] | null;
-	/** The viewport, in CSS pixels; the image is clipped to it. */
-	width: number;
-	height: number;
-	signal?: AbortSignal;
-};
-
-/** Takes one JPEG of a composed document through the engine's screenshot route (S31). */
-export async function screenshotHtml(input: ScreenshotInput): Promise<Uint8Array> {
-	const fonts = input.fonts ?? [];
-	const names = [{ name: 'index.html' }, ...input.assets, ...fonts].map((part) => ({ name: part.name }));
-
-	assertGotenbergConvertRequest(names);
-
-	const form = new FormData();
-
-	form.append('files', new Blob([input.html], { type: 'text/html' }), 'index.html');
-	for (const asset of input.assets) form.append('files', new Blob([asset.text], { type: asset.contentType }), asset.name);
-	for (const font of fonts) form.append('files', new Blob([exactBuffer(font.bytes)], { type: font.contentType }), font.name);
-	form.append('format', 'jpeg');
-	form.append('quality', '80');
-	form.append('width', String(input.width));
-	form.append('height', String(input.height));
-	form.append('clip', 'true');
-
-	return post({
-		http: input.http,
-		url: `${input.baseUrl}/forms/chromium/screenshot/html`,
-		form,
-		timeoutMs: input.timeoutMs,
-		label: 'the thumbnail',
-		signal: input.signal,
-		accepts: isJpeg,
-	});
-}
-
 export type MergeInput = {
 	http: HttpPort;
 	baseUrl: string;
@@ -238,8 +196,6 @@ type PostInput = {
 	label: string;
 	signal?: AbortSignal;
 	secret?: boolean;
-	/** Recognizes the expected answer body; a PDF unless said otherwise. */
-	accepts?: (bytes: Uint8Array) => boolean;
 	/** The diagnostic for an answer over the size bound, when it is not an engine failure. */
 	tooLarge?: () => Error;
 };
@@ -271,7 +227,7 @@ async function post(input: PostInput): Promise<Uint8Array> {
 			throw engineFailed(describeRejection(input.secret ? { ...response, message: '' } : response, input.label));
 		}
 
-		if (!(input.accepts ?? isPdf)(response.bytes)) {
+		if (!isPdf(response.bytes)) {
 			throw engineFailed(
 				`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
 			);
@@ -366,10 +322,6 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
  */
 function exactBuffer(bytes: Uint8Array): ArrayBuffer {
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-}
-
-function isJpeg(bytes: Uint8Array): boolean {
-	return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
 function isPdf(bytes: Uint8Array): boolean {

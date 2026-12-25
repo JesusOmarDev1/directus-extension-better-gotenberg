@@ -86,6 +86,8 @@ export type DesiredField = {
 	/** Directus field validation; an existing rule and message are the operator's. */
 	validation?: Record<string, unknown>;
 	validationMessage?: string | null;
+	/** A rule an earlier release seeded; a field still holding exactly it takes the new one. */
+	retiredValidation?: Record<string, unknown>;
 	options?: Record<string, unknown>;
 	special?: readonly string[];
 	/** Seeded note for a new field; an existing field keeps the operator's note. */

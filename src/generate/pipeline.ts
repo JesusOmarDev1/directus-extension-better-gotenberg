@@ -1,6 +1,6 @@
 import { optimizeStage } from '../shared/passes.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
-import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS, MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS } from '../shared/limits.ts';
+import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
 import { wording } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
 import {
@@ -16,7 +16,7 @@ import { createDocumentComposer } from './document.ts';
 import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
-import { abortError, createSlots } from './slots.ts';
+import { abortError, withConversionSlot, withMergeSlot } from './slots.ts';
 import { createRecordRenderer } from './record.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
@@ -69,8 +69,6 @@ export type FontsDependencies = {
 	/** The directory to scan; `fonts` by default. */
 	root?: string;
 };
-
-const withConversionSlot = createSlots(MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS, 'conversion queue full');
 
 export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
 	const collection = request.collection.trim();
@@ -222,14 +220,14 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	if (request.output === 'merged') {
 		const filename = documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/pdf' });
-		const merged = await mergePdfs({
+		const merged = await withMergeSlot(dependencies.signal, () => mergePdfs({
 			http: dependencies.http,
 			baseUrl,
 			timeoutMs,
 			files,
 			stages: JSON.stringify(mergeStages(quality, pdfTitle(filename))),
 			signal: dependencies.signal,
-		});
+		}));
 
 		return {
 			bytes: merged,

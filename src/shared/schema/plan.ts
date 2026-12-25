@@ -205,7 +205,7 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 		translations,
 		...(conditions !== undefined ? { conditions } : {}),
 		...(desired.validation ? {
-			validation: existing.validation ?? desired.validation,
+			validation: keepsValidation(desired, existing) ? existing.validation as Record<string, unknown> : desired.validation,
 			validationMessage: existing.validationMessage ?? (existing.validation ? null : desired.validationMessage),
 		} : {}),
 		searchable: desired.searchable ?? existing.searchable,
@@ -267,6 +267,11 @@ function systemFieldUpdateFor(collection: string, desired: DesiredField, existin
 /** Whether an owned field carries an interface the operator chose over the bundle's (S14). */
 function keepsInterface(desired: DesiredField, existing: FieldSnapshot): boolean {
 	return existing.interface !== desired.interface && !(desired.retiredInterface && existing.interface === desired.retiredInterface);
+}
+
+/** Whether the field carries a rule of the operator's own, which is never replaced. */
+function keepsValidation(desired: DesiredField, existing: FieldSnapshot): boolean {
+	return Boolean(existing.validation) && !(desired.retiredValidation && sameJson(existing.validation, desired.retiredValidation));
 }
 
 /** Operator options win over choices by value; other named options stay bundle-owned (S13). */

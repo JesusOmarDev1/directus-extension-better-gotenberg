@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 
 import { requestItemDocument } from '../../src/interface/actions.ts';
 import { requestCollectionDocument } from '../../src/layout/actions.ts';
-import { createThumbnailStore } from '../../src/collection-template/thumbnails.ts';
 import { validateTemplate } from '../../src/render/index.ts';
 
 const source = (path) => readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8');
@@ -26,40 +25,6 @@ test('S18: closing and unmounting abort the run', async () => {
 	assert.match(item, /function closePreview\(\)[\s\S]{0,200}viewer\.close\(\)/);
 	assert.match(item, /onBeforeUnmount\(\(\) => \{[\s\S]{0,200}viewer\.destroy\(\)/);
 	assert.match(sidebar, /onBeforeUnmount\(\(\) => \{[\s\S]{0,200}runController\?\.abort\(\)/);
-});
-
-test('S22: release aborts in-flight thumbnails, revokes the rest and keeps the chosen one', async () => {
-	const signals = new Map();
-	const revoked = [];
-	const states = {};
-	const api = {
-		get(url, config) {
-			const id = Number(url.split('/').pop());
-			signals.set(id, config.signal);
-
-			return id > 2
-				? new Promise((resolve, reject) => config.signal.addEventListener('abort', reject))
-				: Promise.resolve({ data: id });
-		},
-	};
-	const urls = { createObjectURL: (id) => `url:${id}`, revokeObjectURL: (url) => revoked.push(url) };
-	const store = createThumbnailStore(api, urls, (id, state) => { states[id] = state; });
-
-	await store.load([1, 2]);
-	void store.load([3]);
-	store.release([1]);
-	assert.equal(signals.get(3).aborted, true);
-	assert.deepEqual(revoked, ['url:2']);
-	await store.load([1]);
-	assert.equal(states[1].url, 'url:1');
-});
-
-test('S22: the picker loads a card when it becomes visible and releases on close', async () => {
-	const picker = await source('collection-template/index.vue');
-
-	assert.match(picker, /new IntersectionObserver/);
-	assert.doesNotMatch(picker, /store\.load\(ids\.value\)/);
-	assert.match(picker, /watch\(open,[\s\S]{0,300}forget\(chosen\)/);
 });
 
 test('S23: a render that never settles stops blocking the next one', async () => {

@@ -122,7 +122,8 @@ therefore be unique across family directories.
 The variable name is `--font-` plus the directory name, unchanged otherwise. It exists only
 while that family ships with the request, which is why a consumer writes
 `var(--font-inter, "Inter")`: the fallback keeps the declaration valid when the family is absent,
-and the variable lets an operator remap the family from theme CSS without editing a preset.
+but a theme cannot remap a delivered family by redeclaring the variable: `fonts.css` is linked
+later and redefines it on `:root`.
 
 ## Page geometry (`@page`)
 
@@ -173,7 +174,7 @@ Page counters ("page X of Y") are not available in this cycle.
 | --- | --- | --- |
 | Custom properties | `--pdf-<role>`, on `:root` only | The bundle's theme contract. `--pdf-` is reserved for it: never repurpose one of these names for a value a preset does not set. |
 | Wrapper classes | `pdf-studio-<part>` | Emitted by the shell: `pdf-studio-header`, `pdf-studio-footer`. Do not reuse them for template content. |
-| Utility classes | `go-<purpose>` | Reserved prefix for utility classes in this repository's own CSS (`go-stack`, `go-row`, `go-muted`). No utility class ships in this cycle — `src/` contains none — so the prefix only reserves the namespace. |
+| Utility classes | `pdf-<purpose>` | Prefix of the Studio UI utility classes in `src/styles/globals.css`, so the injected stylesheet cannot collide with Directus Studio. |
 
 Use English class names. Apart from `.pdf-note`, `.pdf-status` and `.pdf-total`, template
 content classes belong to the template author, not to the shipped themes.
@@ -206,8 +207,8 @@ link instead of sending an empty file. `fonts.css` follows all three, and carrie
 ## Fonts
 
 The bundle never fetches a font at runtime: the engine gets what the request carries, and remote
-references are refused. The operator's font files are scanned once per generation request and
-sent as binary parts beside `fonts.css`, so a family is delivered with the document rather than
+references are refused. The operator's font files are scanned once per generation request, and
+the families the CSS or markup names are sent as binary parts beside `fonts.css`, so a family is delivered with the document rather than
 installed into the engine. The layout, the naming rules and the `--font-*` contract are in
 [fonts/README.md](fonts/README.md).
 
@@ -216,4 +217,4 @@ installed into the engine. The layout, the naming rules and the `--font-*` contr
 Markup is output as written, so a template author cannot inject a script even by rendering a
 field: field values are escaped, `<script>` elements and inline `on*` handlers are stripped,
 and every reference is resolved against the assets the request sends — a remote URL, or a local
-file that is not one of those three stylesheets, fails the generation instead of being loaded.
+file that is not one of those three stylesheets, `fonts.css` or a delivered font file, fails the generation instead of being loaded.

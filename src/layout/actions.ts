@@ -259,7 +259,8 @@ export async function saveAdvancedSettings(
 export function advancedSettingsForm(state: AdvancedSettingsState | null): AdvancedSettings {
 	return {
 		colorMode: state?.colorMode ?? 'color',
-		optimize: state?.optimize ?? true,
+		// Generation optimizes only on `true`, so an empty value shows as off.
+		optimize: state?.optimize ?? false,
 		passes: Object.fromEntries(PASSES.map(({ field }) => [field, state?.passes[field] ?? true])) as AdvancedPasses,
 	};
 }

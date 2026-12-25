@@ -19,12 +19,11 @@ Every user data read the endpoint makes carries the identity Directus resolved f
 the records, the assigned template, the theme, the template logo file, and any related items
 reached through a field. The collection's template assignment and `pdf_settings` are the two
 reads made as system configuration, so generation needs no editor permission on
-`directus_collections`. A template logo is read through Directus `AssetsService` under the
+`directus_collections`. A template's `pdf_password_field`
+and `pdf_watermark` are also read as system, only after the requester has read that template. A template logo is read through Directus `AssetsService` under the
 caller's accountability; there is no system or null-accountability fallback and no HTTP
 `/assets` fallback.
 
-- Template thumbnails (`GET /pdf-studio/thumbnail/:id`) read the template, theme and logo
-  the same way and no record. A missing and an unreadable template get one identical answer.
 - No accountability on the request → `PDF_STUDIO_UNIDENTIFIED_REQUEST` (401). The endpoint
   refuses rather than falling back to a system read.
 - A selected id that comes back empty counts as **not readable**, not as an empty record:
