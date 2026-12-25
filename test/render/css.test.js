@@ -22,7 +22,7 @@ test('S3: a value in a CSS string is CSS-escaped, not HTML-escaped', () => {
 });
 
 test('S3: ordinary CSS values print unchanged', () => {
-	for (const value of ['red', '#ff8800', 'rgb(0, 128, 255)', 'hsl(120 50% 50% / 0.5)', '12px', '1px solid #000', '50%', '-0.5em']) {
+	for (const value of ['red', '#ff8800', 'rgb(0, 128, 255)', 'hsl(120 50% 50% / 0.5)', '12px', '1px solid #000', '50%', '-0.5em', 'Georgia, serif', 'Inter,sans-serif', '1px solid red, 2px solid blue']) {
 		assert.equal(css('<STYLE media="print">.a{x:{{ $c }}}</STYLE>', value), `<STYLE media="print">.a{x:${value}}</STYLE>`);
 	}
 

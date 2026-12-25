@@ -185,7 +185,7 @@ function unavailable(block: number | null, position: TemplatePosition): Template
 	return new TemplateError(TEMPLATE_VALUE, message, position);
 }
 
-/** A hex color, a number with an optional unit, or a plain word. */
+/** A hex color, a number with an optional unit, or a plain word; spaces and commas may separate them. */
 const CSS_TOKEN = /^(?:#[0-9a-f]{3,8}|[+-]?(?:\d+|\d*\.\d+)(?:%|[a-z]+)?|-?[a-z][a-z0-9-]*)$/i;
 const CSS_COLOR = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%, /+-]*\)$/i;
 
@@ -196,7 +196,7 @@ const CSS_COLOR = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%, /+-]*\)$
  * in a string and is inert everywhere else.
  */
 function escapeCss(value: string): string {
-	if (CSS_COLOR.test(value) || value.split(' ').every((token) => CSS_TOKEN.test(token))) return value;
+	if (CSS_COLOR.test(value) || value.split(/, *| +/).every((token) => CSS_TOKEN.test(token))) return value;
 
 	return value.replace(/[\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `);
 }
