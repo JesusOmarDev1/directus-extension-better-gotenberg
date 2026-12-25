@@ -232,3 +232,28 @@ test('S14: the dialog title reserves its space with a logical end margin for RTL
 	assert.match(base, /margin-inline-end:\s*auto/, 'the title pushes the header actions away with a logical margin');
 	assert.doesNotMatch(base, /margin:\s*0 auto 0 0/, 'the physical left/right margin shorthand is gone');
 });
+
+test('the rail toggle reports its state and focus follows the rail', async () => {
+	const { focusRail, markRailToggle } = await import('../../src/interface/actions.ts');
+	const attributes = {};
+	const focused = [];
+	const button = { setAttribute: (name, value) => { attributes[name] = value; }, focus: () => focused.push('toggle') };
+	const toggle = { querySelector: () => button };
+	const current = { focus: () => focused.push('thumb') };
+	const rail = { querySelector: () => current };
+
+	markRailToggle(toggle, false, 'rail-1');
+	assert.deepEqual(attributes, { 'aria-expanded': 'false', 'aria-controls': 'rail-1' });
+	markRailToggle(toggle, true, 'rail-1');
+	assert.equal(attributes['aria-expanded'], 'true');
+
+	focusRail(true, toggle, rail);
+	focusRail(false, toggle, rail);
+	assert.deepEqual(focused, ['thumb', 'toggle']);
+
+	const component = await componentSource();
+	assert.match(component, /<nav[^>]*:id="railId"/);
+	assert.match(component, /markRailToggle\(/);
+	assert.match(component, /function toggleRail\(\)[\s\S]{0,300}focusRail\(/);
+	assert.match(component, /function closeRail\(\)[\s\S]{0,200}focusRail\(false/);
+});

@@ -21,6 +21,13 @@ import {
 	saveAdvancedSettings,
 } from '../../src/layout/actions.ts';
 
+/** A component's source plus the composable it shares with the other surface. */
+async function withStudioContext(component) {
+	const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+	return (await read(component)) + (await read('../../src/shared/studio-context.ts'));
+}
+
 test('S43: layout dedupe keeps the native first entry and removes the extension duplicate', () => {
 	const native = { id: 'tabular', name: 'Tabla', hasState: true };
 	const extension = { id: 'tabular', name: 'Tabla', hasState: false };
@@ -143,7 +150,7 @@ test('S22: sidebar failures keep the endpoint cause, including a Blob error body
 });
 
 test('S3/S22/S23/S24: the sidebar component wires output summary, ceiling and localized errors without template state', async () => {
-	const source = await readFile(new URL('../../src/layout/pdf-sidebar.vue', import.meta.url), 'utf8');
+	const source = await withStudioContext('../../src/layout/pdf-sidebar.vue');
 
 	assert.doesNotMatch(source, /fetchCollectionTemplates|templateOptionLabel|collectionTemplateSelection|<select|template_label|choose_template|loading_templates|no_templates|template_list_failed|templatesLoading|selectedTemplate|\btemplates\b/);
 	assert.match(source, /layout\.pdf\.status_single/);

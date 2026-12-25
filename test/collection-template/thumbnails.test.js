@@ -76,3 +76,12 @@ test('S33: a nearly blank page is framed closer, and no ink is ever cut off', as
 	assert.equal(zoom({ left: 0, top: 0, right: 200, bottom: 20 }), 1, 'full width keeps the whole page');
 	assert.equal(zoom({ left: 0, top: 0, right: 0, bottom: 0 }), 1, 'a blank page stays a page');
 });
+
+test('a finished request is no longer tracked, so release does not abort it', async () => {
+	const { store, calls } = setup({ 2: 500 });
+
+	await store.load([1, 2]);
+	store.release();
+
+	assert.deepEqual(calls.map((call) => call.config.signal.aborted), [false, false]);
+});

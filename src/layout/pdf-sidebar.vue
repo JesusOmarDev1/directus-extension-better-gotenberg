@@ -137,18 +137,16 @@
 </template>
 
 <script lang="ts">
-import { useApi, useCollection, useExtensions, useStores } from '@directus/extensions-sdk';
+import { useApi, useExtensions } from '@directus/extensions-sdk';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { resolveLocale, t } from '../shared/i18n/index.ts';
-import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
+import type { MessageKey } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
-import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from '../shared/collection-actions.ts';
+import { useStudioContext } from '../shared/studio-context.ts';
 import FailureState from '../shared/failure-state.vue';
-import { collectionConfigurationPath, isAdminUser, readApiFailure } from '../shared/failure.ts';
-import type { ApiFailure, FailureStores } from '../shared/failure.ts';
+import { readApiFailure } from '../shared/failure.ts';
+import type { ApiFailure } from '../shared/failure.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { notifyToast } from '../interface/actions.ts';
-import type { StoresLike } from '../interface/actions.ts';
 import {
 	AdvancedSettingsError,
 	advancedPassesSummary,
@@ -191,11 +189,9 @@ export default defineComponent({
 	},
 	setup(props) {
 		const api = useApi();
-		const stores = useStores() as unknown as StoresLike;
 		const instanceId = `pdf-studio-sidebar-${useId().replace(/:/g, '-')}`;
-		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
-		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
-		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
+		const { stores, locale, ui, actionsAvailable, unavailableHint, admin, configurationLink, templateId, withRefreshAdvisory } =
+			useStudioContext(() => (typeof props.collection === 'string' ? props.collection : ''));
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
 		const failure = ref<ApiFailure | null>(null);
@@ -229,20 +225,6 @@ export default defineComponent({
 		}
 
 		const visible = computed(() => typeof props.collection === 'string' && props.collection !== '' && !props.collection.startsWith('directus_'));
-		// The collection's own metadata decides whether the download actions are offered (S3);
-		// the store is reactive, so a saved toggle or assignment applies without reopening the
-		// section. The section itself stays visible because it also hosts the advanced settings.
-		const { info: collectionInfo } = useCollection(computed(() => (typeof props.collection === 'string' ? props.collection : '')));
-		const actionState = computed(() => collectionActionState(collectionInfo.value?.meta));
-		const actionsAvailable = computed(() => actionState.value === 'enabled');
-		const unavailableHint = computed(() => {
-			const key = collectionActionHintKey(actionState.value);
-
-			return key === null ? '' : ui(key);
-		});
-		const admin = computed(() => isAdminUser(stores as FailureStores));
-		const configurationLink = computed(() => collectionConfigurationPath(String(props.collection)));
-		const templateId = computed(() => (collectionInfo.value?.meta as Record<string, string | number> | null | undefined)?.[COLLECTION_TEMPLATE_FIELD] ?? null);
 		const selectedIds = computed(() =>
 			(Array.isArray(props.selection) ? props.selection : [])
 				.map((key) => String(key).trim())
@@ -369,7 +351,7 @@ export default defineComponent({
 					: await extractApiErrorMessage(cause);
 				// A refused write answers with the API's own text, which names internal tables (S18).
 				const base = (status === 403 ? null : serverMessage) ?? ui('layout.pdf.advanced.save_failed');
-				advancedError.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				advancedError.value = withRefreshAdvisory(base, status);
 			} finally {
 				advancedPending.value = false;
 			}
@@ -457,7 +439,7 @@ export default defineComponent({
 				failedOutput.value = output;
 				failedIds.value = ids;
 				const base = serverMessage ?? ui('layout.pdf.failed');
-				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				error.value = withRefreshAdvisory(base, status);
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
 				if (requestId === runRequestId) busy.value = null;

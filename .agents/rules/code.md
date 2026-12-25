@@ -27,7 +27,7 @@ Every external effect goes through a port, and the port is injected:
 
 - **Network** → `HttpPort` (`src/generate/gotenberg.ts`), produced by `createHttpPort()`;
 - **Directus** → `DataPort` (`src/generate/types.ts`), produced by `directus.ts` /
-  `accountable.ts` / `endpointDataPort()`;
+  `accountable.ts`;
 - **Filesystem** → the fonts `FsPort` (`src/generate/fonts.ts`), produced by
   `createFontsSource()` in `fonts-node.ts`.
 

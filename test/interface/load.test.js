@@ -14,7 +14,7 @@ test('S18: both downloads pass the cancel signal to the API client', async () =>
 	const api = { async get(url, config) { seen.push(config.signal); return { data: new Blob(['x']) }; } };
 	const { signal } = new AbortController();
 
-	await requestItemDocument(api, { collection: 'c', id: '1', action: 'download', signal });
+	await requestItemDocument(api, { collection: 'c', id: '1', signal });
 	await requestCollectionDocument(api, { collection: 'c', ids: ['1'], output: 'merged', signal });
 	assert.deepEqual(seen, [signal, signal]);
 });
@@ -100,4 +100,19 @@ test('S24: search text is read only up to a fixed size and says so', async () =>
 
 test('S20: positions stay right after many markers and lines', () => {
 	assert.throws(() => validateTemplate(`${'{{ $a }}\n'.repeat(5000)}ab{{ nope }}`), (error) => error.line === 5001 && error.column === 3);
+});
+
+test('the queue is not idle while a render it stopped waiting for still runs', async () => {
+	const { createRenderQueue } = await import('../../src/interface/render-queue.ts');
+	const queue = createRenderQueue(1);
+	let finish;
+	let idle = false;
+
+	void queue.add(() => new Promise((resolve) => { finish = resolve; }));
+	await queue.add(async () => {});
+	const done = queue.idle().then(() => { idle = true; });
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(idle, false);
+	finish();
+	await done;
 });

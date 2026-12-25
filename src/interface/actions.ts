@@ -275,22 +275,7 @@ export class ItemActionError extends Error {
 }
 
 /**
- * The advisory shown when the document or preview route answers 404 (S15).
- *
- * A 404 on a route this bundle serves means the route is not there, which on a real
- * upgrade happens when a cached app extension still calls the previous routes. The
- * text therefore says what the operator can do — hard-refresh Studio — and never
- * blames the instance: nothing in the message claims the server is broken.
- */
-export const VERSION_MISMATCH_ADVISORY =
-	'This Studio session may still be running a cached app extension after a PDF Studio update. Hard-refresh Studio (Ctrl+Shift+R, or Cmd+Shift+R on macOS) and try again.';
-
-export function versionMismatchAdvisory(status: unknown): string | null {
-	return status === 404 ? VERSION_MISMATCH_ADVISORY : null;
-}
-
-/**
- * Requests the generated document for one record (S3).
+ * Requests the generated PDF for one record (S3).
  *
  * The server resolves the template configured on the collection; no template query is
  * sent and no template list is loaded. A missing or unreadable configuration comes back
@@ -301,7 +286,6 @@ export async function requestItemDocument(
 	request: {
 		collection: string;
 		id: string;
-		action: ItemAction;
 		/** The resolved UI locale, sent as `Directus-Locale` (S22). */
 		locale?: string | null;
 		/** Cancels the request, which also stops the server's work (S18). */
@@ -313,9 +297,9 @@ export async function requestItemDocument(
 	const locale = resolveLocale(request.locale);
 
 	try {
-		const url = endpointUrl('', request.action === 'preview' ? 'preview' : 'document', request.collection, request.id);
+		const url = endpointUrl('', 'document', request.collection, request.id);
 		const response = await api.get(url, {
-			responseType: request.action === 'preview' ? 'text' : 'blob',
+			responseType: 'blob',
 			headers: { 'Directus-Locale': locale },
 			...(request.signal && { signal: request.signal }),
 		});
@@ -324,4 +308,42 @@ export async function requestItemDocument(
 	} catch (error) {
 		throw new ItemActionError('action-failed', apiFailureStatus(error), await extractApiErrorMessage(error), error);
 	}
+}
+
+/** Gives the browser a native download for a URL. */
+export function clickDownload(url: string, filename: string): void {
+	const link = document.createElement('a');
+
+	link.href = url;
+	link.download = filename;
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+}
+
+/** Downloads a Blob and releases its object URL afterwards. */
+export function triggerDownload(blob: Blob, filename: string): void {
+	const url = URL.createObjectURL(blob);
+
+	clickDownload(url, filename);
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+type Queryable = { querySelector(selector: string): unknown } | null | undefined;
+
+/** `v-button` puts plain attributes on its wrapper, so the rail state goes on the inner button. */
+export function markRailToggle(toggle: Queryable, open: boolean, railId: string): void {
+	const button = toggle?.querySelector('button') as { setAttribute(name: string, value: string): void } | null | undefined;
+
+	button?.setAttribute('aria-expanded', String(open));
+	button?.setAttribute('aria-controls', railId);
+}
+
+/** Moves focus into an opened rail (the current page) or back to its toggle once closed. */
+export function focusRail(open: boolean, toggle: Queryable, rail: Queryable): void {
+	const target = open
+		? rail?.querySelector('[aria-current="true"]') ?? rail?.querySelector('button')
+		: toggle?.querySelector('button');
+
+	(target as { focus(): void } | null | undefined)?.focus();
 }

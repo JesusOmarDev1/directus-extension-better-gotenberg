@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { canOpenInTab, clampPage, computePreviewScale, endpointUrl, isReadyForRecordActions, ItemActionError, nextRotation, normalizeRotation, notifyToast, PREVIEW_FIT_MARGIN_PX, previewPageFromScroll, previewShortcut, previewStageBox, releasePageCanvas, previewZoomPercent, requestItemDocument, stepPreviewZoom, suggestedFilename, versionMismatchAdvisory } from '../../src/interface/actions.ts';
+import { canOpenInTab, clampPage, computePreviewScale, endpointUrl, isReadyForRecordActions, ItemActionError, nextRotation, normalizeRotation, notifyToast, PREVIEW_FIT_MARGIN_PX, previewPageFromScroll, previewShortcut, previewStageBox, releasePageCanvas, previewZoomPercent, requestItemDocument, stepPreviewZoom, suggestedFilename } from '../../src/interface/actions.ts';
 import { parseSelection } from '../../src/endpoint/handler.ts';
 import { isPartName } from '../../src/shared/validation.ts';
 import { collectionDocumentUrl, requestCollectionDocument } from '../../src/layout/actions.ts';
 import { pdfBytes } from '../generate/support.js';
+
+/** A component's source plus the composable it shares with the other surface. */
+async function withStudioContext(component) {
+	const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+	return (await read(component)) + (await read('../../src/shared/studio-context.ts'));
+}
 
 test('S2: record actions are ready for saved records regardless of edit permission, but not for unsaved items', () => {
 	assert.equal(isReadyForRecordActions('invoices', 42), true);
@@ -40,7 +47,7 @@ test('S3: the item request sends no template query and never lists templates', a
 		return { data: new Blob(['%PDF']), headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' } };
 	} };
 
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' });
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42', locale: 'es-MX' });
 
 	assert.equal(calls.length, 1, 'only the document endpoint is requested');
 	assert.equal(calls[0].url, '/pdf-studio/document/orders/42');
@@ -74,22 +81,6 @@ test('S2: attachment names are decoded safely with a stable fallback', () => {
 	assert.equal(suggestedFilename(null), 'document.pdf');
 });
 
-test('S3: the item preview request goes straight to the preview endpoint with the resolved locale', async () => {
-	const calls = [];
-	const api = { async get(url, config) {
-		calls.push({ url, config });
-		return { data: '<html><head></head><body>preview</body></html>' };
-	} };
-
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'preview' });
-
-	assert.equal(calls.length, 1);
-	assert.equal(calls[0].url, '/pdf-studio/preview/orders/42');
-	assert.equal(calls[0].config.responseType, 'text');
-	assert.equal(calls[0].config.headers['Directus-Locale'], 'en-US');
-	assert.equal(result.response.data, '<html><head></head><body>preview</body></html>');
-});
-
 test('S3: the document request keeps the attachment filename and sends no template query', async () => {
 	const calls = [];
 	const api = { async get(url, config) {
@@ -97,7 +88,7 @@ test('S3: the document request keeps the attachment filename and sends no templa
 		return { data: new Blob(['%PDF']), headers: { 'content-disposition': "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" } };
 	} };
 
-	const result = await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' });
+	const result = await requestItemDocument(api, { collection: 'orders', id: '42' });
 
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].url, '/pdf-studio/document/orders/42');
@@ -112,8 +103,8 @@ test('S22: interface endpoint requests send Directus-Locale from the resolved UI
 		return { data: new Blob(['%PDF']) };
 	} };
 
-	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' });
-	await requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' });
+	await requestItemDocument(api, { collection: 'orders', id: '42', locale: 'es-MX' });
+	await requestItemDocument(api, { collection: 'orders', id: '42' });
 
 	assert.equal(calls.length, 2);
 	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
@@ -125,11 +116,11 @@ test('S3: an unsaved item is rejected before any request', async () => {
 	const api = { async get(url) { calls.push(url); return { data: new Blob(['%PDF']) }; } };
 
 	await assert.rejects(
-		() => requestItemDocument(api, { collection: 'orders', id: '+', action: 'download' }),
+		() => requestItemDocument(api, { collection: 'orders', id: '+' }),
 		(error) => error instanceof ItemActionError && error.reason === 'unsaved',
 	);
 	await assert.rejects(
-		() => requestItemDocument(api, { collection: 'orders', id: '', action: 'download' }),
+		() => requestItemDocument(api, { collection: 'orders', id: '' }),
 		(error) => error instanceof ItemActionError && error.reason === 'unsaved',
 	);
 	assert.deepEqual(calls, []);
@@ -146,18 +137,10 @@ test('S15: a 404 document/preview failure offers a hard refresh instead of blami
 	};
 
 	await assert.rejects(
-		() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download' }),
+		() => requestItemDocument(api, { collection: 'orders', id: '42' }),
 		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === 404 && error.serverMessage === 'Route not found',
 	);
 
-	const advisory = versionMismatchAdvisory(404);
-	assert.match(advisory, /hard.refresh/i);
-	assert.match(advisory, /try again/i);
-	assert.doesNotMatch(advisory, /server|endpoint|administrator|permission|broken/i);
-	assert.equal(versionMismatchAdvisory(500), null);
-	assert.equal(versionMismatchAdvisory(403), null);
-	assert.equal(versionMismatchAdvisory(null), null);
-	assert.equal(versionMismatchAdvisory(undefined), null);
 });
 
 test('S22: item failures keep the endpoint localized message from object, string and Blob bodies and null for network errors', async () => {
@@ -190,7 +173,7 @@ test('S22: item failures keep the endpoint localized message from object, string
 		};
 
 		await assert.rejects(
-			() => requestItemDocument(api, { collection: 'orders', id: '42', action: 'download', locale: 'es-MX' }),
+			() => requestItemDocument(api, { collection: 'orders', id: '42', locale: 'es-MX' }),
 			(error) => error instanceof ItemActionError
 				&& error.reason === 'action-failed'
 				&& error.status === status
@@ -206,7 +189,7 @@ test('S22: item failures keep the endpoint localized message from object, string
 	};
 
 	await assert.rejects(
-		() => requestItemDocument(network, { collection: 'orders', id: '42', action: 'download' }),
+		() => requestItemDocument(network, { collection: 'orders', id: '42' }),
 		(error) => error instanceof ItemActionError && error.reason === 'action-failed' && error.status === null && error.serverMessage === null,
 	);
 });
@@ -228,7 +211,7 @@ test('S3: the interface declares no field options and the item component has no 
 });
 
 test('S3: the item component keeps toast and diagnostic surfacing for the server message', async () => {
-	const componentSource = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const componentSource = await withStudioContext('../../src/interface/interface.vue');
 
 	assert.match(componentSource, /notifyToast\(stores, 'PDF Studio', error\.value, 'error'\)/);
 	assert.match(componentSource, /cause\.serverMessage/);
@@ -254,7 +237,7 @@ test('S47: interface metadata uses the bundle translation catalog for both local
 });
 
 test('S17: preview dialog exposes a translated open-in-new-tab link and the interface uses catalog copy', async () => {
-	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const source = await withStudioContext('../../src/interface/interface.vue');
 
 	assert.match(source, /interface\.open_new_tab/);
 	assert.match(source, /<v-button\s+v-if="openableInTab"\s+class="open-tab"/, 'v-button with href opens a new tab by default');
@@ -596,7 +579,7 @@ test('S51: the preview dialog exposes the agreed toolbar hooks and keeps the zoo
 test('S51: the preview reuses the generated document blob for the dialog download and new tab', async () => {
 	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
-	assert.match(component, /action:\s*'download'/, 'both Studio actions request the generated document blob');
+	assert.match(component, /await requestItemDocument\(/, 'both Studio actions request the generated document blob');
 	assert.doesNotMatch(component, /action:\s*'preview'/, 'the item dialog no longer requests the HTML preview document');
 	assert.doesNotMatch(component, /safePreviewDocument/, 'the server HTML preview helper is not embedded in the dialog');
 	assert.match(component, /URL\.createObjectURL/, 'the blob gets one temporary object URL');
@@ -642,31 +625,6 @@ test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout
 	]);
 });
 
-test('S51/S2: the preview request consumes the server HTML document as text without a client wrapper', async () => {
-	const serverHtml = '<!DOCTYPE html>\n<html><head></head><body><h1>Uno</h1></body></html>';
-	const calls = [];
-	const api = {
-		async get(url, config) {
-			calls.push({ url, config });
-
-			return { data: serverHtml };
-		},
-	};
-
-	const result = await requestItemDocument(api, { collection: 'invoices', id: 'r1', action: 'preview', locale: 'es-MX' });
-
-	assert.equal(calls.length, 1);
-	assert.equal(calls[0].url, '/pdf-studio/preview/invoices/r1', 'the kept server preview route is the one requested');
-	assert.equal(calls[0].config.responseType, 'text', 'the server HTML document is read as text');
-	assert.equal(calls[0].config.headers['Directus-Locale'], 'es-MX');
-	assert.equal(result.response.data, serverHtml, 'the server HTML is returned unchanged, with no client-side wrapper');
-
-	const actions = await import('../../src/interface/actions.ts');
-
-	assert.equal('safePreviewDocument' in actions, false);
-	assert.equal('previewDocumentHtml' in actions, false);
-});
-
 test('S27: only an application/pdf blob can be opened in a new tab', async () => {
 	assert.equal(canOpenInTab(new Blob(['x'], { type: 'application/pdf' })), true);
 	for (const type of ['text/html', 'image/svg+xml', '']) assert.equal(canOpenInTab(new Blob(['x'], { type })), false, type);
@@ -701,7 +659,7 @@ test('S30: shared selection and part-name rules, and generation clients never fe
 		assert.doesNotMatch(url, /pdf_templates/, `${url} never addresses a template list`);
 	}
 
-	await requestItemDocument(api, { collection: 'orders', id: '1', action: 'document' });
+	await requestItemDocument(api, { collection: 'orders', id: '1' });
 	await requestCollectionDocument(api, { collection: 'orders', ids: ['1', '2'], output: 'merged' });
 
 	assert.deepEqual(requests.map((entry) => entry.url), [documentUrl, collectionUrl]);
