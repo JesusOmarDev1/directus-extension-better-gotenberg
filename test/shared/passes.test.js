@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createDataPort } from '../../src/generate/directus.ts';
+import { optimizeStage } from '../../src/shared/passes.ts';
 import { SETTINGS_SEED } from '../../src/shared/schema/definition.ts';
 
 /** S5: the pass columns as the data port narrows them, and the installation default. */
@@ -37,4 +38,19 @@ test('S5: a stored pass object is narrowed to the five columns, anything but a b
 
 test('S5: the seeded settings row turns on three passes', () => {
 	assert.deepEqual(SETTINGS_SEED.optimize_passes, ['object_streams', 'dedup', 'compress_streams']);
+});
+
+test('a stored pass list reaches the engine stage, so unticked passes stay off', async () => {
+	for (const list of [['dedup'], []]) {
+		assert.deepEqual(await storedPasses(list), list);
+	}
+
+	assert.deepEqual(optimizeStage(await storedPasses(['dedup'])), {
+		op: 'optimize',
+		objectStreams: false,
+		dedup: true,
+		recompressImages: false,
+		compressStreams: false,
+		subsetFonts: false,
+	});
 });
