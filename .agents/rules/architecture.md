@@ -11,7 +11,8 @@ all it may do.
 - **Never import Directus** (`@directus/*`), **never import a `node:` built-in**, **never do
   I/O** — no filesystem, no fetch, no clock, no logger. Today the only import that leaves the
   directory is `PdfStudioError` from [`src/shared/errors.ts`](../../src/shared/errors.ts), which is
-  itself dependency free. Keep it that way.
+  itself dependency free. The one package it imports is `bignumber.js` (`decimal.ts`), pure
+  computation for the exact decimals of conditions and calculations. Keep it that way.
 - **No knowledge of the rest of the bundle.** No settings, no themes, no collections, no
   diagnostics beyond its own `TemplateError` / `TEMPLATE_SYNTAX` / `TEMPLATE_VALUE`. Those
   renderer codes are internal: [`src/generate/template.ts`](../../src/generate/template.ts) wraps a

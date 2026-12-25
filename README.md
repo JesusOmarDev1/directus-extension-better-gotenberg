@@ -19,7 +19,7 @@ checks, same diagnostics.
 ## Features
 
 - One PDF, a merged PDF or a ZIP from the records of any collection, from Studio or the HTTP endpoint.
-- HTML templates with field markers, conditionals and loops; editable themes; header, footer and logo.
+- HTML templates with field markers, conditionals, loops, calculations and totals; editable themes; header, footer and logo.
 - PDF metadata title, and optionally tags, bookmarks and a language for accessibility.
 - A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
 - Color conversion and lossless optimization.

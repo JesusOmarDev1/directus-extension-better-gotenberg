@@ -40,7 +40,7 @@ Closed list; any other name is an error. Text positions only, never in attribute
 {{#if $paid}}<p>Paid</p>{{/if}}
 ```
 
-Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation, parentheses or arithmetic.
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation or grouping of tests.
 
 ## Comparisons
 
@@ -56,6 +56,21 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 - Other text is case-sensitive; ordering two strings is character by character, so ISO dates work.
 - `null` equals only `null`, booleans only booleans; neither is ordered. A list or object compares only with `null`.
 - Evaluation stops early; a missing or unreadable field that is read is an error.
+
+## Calculations and totals
+
+```html body
+<ul>{{#each $lines}}<li>{{number (@item.quantity * 2) 0}}</li>{{/each}}</ul>
+<p>{{money sum($lines, quantity * 12.50) "MXN"}} · {{count $lines}} · {{ (count($lines) + 1) }}</p>
+<p>{{avg($lines, quantity)}} {{min($lines, quantity)}} {{max($lines, quantity)}}</p>
+{{#if sum($lines, quantity) > 2}}<p>Large order</p>{{/if}}
+```
+
+- `+ - * /`, leading minus and parentheses; spaces around operators are required (`$unit-price` is a field name).
+- `sum`, `avg`, `min`, `max` take a list (`$list` or `@item.list`) and a calculation where bare names are row fields; `count` takes a list.
+- Outside a total, a calculation goes in parentheses: `{{money ($total - $paid) "MXN"}}`.
+- `null`, non-numeric operands and division by zero are errors; guard nullable fields with `{{#if}}`. Empty list: `sum` and `count` give `0`, the others print nothing.
+- Exact decimals; rounding only when a helper prints (half away from zero).
 
 ## Loops
 

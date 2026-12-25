@@ -15,7 +15,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 ## Hard Rules
 
 - Use only fields you verified in the schema or the user stated. Never invent a field.
-- Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; no other helpers, filters, math, sorting or totals; conditions only compare values.
+- Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; arithmetic in parentheses and the totals `sum`, `avg`, `min`, `max`, `count`; no other helpers, filters or sorting.
 - Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
 - Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
 - No remote resources, scripts, SVG or record images.

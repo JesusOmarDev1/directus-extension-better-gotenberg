@@ -1,5 +1,6 @@
 import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
+import { calculate } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { parseTemplate } from './syntax.ts';
@@ -89,7 +90,10 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				break;
 
 			case 'value': {
-				const value = resolveValue(node.path, scope, node);
+				const resolve = (path: ValuePath) => resolveValue(path, scope, node);
+				const value = node.expression.kind === 'path'
+					? resolve(node.expression.path)
+					: calculate(node.expression, resolve, node);
 				const text = node.format === null
 					? printValue(value, node)
 					: formatValue(node.format, value, scope.locale, scope.timeZone, node);

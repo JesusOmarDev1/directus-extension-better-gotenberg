@@ -1,7 +1,7 @@
 /**
  * PDF Studio template renderer.
  *
- * A pure, dependency-free module: `renderTemplate` turns a template string and one
+ * A pure module (its one package is `bignumber.js`, for exact decimals): `renderTemplate` turns a template string and one
  * record into HTML, and `validateTemplate` rejects an unusable template without
  * reading any record. Nothing here runs at import time.
  */

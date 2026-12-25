@@ -1,4 +1,5 @@
-import { conditionPaths } from './conditions.ts';
+import { conditionExpressions } from './conditions.ts';
+import type { Expression } from './expression.ts';
 import type { TemplateNode, ValuePath } from './syntax.ts';
 
 /** What compiled templates read from a record, as path segments from its root. */
@@ -22,20 +23,49 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 			return full;
 		};
+		const addList = (path: ValuePath): string[] => {
+			const list = read(path);
+
+			lists.set(list.join('.'), list);
+
+			return list;
+		};
+		// `row` is the list an aggregate is on; its bare names are fields of each row.
+		const walk = (expression: Expression, row: string[] = []): void => {
+			switch (expression.kind) {
+				case 'path':
+					read(expression.path);
+					break;
+				case 'row':
+					read({ scope: 'root', segments: [...row, ...expression.segments] });
+					break;
+				case 'negate':
+					walk(expression.term, row);
+					break;
+				case 'binary':
+					walk(expression.left, row);
+					walk(expression.right, row);
+					break;
+				case 'aggregate': {
+					const list = addList(expression.list);
+
+					if (expression.term !== null) walk(expression.term, list);
+				}
+			}
+		};
 
 		for (const node of nodes) {
-			if (node.kind === 'value') read(node.path);
+			if (node.kind === 'value') walk(node.expression);
 
 			if (node.kind === 'if') {
-				conditionPaths(node.condition).forEach(read);
+				for (const expression of conditionExpressions(node.condition)) walk(expression);
 				visit(node.consequent, item);
 				visit(node.alternate ?? [], item);
 			}
 
 			if (node.kind === 'each') {
-				const list = read(node.path);
+				const list = addList(node.path);
 
-				lists.set(list.join('.'), list);
 				visit(node.body, list);
 				visit(node.blank ?? [], item);
 				visit(node.alternate ?? [], item);

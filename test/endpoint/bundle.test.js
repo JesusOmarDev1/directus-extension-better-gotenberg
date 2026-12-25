@@ -29,6 +29,7 @@ test('S8: the built API bundle loads without unresolved relative requires', asyn
 		assert.doesNotMatch(bundle, /\.\.\/data\/patch\.json/, 'css-tree data patch is bundled, not required at runtime');
 		assert.doesNotMatch(bundle, /mdn-data\/css\//, 'css-tree mdn data is bundled, not required at runtime');
 		assert.doesNotMatch(bundle, /\bcreateRequire\b/, 'the bundle never resolves data through createRequire');
+		assert.doesNotMatch(bundle, /(?:from\s*|require\()["']bignumber\.js["']/, 'bignumber.js is bundled, not required at runtime');
 
 		const loaded = await import(pathToFileURL(output).href);
 		assert.equal(loaded.default?.id, 'pdf-studio', 'the endpoint entry registers without a module load error');

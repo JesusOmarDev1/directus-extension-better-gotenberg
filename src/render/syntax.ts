@@ -1,5 +1,7 @@
 import { TemplateError, TEMPLATE_SYNTAX } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
+import { CALCULATION, parseCalculation } from './expression.ts';
+import type { Expression } from './expression.ts';
 import { conditionEnd, decodeEntities, parseCondition } from './conditions.ts';
 import { isHelper, parseHelper } from './format.ts';
 import type { Format } from './format.ts';
@@ -12,6 +14,8 @@ import type { Condition } from './conditions.ts';
  * - `{{ @item.field }}` reads the related item of the enclosing `#each` body.
  * - `{{money $total "MXN"}}` and the other helpers of `format.ts` print a formatted value
  *   in text positions; the list is closed (S7).
+ * - `{{ ($a + $b) }}`, `{{sum($lines, qty * price)}}` and `{{count $lines}}` calculate
+ *   (see `expression.ts`), in text positions only (S9).
  * - `{{#if <condition>}}…{{else}}…{{/if}}` (see `conditions.ts`) and `{{#each <path>}}…{{else}}…{{/each}}`.
  * - Loops nest one level; inside the inner loop `@item` is the innermost element.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
@@ -31,7 +35,8 @@ export type TextNode = { kind: 'text'; value: string };
 
 export type ValueNode = {
 	kind: 'value';
-	path: ValuePath;
+	/** A path to print, or a calculation. */
+	expression: Expression;
 	/** Inside `<style>` (S3): CSS code, or `text` for a CSS string or comment; `null` outside. */
 	css: 'code' | 'text' | null;
 	/** The helper that formats the value, or `null` to print it as stored. */
@@ -307,6 +312,10 @@ export function parseTemplate(source: string): TemplateNode[] {
 		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	};
 
+	const requireOutsideStyle = (what: string, position: TemplatePosition): void => {
+		if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, `${what} is not allowed inside <style>`, position);
+	};
+
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
 		const position = positionAt(offset);
@@ -333,6 +342,20 @@ export function parseTemplate(source: string): TemplateNode[] {
 			return;
 		}
 
+		CALCULATION.lastIndex = 0;
+
+		if (CALCULATION.test(marker)) {
+			requireOutsideStyle('a calculation', position);
+
+			const text = decodeEntities(marker);
+			const { expression, end } = parseCalculation(text, 0, (path) => readPath(path, position), position);
+
+			if (end !== text.length) throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable calculation', position);
+
+			current.push({ kind: 'value', expression, css: null, format: null, line: position.line, column: position.column });
+			return;
+		}
+
 		if (marker === 'logo') {
 			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'the logo is not allowed inside <style>', position);
 
@@ -342,13 +365,23 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		const call = /^([A-Za-z_][\w-]*)(?:\s+([\s\S]*))?$/.exec(marker);
 
+		if (call?.[2] !== undefined && call[1] === 'count') {
+			requireOutsideStyle('a calculation', position);
+
+			const list = readPath(decodeEntities(call[2]).trim(), position);
+			const expression: Expression = { kind: 'aggregate', name: 'count', list, term: null };
+
+			current.push({ kind: 'value', expression, css: null, format: null, line: position.line, column: position.column });
+			return;
+		}
+
 		// A helper name on its own is an unknown marker, as before the helpers existed.
 		if (call?.[2] !== undefined && isHelper(call[1])) {
-			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'a format helper is not allowed inside <style>', position);
+			requireOutsideStyle('a format helper', position);
 
-			const { value, format } = parseHelper(call[1], decodeEntities(call[2]), position);
+			const { value, format } = parseHelper(call[1], decodeEntities(call[2]), (path) => readPath(path, position), position);
 
-			current.push({ kind: 'value', path: readPath(value, position), css: null, format, line: position.line, column: position.column });
+			current.push({ kind: 'value', expression: value, css: null, format, line: position.line, column: position.column });
 			return;
 		}
 
@@ -356,7 +389,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		current.push({
 			kind: 'value',
-			path: readPath(marker, position),
+			expression: { kind: 'path', path: readPath(marker, position) },
 			css: inStyle ? (cssText === null ? 'code' : 'text') : null,
 			format: null,
 			line: position.line,

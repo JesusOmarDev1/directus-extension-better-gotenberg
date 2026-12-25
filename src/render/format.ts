@@ -1,4 +1,7 @@
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
+import { CALCULATION, parseCalculation } from './expression.ts';
+import type { Expression } from './expression.ts';
+import type { ValuePath } from './syntax.ts';
 import type { TemplatePosition } from './errors.ts';
 
 /**
@@ -29,13 +32,20 @@ export function isHelper(name: string): boolean {
 export function parseHelper(
 	helper: string,
 	source: string,
+	readPath: (text: string) => ValuePath,
 	position: TemplatePosition,
-): { value: string; format: Format } {
+): { value: Expression; format: Format } {
 	const fail = (message: string) => new TemplateError(TEMPLATE_SYNTAX, message, position);
 	const args: { quoted: boolean; text: string }[] = [];
 	const text = source.trim();
 
-	for (ARGUMENT.lastIndex = 0; ARGUMENT.lastIndex < text.length; ) {
+	// The value may be a calculation; what follows it are plain arguments.
+	CALCULATION.lastIndex = 0;
+	const calculation = CALCULATION.test(text) ? parseCalculation(text, 0, readPath, position) : null;
+
+	if (calculation !== null) args.push({ quoted: false, text: '' });
+
+	for (ARGUMENT.lastIndex = calculation?.end ?? 0; ARGUMENT.lastIndex < text.length; ) {
 		const match = ARGUMENT.exec(text);
 
 		if (!match) throw fail(`unreadable ${helper} arguments`);
@@ -67,6 +77,8 @@ export function parseHelper(
 
 		format = { helper };
 	} else {
+		if (calculation !== null) throw fail(`${helper} cannot print a calculation`);
+
 		const style = option?.text ?? 'medium';
 
 		if (option?.quoted || !STYLES.includes(style)) throw fail('a date style is short, medium, long or full');
@@ -74,7 +86,7 @@ export function parseHelper(
 		format = { helper: helper as 'date' | 'datetime', style: style as DateStyle };
 	}
 
-	return { value: value.text, format };
+	return { value: calculation?.expression ?? { kind: 'path', path: readPath(value.text) }, format };
 }
 
 /** `null` and the empty string print nothing; any other unusable value is a value error. */
