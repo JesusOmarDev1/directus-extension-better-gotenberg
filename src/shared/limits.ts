@@ -43,3 +43,24 @@ export const MAX_BATCH_PDF_BYTES = MAX_BATCH_PDF_MIB * 1024 * 1024;
  * memory read. PNG and JPEG are the supported small raster formats.
  */
 export const MAX_LOGO_BYTES = 512 * 1024;
+
+/**
+ * Template images (S12). Sizes are of the bytes embedded, after Directus resized them, and
+ * every copy counts: the markup repeats the data URI. One document stays far below the
+ * engine's 200 MB request limit, and a batch of 100 records may hold 640 KiB of images each.
+ */
+export const MAX_IMAGE_MIB = 4;
+export const MAX_IMAGE_BYTES = MAX_IMAGE_MIB * 1024 * 1024;
+export const MAX_DOCUMENT_IMAGE_MIB = 16;
+export const MAX_DOCUMENT_IMAGE_BYTES = MAX_DOCUMENT_IMAGE_MIB * 1024 * 1024;
+export const MAX_RUN_IMAGE_MIB = 64;
+export const MAX_RUN_IMAGE_BYTES = MAX_RUN_IMAGE_MIB * 1024 * 1024;
+
+/** Image files one run reads at once; Directus refuses transforms beyond its own queue. */
+export const MAX_CONCURRENT_IMAGE_READS = 4;
+
+/** Pixels fetched per CSS pixel of the requested box, for print. */
+export const IMAGE_DENSITY = 2;
+
+/** The box in pixels of an image with no width and no height: about an A4 text width at 2x. */
+export const DEFAULT_IMAGE_PIXELS = 1600;

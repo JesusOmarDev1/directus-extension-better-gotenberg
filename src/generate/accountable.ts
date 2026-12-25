@@ -27,7 +27,7 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
  *   `readTemplateById`, only after the requester has read that template, so a role's
  *   field permissions cannot drop protection or watermark.
  * - Everything else stays with the requester: records, templates, themes, the
- *   template logo file and the related items reached through `*.*` are read with the
+ *   template logo and image files and the related items reached through `*.*` are read with the
  *   accountability the host resolved for the request or for the flow trigger, so a
  *   record, template, theme or logo that is not readable is still refused instead of
  *   silently rendered.
@@ -62,6 +62,7 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 		readTemplateById: (id) => requester.readTemplateById(id),
 		readThemeById: (id) => requester.readThemeById(id),
 		readLogoById: (id) => requester.readLogoById(id),
+		readImageById: (id, size) => requester.readImageById(id, size),
 		readRecords: (collection, ids, reads): Promise<readonly (RecordRow | null)[]> =>
 			requester.readRecords(collection, ids, reads),
 	};

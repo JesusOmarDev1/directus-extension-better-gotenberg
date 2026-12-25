@@ -103,7 +103,7 @@ body { font-family: var(--font-inter, "Inter"), Arial, sans-serif; }
 
 ## Images and links
 
-Only literal base64 `data:` images (PNG, JPEG, GIF, WEBP, AVIF), plus the logo. Any URL with a scheme (`https:`, `mailto:`) or starting with `//` in `href`, `src`, `url()` or `@import` is refused; `#anchor` links are fine. Print addresses as text.
+Only literal base64 `data:` images (PNG, JPEG, GIF, WEBP, AVIF), plus the logo and `{{image}}` (class `pdf-image`). Any URL with a scheme (`https:`, `mailto:`) or starting with `//` in `href`, `src`, `url()` or `@import` is refused; `#anchor` links are fine. Print addresses as text.
 
 ```html body
 <img alt="" src="data:image/png;base64,iVBORw0KGgo=">

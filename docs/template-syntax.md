@@ -264,6 +264,42 @@ A comment is preserved, and its quotes and tags are ignored. Markers inside it a
 they are validated and rendered like anywhere else, with `>` escaped, so a value cannot close
 the comment.
 
+### Images
+
+A file field of the record, or one fixed file of Directus Files, can be printed as an image:
+
+```html
+{{image $photo width=200}}
+{{#each $lines}}<td>{{image @item.photo width=60 height=60 alt="Product"}}</td>{{/each}}
+{{image $product.photo}}
+{{image "b0f7f8a4-7d4e-4a2e-8a2e-1f7b3c2d4e5f" width=120}}
+```
+
+- The first argument is a field (`$photo`, `@item.photo`, through relations) or a quoted file id.
+  An empty field prints nothing; a value that is not a file is a value error, and so is a
+  missing or unreadable field.
+- `width` and `height` are CSS pixels, whole numbers from 1 to 2000, both optional. One of them
+  sets that side and keeps the proportions. Both make a box of that size that the image fits
+  inside without distortion. With neither, the image shows at its own size, at most the width of
+  its container. `alt="…"` is quoted text; without it the image is decorative.
+- The marker prints one `<img class="pdf-image">` with a `data:` source. It works in text
+  positions of the body, header and footer, never inside an HTML attribute or `<style>`, and
+  prints nothing in `pdf_watermark`.
+- The file is read with the requesting user's permissions and resized by Directus to fit inside
+  twice the box (1600 × 1600 pixels with neither side), never enlarged. The format is kept, so
+  PNG and WEBP keep transparency. A phone photo is turned upright from its EXIF data. GIF is
+  embedded as stored and prints its first frame, as does an animation in another format; so is
+  a file for which Directus stores no dimensions.
+- PNG, JPEG, GIF, WEBP and AVIF, checked against the file's signature. SVG and everything else
+  is refused.
+- Limits, counting every printed copy of the resized bytes: 4 MiB per image, 16 MiB per
+  document, 64 MiB per request. Directus by default refuses to resize a source over 6000
+  pixels on a side (`ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION`).
+- Only a marker that is actually printed reads its file: one in an untaken branch or a filtered
+  row is neither read nor an error. Each file and size is read once per request.
+- A failure is `PDF_STUDIO_ASSET_INVALID` and names the record, the column, line and column of
+  the marker. A file that does not exist and one you may not read get the same message.
+
 ### Template logo
 
 A template can carry one optional logo selected in Directus Files on `pdf_templates.logo`.
@@ -495,7 +531,9 @@ A template is validated **before any record is read**, so a structural mistake c
 - an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value
   on its own, or two tests without `and` / `or`;
 - a marker with no field name (`{{ $ }}`);
-- `{{logo}}`, a format helper or a calculation inside a `<style>` element;
+- `{{logo}}`, `{{image}}`, a format helper or a calculation inside a `<style>` element;
+- an unreadable image marker: a first argument that is neither a field nor a quoted file id,
+  an unknown or repeated option, or a `width` or `height` that is not a whole number from 1 to 2000;
 - an unreadable calculation: a missing space around an operator, unbalanced or too deeply nested
   parentheses, parentheses around only a field or a number (`($a)`; around a total, as in
   `(count($lines))`, they are accepted), or a total without its list;
@@ -549,8 +587,3 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 The template `@page` rule still controls page geometry; the theme CSS may not define `@page`.
 HTML comments and the template's own whitespace are preserved by the re-serialization.
 
-## Not documented in this cycle
-
-Record image markers are **not** part of the supported syntax. They are unratified in this
-cycle, so writing them here would document behavior nobody has agreed to keep. The only image marker is `{{logo}}` for the template's own optional logo; images from a
-record are not available as markers. A template can still embed literal `data:` URIs.

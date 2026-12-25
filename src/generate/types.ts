@@ -86,6 +86,12 @@ export type LogoAsset =
 	| { state: 'unreadable' }
 	| { state: 'too-large' };
 
+/** A template image; `unprocessable` is a readable file Directus could not resize. */
+export type ImageAsset = LogoAsset | { state: 'unprocessable' };
+
+/** The box of an image marker, in CSS pixels. */
+export type ImageSize = { width: number | null; height: number | null };
+
 /**
  * Everything the pipeline reads. User data goes through the requesting user's
  * accountability, so "not readable" is expressed as `null` and never as a system read
@@ -108,6 +114,8 @@ export type DataPort = {
 	 * or null-accountability read is refused, never used as a fallback.
 	 */
 	readLogoById(id: string | number): Promise<LogoAsset>;
+	/** A template image resized for its box, always under the requester's accountability (S12). */
+	readImageById(id: string, size: ImageSize): Promise<ImageAsset>;
 	/**
 	 * One entry per id, in the same order, `null` where the record is not readable.
 	 * `reads` is what the template takes from a record; absent means one relation hop.

@@ -9,11 +9,14 @@ export type TemplateReads = {
 	paths: string[][];
 	/** The paths a loop repeats over. */
 	lists: string[][];
+	/** Present when an `{{image}}` marker may ask for a file. */
+	images?: true;
 };
 
 export function templateReads(templates: readonly (readonly TemplateNode[])[]): TemplateReads {
 	const paths = new Map<string, string[]>();
 	const lists = new Map<string, string[]>();
+	let images = false;
 
 	// `item` is the path of the enclosing loop; the parser allows `@item` only inside one.
 	const visit = (nodes: readonly TemplateNode[], item: string[]): void => {
@@ -63,6 +66,11 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 		for (const node of nodes) {
 			if (node.kind === 'value') walk(node.expression);
 
+			if (node.kind === 'image') {
+				images = true;
+				if ('path' in node.source) read(node.source.path);
+			}
+
 			if (node.kind === 'if') {
 				test(node.condition);
 				visit(node.consequent, item);
@@ -84,5 +92,5 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 	for (const nodes of templates) visit(nodes, []);
 
-	return { paths: [...paths.values()], lists: [...lists.values()] };
+	return { paths: [...paths.values()], lists: [...lists.values()], ...(images ? { images: true as const } : {}) };
 }

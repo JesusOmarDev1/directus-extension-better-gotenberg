@@ -24,6 +24,8 @@ import type { Condition } from './conditions.ts';
  *   `N - items` times after the real rows, and never truncates a real item.
  * - `{{logo}}` is the template logo marker: it renders only in text positions, never
  *   inside HTML attributes, and renders empty when the template has no logo (S2).
+ * - `{{image $photo width=200 height=100 alt="…"}}` prints a Directus Files image, in text
+ *   positions only; the file is a field or a quoted file id (S11).
  *
  * Parsing never touches a record, so structural diagnostics are raised before any
  * field is read.
@@ -54,6 +56,18 @@ export type BlankNode = { kind: 'blank' };
 
 export type LogoNode = { kind: 'logo' };
 
+export type ImageNode = {
+	kind: 'image';
+	/** The field that names the file, or a fixed file id. */
+	source: { path: ValuePath } | { id: string };
+	/** CSS pixels of the box the image is shown in; `null` when not given. */
+	width: number | null;
+	height: number | null;
+	alt: string;
+	line: number;
+	column: number;
+};
+
 export type IfNode = {
 	kind: 'if';
 	condition: Condition;
@@ -79,7 +93,7 @@ export type EachNode = {
 	alternate: TemplateNode[] | null;
 };
 
-export type TemplateNode = TextNode | ValueNode | BlankNode | LogoNode | IfNode | EachNode;
+export type TemplateNode = TextNode | ValueNode | BlankNode | LogoNode | ImageNode | IfNode | EachNode;
 
 type BlockNode = IfNode | EachNode;
 
@@ -108,6 +122,15 @@ const EACH_OPTION = /\s*(?:(where|sort)\s*\(|(\S+))/y;
 const MAX_PAD_TO = 1000;
 
 const ITEM = '@item';
+
+/** A Directus file id. */
+export const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `name=value`, a quoted string, or a run of anything else. */
+const IMAGE_ARGUMENT = /\s*(?:(\w+)=("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*')|([^\s"']+))/y;
+
+/** The largest width or height of an image, in CSS pixels, inclusive. */
+const MAX_IMAGE_DIMENSION = 2000;
 
 export function parseTemplate(source: string): TemplateNode[] {
 	const nodes: TemplateNode[] = [];
@@ -356,6 +379,49 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, `${what} is not allowed inside <style>`, position);
 	};
 
+	const parseImage = (text: string, position: TemplatePosition): ImageNode => {
+		const fail = (message: string) => new TemplateError(TEMPLATE_SYNTAX, message, position);
+		const node: ImageNode = { kind: 'image', source: { id: '' }, width: null, height: null, alt: '', ...position };
+		const seen = new Set<string>();
+		let first = true;
+
+		for (IMAGE_ARGUMENT.lastIndex = 0; IMAGE_ARGUMENT.lastIndex < text.length; first = false) {
+			const match = IMAGE_ARGUMENT.exec(text);
+
+			if (!match) throw fail('unreadable image arguments');
+
+			const [, name, value, quoted, word] = match;
+
+			if (first) {
+				if (word !== undefined) node.source = { path: readPath(word, position) };
+				else if (quoted !== undefined && FILE_ID.test(quoted.slice(1, -1))) node.source = { id: quoted.slice(1, -1) };
+				else throw fail('image needs a field or a quoted file id');
+
+				continue;
+			}
+
+			if (name === undefined || seen.has(name)) throw fail('image takes width, height and alt once each');
+
+			seen.add(name);
+
+			if (name === 'alt') {
+				if (!/^["']/.test(value)) throw fail('the image alt text is quoted');
+
+				node.alt = value.slice(1, -1);
+			} else if (name === 'width' || name === 'height') {
+				const pixels = /^\d+$/.test(value) ? Number(value) : 0;
+
+				if (pixels < 1 || pixels > MAX_IMAGE_DIMENSION) {
+					throw fail(`an image ${name} is a whole number from 1 to ${MAX_IMAGE_DIMENSION}`);
+				}
+
+				node[name] = pixels;
+			} else throw fail('image takes width, height and alt once each');
+		}
+
+		return node;
+	};
+
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
 		const position = positionAt(offset);
@@ -412,6 +478,12 @@ export function parseTemplate(source: string): TemplateNode[] {
 			const expression: Expression = { kind: 'aggregate', name: 'count', list, where: null, term: null };
 
 			current.push({ kind: 'value', expression, css: null, format: null, line: position.line, column: position.column });
+			return;
+		}
+
+		if (call?.[2] !== undefined && call[1] === 'image') {
+			requireOutsideStyle('an image', position);
+			current.push(parseImage(decodeEntities(call[2]).trim(), position));
 			return;
 		}
 

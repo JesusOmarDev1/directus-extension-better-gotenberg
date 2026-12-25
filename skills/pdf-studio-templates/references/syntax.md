@@ -130,6 +130,14 @@ One loop may sit inside another. In the inner loop `@item` is the inner element 
 
 `@item` is not available in `{{blank}}`.
 
+## Images
+
+```html body
+<div>{{image $photo width=200 alt="Photo"}}</div>
+```
+
+A record's file field (also `@item.photo`, `$a.photo`) or a quoted file id. `width` and `height` are CSS pixels, 1 to 2000, optional; both fit the image inside that box. Empty prints nothing. PNG, JPEG, GIF, WEBP or AVIF; no SVG. The reader needs read access to the file. Not allowed in attributes or `<style>`. Limits: 4 MiB per image after resizing, 16 MiB per document, 64 MiB per request.
+
 ## Logo
 
 ```html header
@@ -180,7 +188,7 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | many-to-many | `{{#each $rel}}{{ @item.target_id.field }}{{/each}}` |
 | many-to-any | Junction rows: only their own columns; target fields are not supported |
 | second level and deeper | `$a.b.c`; guard each nullable parent |
-| file or image | Metadata only, such as `{{ $doc.filename_download }}` behind `{{#if}}`; record images are unsupported |
+| file or image | `{{image $photo width=200}}` for an image; metadata such as `{{ $doc.filename_download }}` behind `{{#if}}` |
 
 ## Rejected
 

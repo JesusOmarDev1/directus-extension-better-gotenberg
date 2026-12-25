@@ -1,8 +1,8 @@
 import { narrowedPasses } from '../shared/passes.ts';
-import { MAX_LOGO_BYTES } from '../shared/limits.ts';
+import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { TemplateReads } from '../render/index.ts';
-import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
+import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
 /**
  * The only module that turns a host context into a `DataPort`.
@@ -49,7 +49,7 @@ type AssetResultLike = {
 	stat?: unknown;
 };
 type AssetsApi = {
-	getAsset(id: string): Promise<AssetResultLike>;
+	getAsset(id: string, transformation?: { transformationParams: Record<string, unknown> }): Promise<AssetResultLike>;
 };
 
 type ServicesLike = {
@@ -96,6 +96,37 @@ export function createDataPort(context: DataContext): DataPort {
 			accountability: context.accountability,
 			schema: await schema(),
 		});
+
+	// A file is user data: the system port (`accountability: null`) and an absent identity
+	// must never reach `AssetsService`, which would otherwise read as the system user (S7).
+	// There is no HTTP /assets fallback. Errors are thrown to the caller.
+	const readAsset = async (
+		id: string | number,
+		maxBytes: number,
+		transformation?: { transformationParams: Record<string, unknown> },
+	): Promise<LogoAsset> => {
+		const accountability = context.accountability;
+
+		if (accountability === null || accountability === undefined) return { state: 'unreadable' };
+		if (typeof services.AssetsService !== 'function') return { state: 'unreadable' };
+
+		const assets = new services.AssetsService({ knex: context.database, accountability, schema: await schema() });
+		const asset = await assets.getAsset(String(id).trim(), transformation);
+		const stream = asset?.stream;
+
+		if (stream === null || stream === undefined) return { state: 'unreadable' };
+
+		const bytes = await readCapped(stream, maxBytes);
+
+		if (bytes === null) return { state: 'too-large' };
+
+		const file = asset.file;
+		const type = file !== null && typeof file === 'object' && typeof (file as { type?: unknown }).type === 'string'
+			? (file as { type: string }).type
+			: null;
+
+		return { state: 'ok', bytes, type };
+	};
 
 	return {
 		async readSettings(): Promise<SettingsRow | null> {
@@ -158,37 +189,20 @@ export function createDataPort(context: DataContext): DataPort {
 		},
 
 		async readLogoById(id): Promise<LogoAsset> {
-			// A logo is user data: the system port (`accountability: null`) and an absent
-			// identity must never reach `AssetsService`, which would otherwise read as the
-			// system user (S7). There is no HTTP /assets fallback.
-			const accountability = context.accountability;
-
-			if (accountability === null || accountability === undefined) return { state: 'unreadable' };
-			if (typeof services.AssetsService !== 'function') return { state: 'unreadable' };
-
 			try {
-				const assets = new services.AssetsService({
-					knex: context.database,
-					accountability,
-					schema: await schema(),
-				});
-				const asset = await assets.getAsset(String(id).trim());
-				const stream = asset?.stream;
-
-				if (stream === null || stream === undefined) return { state: 'unreadable' };
-
-				const bytes = await readCapped(stream, MAX_LOGO_BYTES);
-
-				if (bytes === null) return { state: 'too-large' };
-
-				const file = asset.file;
-				const type = file !== null && typeof file === 'object' && typeof (file as { type?: unknown }).type === 'string'
-					? (file as { type: string }).type
-					: null;
-
-				return { state: 'ok', bytes, type };
+				return await readAsset(id, MAX_LOGO_BYTES);
 			} catch {
 				return { state: 'unreadable' };
+			}
+		},
+
+		async readImageById(id, size) {
+			try {
+				return await readAsset(id, MAX_IMAGE_BYTES, imageTransformation(size));
+			} catch (error) {
+				// Directus checks access first and answers a missing file the same way; any
+				// other failure comes after it, so telling it apart discloses nothing.
+				return { state: isForbidden(error) ? 'unreadable' : 'unprocessable' };
 			}
 		},
 
@@ -244,6 +258,21 @@ export function createDataPort(context: DataContext): DataPort {
 			return ids.map((id) => byKey.get(String(id)) ?? null);
 		},
 	};
+}
+
+/**
+ * Fit inside the box at print density, never enlarging; the format, and so transparency,
+ * is kept. Directus leaves GIF and files without stored dimensions as they are.
+ */
+function imageTransformation({ width, height }: ImageSize): { transformationParams: Record<string, unknown> } {
+	const box = width === null && height === null
+		? { width: DEFAULT_IMAGE_PIXELS, height: DEFAULT_IMAGE_PIXELS }
+		: {
+			...(width !== null && { width: width * IMAGE_DENSITY }),
+			...(height !== null && { height: height * IMAGE_DENSITY }),
+		};
+
+	return { transformationParams: { ...box, fit: 'inside', withoutEnlargement: true } };
 }
 
 function isForbidden(error: unknown): boolean {

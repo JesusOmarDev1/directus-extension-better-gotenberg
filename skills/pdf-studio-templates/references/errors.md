@@ -8,6 +8,7 @@ Syntax errors report line and column. Messages depend on the requester's locale;
 | `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object, a value a format helper cannot read | Check the name and permissions; guard with `{{#if}}` |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | No theme, or unreadable theme | Select a readable theme |
 | `PDF_STUDIO_REMOTE_RESOURCE` | URL in an attribute or stylesheet | Remove it or embed a `data:` image |
+| `PDF_STUDIO_ASSET_INVALID` | `{{image}}` file unreadable, missing, not a raster image or too large | Grant read on `directus_files`, pick another file or print it smaller |
 | `PDF_STUDIO_ASSET_MISSING` | Relative file name such as `logo.png` | Use `{{logo}}` or a `data:` image |
 | `PDF_STUDIO_ASSET_INVALID` | Bad `data:` URI or type (SVG included) | Base64 PNG, JPEG, GIF, WEBP or AVIF |
 | `PDF_STUDIO_INVALID_CONFIGURATION` | No readable template assigned to the collection, unusable logo, or missing settings | Administrator assigns the template or grants read; fix the logo |

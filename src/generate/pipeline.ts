@@ -18,6 +18,7 @@ import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gote
 import { documentFilename, internalName } from './naming.ts';
 import { abortError, withConversionSlot, withMergeSlot } from './slots.ts';
 import { createRecordRenderer } from './record.ts';
+import { loadImages } from './images.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
@@ -118,6 +119,13 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		? []
 		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root });
 
+	const images = await loadImages(
+		renderRecord,
+		records.map((record, index) => ({ record, id: recordId(record, ids[index], index) })),
+		dependencies.data,
+		dependencies.signal,
+	);
+
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
 	const rendered = records.map((record, index) => {
@@ -133,7 +141,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			label: `record ${recordIdentifier}`,
 			title,
 			password: request.output === 'preview' ? null : password,
-			...renderRecord(record, recordIdentifier),
+			...renderRecord(record, recordIdentifier, images),
 		};
 	});
 

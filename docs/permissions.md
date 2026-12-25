@@ -9,7 +9,7 @@ Folders.
 
 | Audience | Path | Grants |
 | --- | --- | --- |
-| Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
+| Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo and the images the template prints (read-only) |
 | Administrator | Collection Configuration → **PDF Template** (`Plantilla PDF`) | an admin identity: Directus 12.2 only lets an administrator update collection configuration, which saves `directus_collections.pdf_studio_template_ref` |
 | Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only |
 
@@ -54,11 +54,18 @@ caller's accountability; there is no system or null-accountability fallback and 
   assignment, and any other well-formed value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
   without fetching the requested id. Malformed or repeated values are refused before any read.
 
+`{{image}}` reads each file with the requester's accountability through Directus `AssetsService`,
+so the role needs **read** on `directus_files` for every file a template prints, whether it comes
+from a record field or a fixed id. Item rules on that permission apply. A file the role cannot
+read fails the generation with `PDF_STUDIO_ASSET_INVALID`, the same message as for a missing
+file. Read on the record field alone is not enough. The Directus "Storage Asset Transform"
+project setting restricts the public `/assets` URL only and does not change how templates resize.
+
 Editors need **no** write permission on `directus_files`, and no permission on `directus_folders`
 or `directus_flows`: the endpoint builds the document in memory and returns it, never writes to
 Files, and the bundle has no Flow operation. A template with a logo needs **read** on that
 `directus_files` file, because the logo is read under the requester's accountability; templates
-without a logo need no `directus_files` grant. The optional **PDF Studio actions** interface and
+without a logo or images need no `directus_files` grant. The optional **PDF Studio actions** interface and
 the **PDF** collection sidebar use the same authenticated endpoint and add no grants. The item
 interface works for a saved record the user may read even if Studio disables editing; update
 permission is not required. The endpoint still checks the caller's record, template, theme and

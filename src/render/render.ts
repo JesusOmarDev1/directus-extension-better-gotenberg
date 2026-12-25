@@ -4,14 +4,17 @@ import { calculate } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { sortRows } from './sort.ts';
-import { parseTemplate } from './syntax.ts';
-import type { EachNode, TemplateNode, ValuePath } from './syntax.ts';
+import { FILE_ID, parseTemplate } from './syntax.ts';
+import type { EachNode, ImageNode, TemplateNode, ValuePath } from './syntax.ts';
 
 /** The record a template is rendered with, as read through the request accountability. */
 export type TemplateRecord = Record<string, unknown>;
 
 /** Parsed template nodes that can render any number of records (S29). */
 export type CompiledTemplate = readonly TemplateNode[];
+
+/** One evaluated `{{image}}` marker: the file it names, its box and where it stands. */
+export type ImageRequest = { id: string; width: number | null; height: number | null; line: number; column: number };
 
 /**
  * Request-level values the template may render beside the record (S2).
@@ -21,7 +24,12 @@ export type CompiledTemplate = readonly TemplateNode[];
  */
 export type RenderOptions = {
 	logo?: string | null;
-	/** Text output for a value that is not HTML: nothing is escaped and `{{logo}}` prints nothing. */
+	/**
+	 * The data URI of each image the template asks for (S11). The renderer reads no file: the
+	 * caller loads them. Without it, or for an empty answer, `{{image}}` prints nothing.
+	 */
+	image?: ((request: ImageRequest) => string) | null;
+	/** Text output for a value that is not HTML: nothing is escaped, `{{logo}}` and `{{image}}` print nothing. */
 	plain?: boolean;
 	/** Language tag the format helpers write in; `en-US` without one (S7). */
 	locale?: string | null;
@@ -34,6 +42,7 @@ type Scope = {
 	item: unknown;
 	hasItem: boolean;
 	logo: string | null;
+	image: RenderOptions['image'];
 	plain: boolean;
 	locale: string;
 	timeZone: string;
@@ -68,7 +77,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, image: options.image, plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -110,6 +119,10 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 
 			case 'logo':
 				if (!scope.plain) html += renderLogo(scope.logo);
+				break;
+
+			case 'image':
+				if (!scope.plain) html += renderImage(node, scope);
 				break;
 
 			case 'if': {
@@ -214,6 +227,35 @@ function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition)
 	}
 
 	return value;
+}
+
+/**
+ * The one fixed image element. A file field is a bare id, or the file itself when the
+ * record query expanded it.
+ */
+function renderImage(node: ImageNode, scope: Scope): string {
+	let value: unknown = 'id' in node.source ? node.source.id : resolveValue(node.source.path, scope, node);
+
+	if (value !== null && typeof value === 'object') value = (value as { id?: unknown }).id;
+	if (value === null || value === '') return '';
+
+	if (typeof value !== 'string' || !FILE_ID.test(value)) {
+		throw new TemplateError(TEMPLATE_VALUE, 'the image marker needs a file', node);
+	}
+
+	const { width, height, line, column } = node;
+	const source = scope.image?.({ id: value, width, height, line, column }) ?? '';
+
+	if (source === '') return '';
+
+	// An inline style, because theme rules such as `img { height: auto }` override the
+	// attributes. Both sides make a box the image fits inside; no side keeps it on the page.
+	const size = width === null && height === null
+		? 'max-width:100%'
+		: `width:${width === null ? 'auto' : `${width}px`};height:${height === null ? 'auto' : `${height}px`}` +
+			(width !== null && height !== null ? ';object-fit:contain' : '');
+
+	return `<img class="pdf-image" src="${escapeHtml(source)}" alt="${escapeHtml(node.alt)}" style="${size}">`;
 }
 
 /** The one fixed decorative logo element; its source is escaped like any attribute. */

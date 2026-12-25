@@ -113,6 +113,8 @@ field carry `X-PDF-Studio-Protected: true` (merged selections are refused). `tem
 | Engine timeout ceiling | 3600 s |
 | Converted PDFs held for a multi-record run | 128 MiB |
 | Template logo | 512 KiB |
+| Template image, after resizing | 4 MiB each, 16 MiB per document, 64 MiB per request |
+| Image reads in flight per run | 4 |
 
 Each engine PDF response is also capped at 64 MiB.
 

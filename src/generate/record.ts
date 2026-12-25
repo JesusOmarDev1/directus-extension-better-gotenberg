@@ -2,7 +2,8 @@ import { compileTemplate, renderCompiledTemplate, templateReads } from '../rende
 import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
-import type { CompiledTemplate, TemplateReads } from '../render/index.ts';
+import { loadImages } from './images.ts';
+import type { CompiledTemplate, ImageRequest, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
 import type { DataPort, RecordRow } from './types.ts';
@@ -16,8 +17,11 @@ import type { DataPort, RecordRow } from './types.ts';
 
 type RenderedRecord = { renderedHtml: string; headerHtml: string | null; footerHtml: string | null; watermark?: string };
 
+/** The data URI of an image marker; `part` is the template column it stands in. */
+export type ImageSource = (part: string, request: ImageRequest) => string;
+
 /** The renderer of one record, carrying what it will read from that record. */
-export type RecordRenderer = ((record: RecordRow, id: string) => RenderedRecord) & { reads: TemplateReads };
+export type RecordRenderer = ((record: RecordRow, id: string, image?: ImageSource) => RenderedRecord) & { reads: TemplateReads };
 
 /**
  * Compiles a template once and returns the renderer of one record: its body, header
@@ -39,11 +43,12 @@ export function createRecordRenderer(
 	const logo = template.logo?.dataUri ?? null;
 
 	const reads = templateReads([body, header, footer, watermark].filter((nodes) => nodes !== null));
-	const renderOne = (record: RecordRow, id: string): RenderedRecord => {
-		const render = (nodes: CompiledTemplate, plain = false): string => {
+	const renderOne = (record: RecordRow, id: string, image?: ImageSource): RenderedRecord => {
+		const render = (nodes: CompiledTemplate, part: string, plain = false): string => {
 			try {
 				return renderCompiledTemplate(nodes, record, {
 					logo,
+					image: image && ((request) => image(part, request)),
 					plain,
 					locale: template.language,
 					timeZone: template.timeZone,
@@ -54,20 +59,20 @@ export function createRecordRenderer(
 		};
 		// A header or footer is optional and never blocks a run when it is empty (S10).
 		const shells = () => ({
-			headerHtml: header === null ? null : render(header),
-			footerHtml: footer === null ? null : render(footer),
+			headerHtml: header === null ? null : render(header, 'header_html'),
+			footerHtml: footer === null ? null : render(footer, 'footer_html'),
 		});
 
 		if (options.shellsFirst === true) {
 			const first = shells();
 
-			return { renderedHtml: render(body), ...first };
+			return { renderedHtml: render(body, 'html'), ...first };
 		}
 
 		return {
-			renderedHtml: render(body),
+			renderedHtml: render(body, 'html'),
 			...shells(),
-			...(watermark !== null && { watermark: render(watermark, true).trim() }),
+			...(watermark !== null && { watermark: render(watermark, 'pdf_watermark', true).trim() }),
 		};
 	};
 
@@ -88,8 +93,9 @@ export async function previewHtml(
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
+	const images = await loadImages(renderRecord, [{ record, id }], data);
 	const composed = composeDocument({
-		...renderRecord(record, id),
+		...renderRecord(record, id, images),
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
 		language: template.language,

@@ -18,7 +18,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 - Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; arithmetic in parentheses and the totals `sum`, `avg`, `min`, `max`, `count`; loop `where(…)` and `sort(…)`; no other helpers or filters.
 - Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
 - Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
-- No remote resources, scripts, SVG or record images.
+- No remote resources, scripts or SVG. Record and fixed Files images only through `{{image}}`.
 - Guard every nullable relation or JSON parent with `{{#if}}`.
 - Always set a theme.
 - Write to Directus only after an explicit OK. Write only `pdf_templates`. Never write `pdf_settings`, delete anything, or create or alter collections or fields.
