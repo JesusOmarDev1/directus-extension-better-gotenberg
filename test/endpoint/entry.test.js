@@ -1194,3 +1194,28 @@ test('S4: a protected document is marked, preview is one record only, and the pa
 	assert.equal(failed.statusCode, 422);
 	assert.doesNotMatch(`${failed.body} ${host.logged.join('\n')}`, /s3cret/);
 });
+
+test('S16: lang chooses the document language; a malformed one is refused before any read', async () => {
+	markReady();
+
+	const host = fakeHost({ templates: [TEMPLATE] });
+	const router = fakeRouter();
+
+	mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+	for (const path of ROUTES) {
+		for (const lang of ['', 'es MX', 'es;x', '../es', 'a'.repeat(36), ['es', 'en'], { a: 'es' }]) {
+			const res = await call(router, path, request({ params: { collection: 'invoices', id: 'r1' }, query: { id: 'r1', lang } }));
+
+			assert.equal(res.statusCode, 400, `${path} ${JSON.stringify(lang)}`);
+			assert.match(JSON.parse(res.body).errors[0].message, /lang query parameter/);
+		}
+	}
+
+	assert.deepEqual(host.created, []);
+
+	const res = await call(router, '/preview/:collection/:id', request({ params: { collection: 'invoices', id: 'r1' }, query: { lang: 'es-mx' } }));
+
+	assert.equal(res.statusCode, 200);
+	assert.match(res.body, /<html lang="es-MX">/);
+});

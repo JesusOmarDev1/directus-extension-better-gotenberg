@@ -58,6 +58,17 @@ export type SettingsRow = {
 	optimize_passes?: OptimizePasses | string[] | null;
 };
 
+/** A Directus translations field a template reads through, as the schema describes it. */
+export type TranslationField = {
+	/** Field names from the record to the translations field. */
+	path: string[];
+	/** The junction field that names the language. */
+	field: string;
+	/** The languages collection, and its primary key. */
+	collection: string;
+	key: string;
+};
+
 /** One record as the request accountability sees it. */
 export type RecordRow = Record<string, unknown>;
 
@@ -122,6 +133,8 @@ export type DataPort = {
 	 * whose metadata cannot be read has no entry.
 	 */
 	readChoices(collection: string, paths: readonly (readonly string[])[], language: string): Promise<ReadonlyMap<string, FieldChoices>>;
+	/** The translations fields the paths read a member of, from the schema alone (S15). */
+	readTranslations(collection: string, paths: readonly (readonly string[])[]): Promise<readonly TranslationField[]>;
 	/**
 	 * One entry per id, in the same order, `null` where the record is not readable.
 	 * `reads` is what the template takes from a record; absent means one relation hop.

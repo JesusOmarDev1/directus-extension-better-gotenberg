@@ -156,6 +156,10 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
 ```
 
 Every route renders with the template assigned to the collection in its configuration.
+`?lang=es-MX` chooses the document language and the row of
+[translated fields](docs/template-syntax.md#translations); without it the template's
+`pdf_language` applies ([Usage](docs/usage.md#document-language)).
+
 `?template=<id>` only restates that assignment: a matching id behaves like omitting it, and any
 other value is `PDF_STUDIO_REQUEST_INVALID` (400). `output=merged` combines a multi-record
 selection into one PDF; the default is a ZIP

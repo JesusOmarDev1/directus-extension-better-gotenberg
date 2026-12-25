@@ -19,6 +19,7 @@ import { documentFilename, internalName } from './naming.ts';
 import { abortError, withConversionSlot, withMergeSlot } from './slots.ts';
 import { createRecordRenderer, loadChoices } from './record.ts';
 import { loadImages } from './images.ts';
+import { applyTranslations, runLanguage } from './translations.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
@@ -43,6 +44,8 @@ export type GenerateRequest = {
 	ids: readonly string[];
 	/** The template query value; empty resolves from the record collection. */
 	templateId?: string | null;
+	/** The requested language; empty means the template's own (S16). */
+	language?: string | null;
 	/**
 	 * `zip` (default) keeps one PDF per record; `merged` asks the engine to merge;
 	 * `preview` is one record for the Studio dialog, never encrypted.
@@ -99,7 +102,9 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const prefix = settings.filename_prefix;
 	const override = request.filenameSuffix;
 
-	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
+	const loaded = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
+	const language = runLanguage(request.language, loaded.language);
+	const template = { ...loaded, language: language.document };
 	const theme = await loadTheme(dependencies.data, template.theme);
 	const { passwordField } = template;
 
@@ -112,6 +117,10 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	if (missing.length > 0) throw recordUnreadable(ids.length, missing);
 
 	const records = rows.map((row) => row as RecordRow);
+
+	const translations = await dependencies.data.readTranslations(collection, renderRecord.reads.paths);
+
+	applyTranslations(records, translations, language.wanted);
 
 	// The font tree is read once for the whole run: every document of a batch addresses
 	// the same parts, and the directory is not scanned again per record.

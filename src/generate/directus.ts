@@ -2,7 +2,7 @@ import { narrowedPasses } from '../shared/passes.ts';
 import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { Choice, FieldChoices, TemplateReads } from '../render/index.ts';
-import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
+import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow, TranslationField } from './types.ts';
 
 /**
  * The only module that turns a host context into a `DataPort`.
@@ -65,12 +65,12 @@ type ServicesLike = {
 };
 
 type SchemaOverviewLike = {
-	collections: Record<string, { primary: string; fields?: Record<string, unknown> } | undefined>;
+	collections: Record<string, { primary: string; fields?: Record<string, { special?: string[] | null } | undefined> } | undefined>;
 	relations: {
 		collection: string;
 		field: string;
 		related_collection: string | null;
-		meta?: { one_field?: string | null } | null;
+		meta?: { one_field?: string | null; junction_field?: string | null } | null;
 	}[];
 };
 
@@ -276,6 +276,10 @@ export function createDataPort(context: DataContext): DataPort {
 			return found;
 		},
 
+		async readTranslations(collection, paths) {
+			return translationUses(await schema(), collection, paths).map(({ translation }) => translation);
+		},
+
 		async readImageById(id, size) {
 			try {
 				return await readAsset(id, MAX_IMAGE_BYTES, imageTransformation(size));
@@ -396,6 +400,59 @@ function followRelations(overview: SchemaOverviewLike, collection: string, path:
 	return { fields, toManyRelation: related && toMany, collection: current };
 }
 
+/**
+ * The translations fields that a path reads a member of, each once, with whether a path
+ * reads through its language. A position or `length` is the list's own, not a member.
+ */
+function translationUses(overview: SchemaOverviewLike, collection: string, paths: readonly (readonly string[])[]) {
+	const uses = new Map<string, { translation: TranslationField; through: boolean }>();
+
+	for (const path of paths.filter((each) => each.length > 1)) {
+		const names: string[] = [];
+		let current = collection;
+
+		for (const [index, segment] of path.entries()) {
+			if (/^\d+$/.test(segment)) continue;
+
+			const one = overview.relations.find((relation) => relation.collection === current && relation.field === segment);
+			const many = overview.relations.find(
+				(relation) => relation.related_collection === current && relation.meta?.one_field === segment,
+			);
+			const next = one?.related_collection ?? many?.collection;
+
+			if (next === undefined || next === null) break;
+
+			names.push(segment);
+
+			const field = many?.meta?.junction_field;
+			const member = path[index + 1];
+
+			if (
+				field && member !== undefined && member !== 'length' && !/^\d+$/.test(member) &&
+				overview.collections[current]?.fields?.[segment]?.special?.includes('translations')
+			) {
+				const language = overview.relations.find((relation) => relation.collection === next && relation.field === field);
+				const target = language?.related_collection;
+
+				if (target) {
+					const name = names.join('.');
+					const use = uses.get(name) ?? {
+						translation: { path: [...names], field, collection: target, key: overview.collections[target]?.primary ?? 'id' },
+						through: false,
+					};
+
+					use.through ||= member === field && path.length > index + 2;
+					uses.set(name, use);
+				}
+			}
+
+			current = next;
+		}
+	}
+
+	return [...uses.values()];
+}
+
 /** The schema field a path ends on, through its relations, or `null` when it names none. */
 function fieldAt(overview: SchemaOverviewLike, collection: string, path: readonly string[]) {
 	const names = path.filter((part) => !/^\d+$/.test(part));
@@ -464,8 +521,17 @@ function recordQuery(
 		.filter((fields) => fields.length > 2)
 		.map((fields) => fields.join('.'));
 	const deep: Deep = {};
+	const translations = translationUses(overview, collection, reads?.paths ?? []);
 
-	for (const list of reads?.lists ?? []) {
+	// A translated field is picked from whole rows that still name their language.
+	for (const { translation, through } of translations) {
+		const name = translation.path.join('.');
+
+		if (translation.path.length > 1) deeper.push(`${name}.*`);
+		if (through) deeper.push(`${name}.${translation.field}.${translation.key}`);
+	}
+
+	for (const list of [...(reads?.lists ?? []), ...translations.map(({ translation }) => translation.path)]) {
 		const { fields, toManyRelation } = followRelations(overview, collection, list);
 
 		// In `deep` a key starting with `_` is a query option, so such a list keeps the host limit.

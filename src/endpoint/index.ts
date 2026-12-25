@@ -136,6 +136,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					collection: text(request.params?.collection),
 					id: text(request.params?.id),
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 				},
 				dataFor(request),
 				requester,
@@ -172,6 +173,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					ids: request.params?.id,
 					literalId: true,
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts, signal: controller.signal },
@@ -206,6 +208,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					collection: text(request.params?.collection),
 					ids: parseSelection(request.query?.id),
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts, signal: controller.signal },
@@ -401,6 +404,20 @@ function templateQuery(query: Record<string, unknown> | undefined): string | nul
 	}
 
 	throw requestInvalid('request.invalid.template');
+}
+
+/** `es`, `es-MX`, `es_MX` or a word such as `spanish`: what a languages collection may hold. */
+const LANGUAGE_CODE = /^(?=.{1,35}$)[A-Za-z0-9]+([-_][A-Za-z0-9]+)*$/;
+
+/** The `lang` query parameter, as strict as `template`: absent, or exactly one language code (S16). */
+function languageQuery(query: Record<string, unknown> | undefined): string | null {
+	if (query === null || query === undefined || !Object.hasOwn(query, 'lang')) return null;
+
+	const raw = query.lang;
+
+	if (typeof raw === 'string' && LANGUAGE_CODE.test(raw.trim())) return raw.trim();
+
+	throw requestInvalid('request.invalid.lang');
 }
 
 export default defineEndpoint({

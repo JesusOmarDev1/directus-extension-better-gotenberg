@@ -24,6 +24,8 @@ const enUS = {
 	'request.invalid.output': 'The output query parameter must be "zip" or "merged".',
 	'request.invalid.template':
 		'The template query parameter must be one integer template id; omit it to use the template assigned to the collection.',
+	'request.invalid.lang':
+		'The lang query parameter must be one language code such as es or es-MX; omit it to use the template language.',
 	'request.unidentified':
 		'PDF Studio needs the identity of the request to read a record: send an authenticated request. Nothing was read.',
 	'not_ready.neutral':
@@ -260,6 +262,8 @@ const esMX: Record<MessageKey, string> = {
 	'request.invalid.output': 'El parámetro de consulta output debe ser "zip" o "merged".',
 	'request.invalid.template':
 		'El parámetro de consulta template debe ser un solo ID entero de plantilla; omítelo para usar la plantilla asignada a la colección.',
+	'request.invalid.lang':
+		'El parámetro de consulta lang debe ser un solo código de idioma, como es o es-MX; omítelo para usar el idioma de la plantilla.',
 	'request.unidentified':
 		'PDF Studio necesita la identidad de la solicitud para leer un registro: envía una solicitud autenticada. No se leyó nada.',
 	'not_ready.neutral':

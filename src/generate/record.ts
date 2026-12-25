@@ -3,6 +3,7 @@ import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { loadImages } from './images.ts';
+import { applyTranslations, runLanguage } from './translations.ts';
 import type { CompiledTemplate, FieldChoices, ImageRequest, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
@@ -97,17 +98,21 @@ export async function loadChoices(
 
 /** Renders one existing record as a complete, self-contained HTML document. */
 export async function previewHtml(
-	request: { collection: string; id: string; templateId?: string | null },
+	request: { collection: string; id: string; templateId?: string | null; language?: string | null },
 	data: DataPort,
 ): Promise<string> {
 	const { collection, id } = request;
-	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const loaded = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const language = runLanguage(request.language, loaded.language);
+	const template = { ...loaded, language: language.document };
 	const theme = await loadTheme(data, template.theme);
 	const renderRecord = createRecordRenderer(template, { shellsFirst: true });
 	const rows = await data.readRecords(collection, [id], renderRecord.reads);
 	const record = rows[0];
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
+
+	applyTranslations([record], await data.readTranslations(collection, renderRecord.reads.paths), language.wanted);
 
 	const images = await loadImages(renderRecord, [{ record, id }], data);
 	const choices = await loadChoices(renderRecord, data, collection, template.language);

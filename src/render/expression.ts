@@ -5,6 +5,7 @@ import type { TemplatePosition } from './errors.ts';
 import { closingParen, evaluateCondition, parseFilter } from './conditions.ts';
 import type { Condition } from './conditions.ts';
 import type { ValuePath } from './syntax.ts';
+import { memberOf } from './translated.ts';
 
 /**
  * Calculations and totals (S9). Nothing is evaluated as code.
@@ -343,6 +344,7 @@ function readRow(row: unknown, segments: string[], unavailable: () => TemplateEr
 	let value = row;
 
 	for (const segment of segments) {
+		value = memberOf(value, segment);
 		if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) throw unavailable();
 
 		value = (value as Record<string, unknown>)[segment];

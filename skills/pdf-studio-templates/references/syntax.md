@@ -231,3 +231,15 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 ```
 
 Also rejected: unclosed or mismatched blocks, a second `{{else}}`, unknown markers such as `{{ number }}` or `{{#unless}}`.
+
+## Translations
+
+For a field whose interface is Directus Translations (verify it in the schema), a member reads
+only the row of the active language: `{{ $translations.name }}`,
+`{{ @item.product.translations.name }}`, also in helpers, conditions and totals.
+
+- Active language: the `?lang=` query parameter, else `pdf_language`, else `en-US`.
+- Match: exact code, then same base language, then `pdf_language`. No match is
+  `PDF_STUDIO_FIELD_UNAVAILABLE`.
+- `{{#each $translations}}`, `count($translations)` and `$translations.0.name` see every row.
+- Fixed text of the template is not translated.
