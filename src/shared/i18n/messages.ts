@@ -62,6 +62,8 @@ const enUS = {
 		'pdf_templates.{id}.html is empty. A template needs an HTML body with the PDF Studio syntax.',
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language is not a language tag. Use one such as es-MX or en-US, or leave it empty.',
+	'template.timezone_invalid':
+		'pdf_templates.{id}.pdf_timezone is not a time zone. Use an IANA name such as America/Mexico_City, or leave it empty.',
 	'template.unrenderable':
 		'The PDF Studio template "{id}" cannot be rendered: {field}{detail}{position}',
 	'template.position':
@@ -284,6 +286,8 @@ const esMX: Record<MessageKey, string> = {
 		'pdf_templates.{id}.html está vacío. Una plantilla necesita un cuerpo HTML con la sintaxis de PDF Studio.',
 	'template.language_invalid':
 		'pdf_templates.{id}.pdf_language no es una etiqueta de idioma. Usa una como es-MX o en-US, o deja el campo vacío.',
+	'template.timezone_invalid':
+		'pdf_templates.{id}.pdf_timezone no es una zona horaria. Usa un nombre IANA como America/Mexico_City, o deja el campo vacío.',
 	'template.unrenderable':
 		'La plantilla de PDF Studio "{id}" no se puede renderizar: {field}{detail}{position}',
 	'template.position':

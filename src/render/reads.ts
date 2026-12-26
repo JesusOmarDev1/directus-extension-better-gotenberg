@@ -1,3 +1,4 @@
+import { conditionPaths } from './conditions.ts';
 import type { TemplateNode, ValuePath } from './syntax.ts';
 
 /** What compiled templates read from a record, as path segments from its root. */
@@ -26,7 +27,7 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 			if (node.kind === 'value') read(node.path);
 
 			if (node.kind === 'if') {
-				read(node.path);
+				conditionPaths(node.condition).forEach(read);
 				visit(node.consequent, item);
 				visit(node.alternate ?? [], item);
 			}

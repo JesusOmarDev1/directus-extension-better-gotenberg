@@ -49,7 +49,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
 
@@ -201,8 +201,10 @@ This is a complete template, and the exact fixture the tests render:
 | --- | --- |
 | `{{ $number }}` | A field of the selected record; a dot walks into nested values. |
 | `{{ $customer.name }}` | Nested value, same scope; longer paths follow further relations. |
+| `{{money $total "MXN"}}` | Format helpers `money`, `number`, `percent`, `date`, `datetime`; see [Format helpers](docs/template-syntax.md#format-helpers). |
 | `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
+| `{{#if $status == "paid" and $total > 0}}…{{/if}}` | Compares values (`== != > >= < <=`, `and`, `or`); see [Comparisons](docs/template-syntax.md#comparisons). |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
 | `{{#each $tags}}{{ @item.tags_id.name }}{{/each}}` | Many-to-many: the target's field through the junction. |
 | `{{#each $lines}}{{#each @item.taxes}}{{ @item.rate }}{{/each}}{{/each}}` | One nested loop; `@item` is the innermost item. |

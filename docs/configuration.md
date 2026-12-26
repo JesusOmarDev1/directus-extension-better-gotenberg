@@ -57,6 +57,18 @@ logo is configured per template, never globally.
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) diagnostic. For a logo the requesting user cannot
   read, grant read on that `directus_files` file or select a readable PNG/JPEG file.
 
+## Time zone and language of formatted values (per template)
+
+The [format helpers](template-syntax.md#format-helpers) write in the template's `pdf_language`
+(`en-US` when empty) and convert `timestamp` values to `pdf_timezone`.
+
+| Field | Effect |
+| --- | --- |
+| `pdf_timezone` | IANA name such as `America/Mexico_City`; the dropdown also accepts other names. Empty means UTC. `date` and `dateTime` values never shift. |
+
+An invalid stored zone fails with `PDF_STUDIO_TEMPLATE_INVALID` (500) before any record is read.
+Existing installations gain the field at the next start; no data changes.
+
 ## Accessible PDF (per template)
 
 The **Accessibility** group of a template is off and empty by default and then adds nothing to
@@ -66,7 +78,7 @@ the engine request.
 | --- | --- |
 | `pdf_tagged` | Sends `nativeTaggedPdf=true`: headings, lists and tables are tagged for screen readers. |
 | `pdf_bookmarks` | Sends `nativeBookmarks=true`: an outline built from `h1`–`h6`. Implies tagging. |
-| `pdf_language` | Adds `lang` to the composed `<html>`. A language tag such as `es-MX`, or empty. |
+| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers. A language tag such as `es-MX`, or empty. |
 
 - The language is stored in the PDF only when the PDF is tagged. A tagged PDF with no language
   says `en-US`.

@@ -141,7 +141,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	);
 
 	assert.deepEqual(fields.pdf_templates, [
-		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo',
+		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone',
 		'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
@@ -173,7 +173,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 42, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 43, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',
@@ -538,7 +538,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone', 'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 

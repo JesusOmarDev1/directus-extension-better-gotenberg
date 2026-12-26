@@ -2,7 +2,7 @@ import { templateAssignmentUnavailable, templateInvalid, templateOverrideRefused
 import { loadLogo } from './logo.ts';
 import { TemplateError, validateTemplate } from '../render/index.ts';
 import { t, wording } from '../shared/i18n/index.ts';
-import { isLanguageTag } from '../shared/validation.ts';
+import { isLanguageTag, isTimeZone } from '../shared/validation.ts';
 import type { LoadedLogo } from './logo.ts';
 import type { DataPort, TemplateRow, ThemeRow } from './types.ts';
 
@@ -40,6 +40,8 @@ export type LoadedTemplate = {
 	bookmarks: boolean;
 	/** A validated language tag, or `null`. */
 	language: string | null;
+	/** A validated IANA zone, or `null` for UTC. */
+	timeZone: string | null;
 };
 
 export type LoadTemplateInput = {
@@ -125,12 +127,19 @@ function validated(template: TemplateRow): LoadedTemplate {
 		throw templateInvalid(wording('template.language_invalid', { id: template.id }));
 	}
 
+	const timeZone = typeof template.pdf_timezone === 'string' ? template.pdf_timezone.trim() : '';
+
+	if (timeZone !== '' && !isTimeZone(timeZone)) {
+		throw templateInvalid(wording('template.timezone_invalid', { id: template.id }));
+	}
+
 	const bookmarks = template.pdf_bookmarks === true;
 
 	return {
 		tagged: bookmarks || template.pdf_tagged === true,
 		bookmarks,
 		language: language === '' ? null : language,
+		timeZone: timeZone === '' ? null : timeZone,
 		id: template.id,
 		html,
 		headerHtml,

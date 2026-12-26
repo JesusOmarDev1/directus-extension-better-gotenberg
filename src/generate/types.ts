@@ -27,6 +27,8 @@ export type TemplateRow = {
 	pdf_bookmarks?: boolean | null;
 	/** Language tag of the document; empty means none (S29). */
 	pdf_language?: string | null;
+	/** IANA zone timestamps are printed in; empty means UTC (S8). */
+	pdf_timezone?: string | null;
 	/** Text stamped on every page, with the body syntax; empty means none (S3). */
 	pdf_watermark?: string | null;
 	/** Name of the record field whose value encrypts the PDF; empty means none (S4). */

@@ -106,6 +106,19 @@ export function isLanguageTag(value: string): boolean {
 	return new RegExp(LANGUAGE_TAG_PATTERN).test(value);
 }
 
+/** An IANA zone name the runtime knows; a bare offset such as `+05:00` is not one. */
+export function isTimeZone(value: string): boolean {
+	if (/^[+-]/.test(value)) return false;
+
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone: value });
+
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 // #region Gotenberg payload
 
 /** One multipart part, as the engine receives it: only the name is constrained. */

@@ -42,7 +42,12 @@ export function createRecordRenderer(
 	const renderOne = (record: RecordRow, id: string): RenderedRecord => {
 		const render = (nodes: CompiledTemplate, plain = false): string => {
 			try {
-				return renderCompiledTemplate(nodes, record, { logo, plain });
+				return renderCompiledTemplate(nodes, record, {
+					logo,
+					plain,
+					locale: template.language,
+					timeZone: template.timeZone,
+				});
 			} catch (error) {
 				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
 			}

@@ -131,6 +131,51 @@ A second relation, or more:
 - A relation that is also read deeper is an object: with `{{ $customer.address.city }}` in the
   template, `{{ $customer.address }}` can be tested with `{{#if}}` but no longer prints.
 
+### Format helpers
+
+Five helpers print a value formatted. The list is closed: any other helper name is a syntax error.
+
+```html
+<p>{{money $total "MXN"}}</p>
+<p>{{number $qty 2}}</p>
+<p>{{percent $rate}}</p>
+<p>{{date $due}} · {{date $due short}} · {{date $due medium}} · {{date $due long}} · {{date $due full}}</p>
+<p>{{datetime $date_created}} · {{datetime $date_created long}}</p>
+```
+
+With `{ total: '1250.50', qty: 3, rate: '0.16', due: '2026-03-04', date_created: '2026-03-05T00:00:00.000Z' }`,
+the language `en-US` and the time zone `America/Mexico_City`:
+
+```text
+MX$1,250.50
+3.00
+16%
+Mar 4, 2026 · 3/4/26 · Mar 4, 2026 · March 4, 2026 · Wednesday, March 4, 2026
+Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
+```
+
+- The first argument is a field: `$path`, or `@item.path` inside a loop.
+- Helpers work where a value prints as text: body, header, footer and watermark. They are refused
+  inside HTML attributes and inside `<style>`. The output is escaped like any value.
+- The language is the template's `pdf_language`, or `en-US` when it is empty or unknown.
+- `null` and an empty string print nothing. A missing field is an error, and so is a value the
+  helper cannot read (`PDF_STUDIO_FIELD_UNAVAILABLE`).
+- `money`, `number` and `percent` read numbers and numeric strings such as Directus decimals
+  (digits, an optional leading `-` and decimal part; no exponent, separators or spaces). Strings
+  keep every digit. Rounding is half away from zero.
+- `money` needs a quoted ISO 4217 code in capitals that the server knows (`"MXN"`, `"USD"`); the
+  currency decides the decimals. The code cannot come from a field.
+- `number` needs its number of decimals, from 0 to 20, and prints exactly that many.
+- `percent` reads a fraction: `0.16` prints `16%`. It shows up to two decimals.
+- Date styles are `short`, `medium` (default), `long` and `full`. `datetime` uses the style for the
+  date and always prints hours and minutes.
+- `date` and `dateTime` values have no time zone and never shift. A `timestamp` (with `Z` or an
+  offset) is converted to `pdf_templates.pdf_timezone`, an IANA name such as
+  `America/Mexico_City`, or UTC when empty; `date` then prints the day in that zone.
+- `datetime` on a date-only value is an error, and so are a time-only value and a day that does
+  not exist, such as `2026-02-31`.
+- A plain marker such as `{{ $due }}` still prints the value as stored.
+
 ### Values inside `<style>`
 
 ```html
@@ -199,7 +244,38 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   {{#if $value}}shown{{/if}}
   ```
 
-- The condition accepts a dotted path.
+- The condition accepts a dotted path, or comparisons.
+
+### Comparisons
+
+```html
+{{#if $status == "paid"}}Paid{{/if}}
+{{#if $status == "paid" and $total > 0}}Paid {{ $total }}{{else}}Pending{{/if}}
+{{#each $lines}}{{#if @item.quantity >= 10 or @item.product == 'Gift'}}{{ @item.product }};{{/if}}{{/each}}
+{{#if $customer != null and $customer.name != ""}}{{ $customer.name }}{{/if}}
+```
+
+- Operators: `==`, `!=`, `>`, `>=`, `<`, `<=`. Join tests with `and` and `or`; `and` binds tighter.
+- Operands: `$path`, `@item.path` inside a loop, a string in double or single quotes, a number
+  (`-12.50`), `true`, `false` or `null`. A string stays on one line and has no escapes: to hold one
+  kind of quote, wrap it in the other. It may contain `and`, `>` or `}}`.
+- A path on its own, also next to `and` / `or`, follows the presence rule above.
+- **Numbers**: when both sides are numbers or numeric strings (digits, an optional leading `-` and
+  decimal part), they compare as exact decimals, so `"5" == 5` and `"1250.50" == 1250.5` hold.
+  This applies to two strings too: `"007" == "7"` holds.
+- **Text**: otherwise `==` and `!=` compare exactly, case and spaces included. `>`, `<` and the
+  like order two strings character by character, which orders ISO dates written the same way
+  (`$date >= "2026-01-01"`); time zones are not converted.
+- **`null`** equals only `null` (an empty string is not `null`). **Booleans** equal only booleans
+  (`"true" == true` does not hold). Ordering `null`, a boolean, or a number against other text is
+  false.
+- A list or an object can only be compared with `null`; anything else is a template error.
+- Tests are read left to right and stop as soon as the result is known. A missing or unreadable
+  field that is read is an error, never false; `null == null` needs the field to exist.
+- Every path in a condition is requested with the record, also one that is never reached.
+- There are no parentheses, no negation and no arithmetic.
+- `&gt;`, `&lt;`, `&quot;`, `&#39;` and `&amp;`, as an HTML editor may store them, are read as the
+  characters they stand for, also inside a string.
 
 ### Loops
 
@@ -290,19 +366,25 @@ A template is validated **before any record is read**, so a structural mistake c
 - `{{blank}}` outside a loop with `padTo`;
 - a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
+- an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value
+  on its own, or two tests without `and` / `or`;
 - a marker with no field name (`{{ $ }}`);
-- `{{logo}}` inside a `<style>` element;
+- `{{logo}}` or a format helper inside a `<style>` element;
+- an unknown helper name, or a helper with arguments it cannot use (such as a missing or unknown
+  currency code);
 - a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
 - loops nested more than one level;
 - `{{#if}}` or `{{#each}}` without a path.
+
+An invalid `pdf_timezone` is refused at the same point.
 
 A syntax error answers `PDF_STUDIO_TEMPLATE_INVALID` (500) and reports its line and column
 within the field that holds it.
 
 Errors that depend on the record are found only when the document is rendered, and answer
 `PDF_STUDIO_FIELD_UNAVAILABLE` (500): `#each` over something that is not a list, printing a list
-or an object, and a path the record cannot supply.
+or an object, a value a format helper cannot read, and a path the record cannot supply.
 
 An empty `html` field is rejected too: a template needs a body.
 
@@ -339,7 +421,6 @@ HTML comments and the template's own whitespace are preserved by the re-serializ
 
 ## Not documented in this cycle
 
-Date markers and record image markers are **not** part of the supported syntax. They are
-unratified in this cycle, so writing them here would document behavior nobody has agreed to
-keep. The only image marker is `{{logo}}` for the template's own optional logo; images from a
+Record image markers are **not** part of the supported syntax. They are unratified in this
+cycle, so writing them here would document behavior nobody has agreed to keep. The only image marker is `{{logo}}` for the template's own optional logo; images from a
 record are not available as markers. A template can still embed literal `data:` URIs.

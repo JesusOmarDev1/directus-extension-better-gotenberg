@@ -103,6 +103,10 @@ test('S29: the schema adds the accessibility fields, off and empty by default', 
 		assert.equal(field(name).group, 'pdf_accessibility');
 	}
 	assert.equal(field('pdf_language').type, 'string');
+	assert.ok(
+		!field('pdf_language').conditions.some((condition) => condition.hidden),
+		'the language also sets the format locale, so it shows without tagging',
+	);
 	assert.equal(field('pdf_language').defaultValue, undefined);
 	assert.equal(field('pdf_language').options.allowOther, true);
 

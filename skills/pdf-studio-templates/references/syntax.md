@@ -17,6 +17,22 @@ Applies to `html`, `header_html`, `footer_html` and `pdf_watermark`. Paths are c
 - `null` prints nothing.
 - Failing with `PDF_STUDIO_FIELD_UNAVAILABLE`: a field the record lacks or the user cannot read; a path through a `null` parent (also inside `{{#if}}`); printing a list or object.
 
+## Format helpers
+
+Closed list; any other name is an error. Text positions only, never in attributes or `<style>`.
+
+```html body
+{{#if $total}}<p>{{money $total "MXN"}}</p>{{/if}}
+<ul>{{#each $lines}}<li>{{number @item.quantity 2}} × {{ @item.product }}</li>{{/each}}</ul>
+<p>{{percent $rate}}</p>
+<p>{{date $issued_on long}} · {{datetime $created_at short}}</p>
+```
+
+- `money`: quoted ISO 4217 code in capitals. `number`: decimals 0–20, required. `percent`: `0.16` prints `16%`, up to two decimals. Numbers or numeric strings; rounding is half away from zero.
+- `date`, `datetime`: style `short`, `medium` (default), `long` or `full`.
+- Language from `pdf_language`, else `en-US`. A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
+- `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
+
 ## Conditionals
 
 ```html body
@@ -24,7 +40,22 @@ Applies to `html`, `header_html`, `footer_html` and `pdf_watermark`. Paths are c
 {{#if $paid}}<p>Paid</p>{{/if}}
 ```
 
-Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There are no comparisons (`==`, `>`), `else if` or negation; use `{{else}}`.
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation, parentheses or arithmetic.
+
+## Comparisons
+
+```html body
+{{#if $paid == false and $total > 0}}<p>Due: {{ $total }}</p>{{/if}}
+{{#if $number == 'OS-104' or $notes == null}}<p>{{ $number }}</p>{{/if}}
+<ul>{{#each $lines}}{{#if @item.quantity >= 2}}<li>{{ @item.product }}</li>{{/if}}{{/each}}</ul>
+{{#if $customer != null and $customer.name != ""}}<p>{{ $customer.name }}</p>{{/if}}
+```
+
+- `== != > >= < <=`, joined with `and` / `or` (`and` first). Operands: `$path`, `@item.path`, a quoted string, a number, `true`, `false`, `null`.
+- Numbers and numeric strings (decimal fields) compare as exact decimals: `"5" == 5`.
+- Other text is case-sensitive; ordering two strings is character by character, so ISO dates work.
+- `null` equals only `null`, booleans only booleans; neither is ordered. A list or object compares only with `null`.
+- Evaluation stops early; a missing or unreadable field that is read is an error.
 
 ## Loops
 
@@ -113,8 +144,8 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | --- | --- |
 | string, text, integer | Print directly |
 | boolean | Prints `true`/`false`; prefer `{{#if}}` with your own words |
-| decimal, float | Raw, no thousands or currency formatting |
-| date, dateTime, timestamp | Raw stored/API value; no date formatting. Offer a preformatted string field |
+| decimal, float | Raw with `{{ }}`; format with `money`, `number` or `percent` |
+| date, dateTime, timestamp | Raw stored/API value with `{{ }}`; format with `date` or `datetime` |
 | dropdown | Prints the stored value, not the label |
 | JSON object / array, CSV | Dotted path / `{{#each}}` |
 | many-to-one | `{{#if $rel}}{{ $rel.field }}{{/if}}` |
