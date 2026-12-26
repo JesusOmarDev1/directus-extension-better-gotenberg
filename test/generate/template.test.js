@@ -305,3 +305,15 @@ test('S10: a footer with a structural mistake is refused with the existing diagn
 		return true;
 	});
 });
+
+test('S8: a template syntax error keeps its line and column', async () => {
+	const data = fakeDataPort({ ...assigned(7), templatesById: { 7: { ...TEMPLATE, footer_html: '<p>\n  {{ nope }}</p>' } } });
+
+	for (const [locale, position] of [['en-US', '(line 2, column 3)'], ['es-MX', '(línea 2, columna 3)']]) {
+		await assert.rejects(() => loadTemplate(data, { collection: 'invoices', locale }), (error) => {
+			assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
+			assert.ok(error.message.endsWith(`pdf_templates.footer_html: unknown marker ${position}`), error.message);
+			return true;
+		});
+	}
+});

@@ -199,4 +199,6 @@ export type SchemaPlan = {
 		relations: readonly string[];
 	};
 	conflicts: readonly SchemaConflict[];
+	/** Operator differences that are kept and only reported. */
+	warnings: readonly string[];
 };

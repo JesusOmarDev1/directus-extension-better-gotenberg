@@ -25,6 +25,8 @@ export type TextNode = { kind: 'text'; value: string };
 export type ValueNode = {
 	kind: 'value';
 	path: ValuePath;
+	/** Inside `<style>` (S3): CSS code, or `text` for a CSS string or comment; `null` outside. */
+	css: 'code' | 'text' | null;
 	line: number;
 	column: number;
 };
@@ -65,7 +67,13 @@ type Frame = {
 	/** The node list that new markers are appended to: body, blank or alternate. */
 	target: TemplateNode[];
 	offset: number;
+	/** Whether the block opened inside a `<style>` element; it must stay on that side. */
+	inStyle: boolean;
 };
+
+/** `<style` or `</style` as a whole tag name, matched at one position. */
+const STYLE_OPEN = /<style(?=[\s/>])/iy;
+const STYLE_CLOSE = /<\/style(?=[\s/>])/iy;
 
 /** A path segment is any run of characters that is not structural syntax. */
 const SEGMENT = /^[^.#/@${}=<>"'\s]+$/;
@@ -86,6 +94,27 @@ export function parseTemplate(source: string): TemplateNode[] {
 	let textStart = 0;
 	let inTag = false;
 	let quote: string | null = null;
+	let inStyle = false;
+	let opensStyle = false;
+	let commentEnd = 0;
+	// <textarea> and <title> hold text, where `<!--` opens no comment.
+	let textEnd = 0;
+	// The open CSS string's quote or `/*` inside the current <style>, `null` in code.
+	let cssText: string | null = null;
+
+	const startsAt = (pattern: RegExp, index: number): boolean => {
+		pattern.lastIndex = index;
+
+		return pattern.test(source);
+	};
+
+	// The escaping of a value is fixed by its position in the source, so a block that
+	// opens or closes a <style> element would make it wrong on one of its branches.
+	const requireSameContext = (frame: Frame, position: TemplatePosition): void => {
+		if (frame.inStyle !== inStyle) {
+			throw new TemplateError(TEMPLATE_SYNTAX, 'a block cannot open or close a <style> element', position);
+		}
+	};
 
 	const flushText = (end: number): void => {
 		if (end > textStart) current.push({ kind: 'text', value: source.slice(textStart, end) });
@@ -109,7 +138,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			};
 
 			current.push(node);
-			stack.push({ node, target: node.consequent, offset });
+			stack.push({ node, target: node.consequent, offset, inStyle });
 			current = node.consequent;
 			return;
 		}
@@ -152,7 +181,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			};
 
 			current.push(node);
-			stack.push({ node, target: node.body, offset });
+			stack.push({ node, target: node.body, offset, inStyle });
 			current = node.body;
 			return;
 		}
@@ -165,6 +194,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed without being opened', position);
 		if (frame.node.kind !== kind) throw new TemplateError(TEMPLATE_SYNTAX, 'block closed with the wrong marker', position);
+		requireSameContext(frame, position);
 
 		if (frame.node.kind === 'each' && frame.node.padTo !== null && frame.node.blank === null) {
 			throw new TemplateError(TEMPLATE_SYNTAX, 'padTo without a {{blank}} branch in the loop', {
@@ -181,6 +211,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		if (!frame) throw new TemplateError(TEMPLATE_SYNTAX, 'else outside a block', position);
 		if (frame.node.alternate !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate else', position);
+		requireSameContext(frame, position);
 
 		frame.node.alternate = [];
 		frame.target = frame.node.alternate;
@@ -196,6 +227,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		if (node.blank !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate blank in the loop', position);
+		requireSameContext(frame, position);
 
 		node.blank = [];
 		frame.target = node.blank;
@@ -275,6 +307,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		if (marker === 'logo') {
+			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'the logo is not allowed inside <style>', position);
+
 			current.push({ kind: 'logo' });
 			return;
 		}
@@ -282,6 +316,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 		current.push({
 			kind: 'value',
 			path: readPath(marker, position),
+			css: inStyle ? (cssText === null ? 'code' : 'text') : null,
 			line: position.line,
 			column: position.column,
 		});
@@ -306,6 +341,9 @@ export function parseTemplate(source: string): TemplateNode[] {
 				quote = char;
 			} else if (char === '>') {
 				inTag = false;
+				inStyle = opensStyle;
+				cssText = null;
+				opensStyle = false;
 			}
 
 			cursor += 1;
@@ -325,7 +363,44 @@ export function parseTemplate(source: string): TemplateNode[] {
 			continue;
 		}
 
-		if (char === '<' && isTagStart(source[cursor + 1])) inTag = true;
+		if (inStyle && char !== '<') {
+			const next = source[cursor + 1];
+
+			if (cssText === '/*') {
+				if (char === '*' && next === '/') {
+					cssText = null;
+					cursor += 1;
+				}
+			} else if (char === '\\') {
+				// An escaped character; a marker or a tag after the backslash is still read.
+				if (next !== '{' && next !== '<') cursor += next === '\r' && source[cursor + 2] === '\n' ? 2 : 1;
+			} else if (cssText !== null) {
+				// An unescaped newline ends a CSS string too.
+				if (char === cssText || /[\n\r\f]/.test(char)) cssText = null;
+			} else if (char === '"' || char === "'") {
+				cssText = char;
+			} else if (char === '/' && next === '*') {
+				cssText = '/*';
+				cursor += 1;
+			}
+		}
+
+		// Markup inside a comment is inert: its quotes open nothing and it opens no <style>.
+		if (char === '<' && cursor >= commentEnd) {
+			if (inStyle) {
+				// A style element is raw text: only its own end tag is markup.
+				if (startsAt(STYLE_CLOSE, cursor)) {
+					inStyle = false;
+					inTag = true;
+				}
+			} else if (cursor >= textEnd && source.startsWith('<!--', cursor)) {
+				commentEnd = commentEndAt(source, cursor);
+			} else if (isTagStart(source[cursor + 1])) {
+				inTag = true;
+				opensStyle = startsAt(STYLE_OPEN, cursor);
+				textEnd = Math.max(textEnd, textElementEnd(source, cursor));
+			}
+		}
 
 		cursor += 1;
 	}
@@ -339,6 +414,27 @@ export function parseTemplate(source: string): TemplateNode[] {
 	}
 
 	return nodes;
+}
+
+/** The index after the comment opened at `start`; `<!-->` and `<!--->` are complete comments. */
+function commentEndAt(source: string, start: number): number {
+	const close = /<!--(?:-?>|[\s\S]*?--!?>)/y;
+	close.lastIndex = start;
+
+	return close.test(source) ? close.lastIndex : source.length;
+}
+
+/** Where the text of a `<textarea>` or `<title>` opened at `start` ends; 0 for any other tag. */
+function textElementEnd(source: string, start: number): number {
+	const open = /<(textarea|title)(?=[\s/>])/iy;
+	open.lastIndex = start;
+	const name = open.exec(source)?.[1];
+	if (name === undefined) return 0;
+
+	const close = new RegExp(`</${name}(?=[\\s/>])`, 'ig');
+	close.lastIndex = start;
+
+	return close.exec(source)?.index ?? source.length;
 }
 
 /** `<` starts a tag only when a name follows, so `2 < 3` stays text. */

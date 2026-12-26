@@ -61,6 +61,7 @@ placed before and after it in every document. An empty field means "no header" o
 
 - Values print as text. `<`, `&` and `"` are escaped, so field content can never become
   executable HTML.
+- Inside a `<style>` element, values are escaped for CSS instead (see below).
 - A field that exists and is `null` prints nothing.
 - Numbers and booleans print as text (`3`, `true`).
 - An object or a list does not print; it is a template error.
@@ -76,6 +77,33 @@ Example:
 ```html
 <p>{{ $customer.name }}</p>
 ```
+
+### Values inside `<style>`
+
+```html
+<style>h1 { color: {{ $color }}; } h1::after { content: "{{ $note }}"; }</style>
+```
+
+- Outside a string or comment, a value prints as written (`12px/1.5 Georgia`,
+  `"Helvetica Neue", Arial`) unless it has ``{ } ; < > \ ` @``, a newline, `/*`, `*/`, an
+  unpaired quote or unbalanced parentheses or brackets.
+- Inside a string or comment, only a color, a number with an optional unit, a plain word, or a
+  list of these (`1px solid #000`) prints as written.
+- Any other value is written with CSS escapes, so it cannot add a declaration or a rule. Inside
+  a quoted string it reads as the original text (`O'Brien & <x>`); outside one it is a single
+  inert name.
+- A remote URL from a record is still refused.
+- Markers are not allowed in `style` attributes.
+
+### HTML comments
+
+```html
+<!-- don't edit: {{ $number }} -->
+```
+
+A comment is preserved, and its quotes and tags are ignored. Markers inside it are still read:
+they are validated and rendered like anywhere else, with `>` escaped, so a value cannot close
+the comment.
 
 ### Template logo
 
@@ -158,6 +186,8 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
 - `padTo=N` with a `{{blank}}` branch renders the blank branch `N − items` times, after the real
   rows. It never truncates: with `padTo=4`, zero items render four blank rows, two render two,
   four render none, and six render six real rows and no blank row.
+- With both `{{else}}` and `{{blank}}`, zero items render the `{{else}}` branch once and then
+  the `N` blank rows.
 - `{{blank}}` belongs to the loop body: it is written inside `{{#each}}…{{/each}}`, after the
   rows.
 - `padTo` is a whole number from 0 to 1000 inclusive. `padTo=0` is accepted and adds no blank
@@ -184,10 +214,16 @@ A template is validated **before any record is read**, so a structural mistake c
 - a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
 - a marker with no field name (`{{ $ }}`);
+- `{{logo}}` inside a `<style>` element;
+- a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
 - nested loops;
-- `#each` over something that is not a list;
 - `{{#if}}` or `{{#each}}` without a path.
+
+A syntax error reports its line and column within the field that holds it.
+
+`#each` over something that is not a list is rejected too, but only when the document is
+rendered, because it depends on the record (`PDF_STUDIO_TEMPLATE_VALUE`).
 
 An empty `html` field is rejected too: a template needs a body.
 
@@ -207,6 +243,9 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
   `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
   attribute, or in a `<style>` element. Remote `url()` or `@import` in template CSS, theme
   CSS, fonts CSS or an embedded stylesheet is refused the same way;
+- inside `image()`, `image-set()`, `cross-fade()` and `src()`, a `var()`, `env()`, `attr()`
+  or other substitution is refused as a remote resource, because it can carry a URL written
+  elsewhere. Write the `url()` or gradient there directly; `var()` inside a gradient is fine;
 - CSS that cannot be parsed safely is refused with `PDF_STUDIO_TEMPLATE_INVALID` instead of
   being sent to the engine. Keep template and theme CSS to valid standard CSS;
 - a `data:` image is allowed once its media type and base64 payload are validated: PNG, JPEG,

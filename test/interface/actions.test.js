@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import {
+	canOpenInTab,
 	clampPage,
 	computePreviewScale,
 	endpointUrl,
@@ -272,7 +273,7 @@ test('S17: preview dialog exposes a translated open-in-new-tab link and the inte
 	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
 	assert.match(source, /interface\.open_new_tab/);
-	assert.match(source, /<v-button\s+v-if="previewUrl"\s+class="open-tab"/, 'v-button with href opens a new tab by default');
+	assert.match(source, /<v-button\s+v-if="openableInTab"\s+class="open-tab"/, 'v-button with href opens a new tab by default');
 	assert.match(source, /:href="previewUrl"/);
 	assert.match(source, /previewUrl/);
 	assert.match(source, /resolveLocale/);
@@ -680,4 +681,12 @@ test('S51/S2: the preview request consumes the server HTML document as text with
 
 	assert.equal('safePreviewDocument' in actions, false);
 	assert.equal('previewDocumentHtml' in actions, false);
+});
+
+test('S27: only an application/pdf blob can be opened in a new tab', async () => {
+	assert.equal(canOpenInTab(new Blob(['x'], { type: 'application/pdf' })), true);
+	for (const type of ['text/html', 'image/svg+xml', '']) assert.equal(canOpenInTab(new Blob(['x'], { type })), false, type);
+
+	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	assert.match(source, /v-if="openableInTab"\s+class="open-tab"/);
 });

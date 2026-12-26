@@ -138,3 +138,7 @@ test('S30: a busy engine offers retry to everyone, without claiming a cause, and
 
 	assert.match(failureReport({ locale: 'en-US', failure: busy, collection: 'invoices', ids: ['a'], page: '/p' }), /^PDF Studio · PDF_STUDIO_ENGINE_BUSY \(503\)\nBusy or too slow\.\n/);
 });
+
+test('S25: a batch-limit refusal offers no retry', () => {
+	assert.equal(plan({ failure: failure('PDF_STUDIO_BATCH_TOO_LARGE') }).retry, false);
+});

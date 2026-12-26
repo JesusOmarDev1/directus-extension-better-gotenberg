@@ -33,6 +33,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 	const seedItems: SeedBatch[] = [];
 	const skip = { collections: [] as string[], fields: [] as string[], relations: [] as string[] };
 	const conflicts: SchemaConflict[] = [];
+	const warnings: string[] = [];
 
 	for (const definition of desired) {
 		const system = definition.system === true;
@@ -85,11 +86,15 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 				continue;
 			}
 
-			const conflict = compareField(definition.collection, field, current, system);
+			const conflict = compareField(definition.collection, field, current);
 
 			if (conflict) {
 				conflicts.push(conflict);
 				continue;
+			}
+
+			if (!system && field.interface && keepsInterface(field, current)) {
+				warnings.push(`${location(definition.collection, field.field)} uses interface "${current.interface ?? '(none)'}" instead of "${field.interface}"; the stored interface is kept.`);
 			}
 
 			const update = fieldUpdateFor(definition.collection, field, current, system);
@@ -133,7 +138,7 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 		skip.collections.push(definition.collection);
 	}
 
-	return { createCollections, addFields, updateFields, updateCollections, createRelations, seedItems, skip, conflicts };
+	return { createCollections, addFields, updateFields, updateCollections, createRelations, seedItems, skip, conflicts, warnings };
 }
 
 /**
@@ -147,15 +152,11 @@ export function describeConflicts(conflicts: readonly SchemaConflict[]): string 
 }
 
 /**
- * A field counts as matching when its type is the same, its Studio interface is the
- * one the definition names, and it carries every special the definition needs. Notes,
- * width and other cosmetic meta stay the operator's to change.
- *
- * On a system collection an interface mismatch is not a conflict: adopting an existing
- * field into the bundle's interface is an update that leaves the column and every other
- * metadata value as they are (S1).
+ * A field counts as matching when its type is the same and it carries every special the
+ * definition needs. Interface, notes, width and other cosmetic meta are the operator's
+ * to change (S14).
  */
-function compareField(collection: string, desired: DesiredField, existing: FieldSnapshot, system = false): SchemaConflict | null {
+function compareField(collection: string, desired: DesiredField, existing: FieldSnapshot): SchemaConflict | null {
 	const at = location(collection, desired.field);
 
 	if (existing.type !== desired.type) {
@@ -164,15 +165,6 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 			field: desired.field,
 			location: at,
 			reason: `the existing field is type "${existing.type}" and the bundle expects type "${desired.type}"`,
-		};
-	}
-
-	if (!system && desired.interface && existing.interface !== desired.interface && existing.interface !== (desired.retiredInterface ?? desired.interface)) {
-		return {
-			collection,
-			field: desired.field,
-			location: at,
-			reason: `the existing field uses interface "${existing.interface ?? '(none)'}" and the bundle expects interface "${desired.interface}"`,
 		};
 	}
 
@@ -202,11 +194,11 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 	const translations = desired.translations
 		? mergeFieldTranslations(existing.translations, desired.translations)
 		: existing.translations ?? undefined;
-	const options = desired.options ? { ...(existing.options ?? {}), ...desired.options } : existing.options ?? undefined;
+	const options = desired.options ? mergeFieldOptions(existing.options, desired.options) : existing.options ?? undefined;
 	const conditions = mergeFieldConditions(existing.conditions, desired.conditions);
 	const definition: DesiredField = {
 		...desired,
-		interface: desired.interface ?? existing.interface ?? undefined,
+		interface: (desired.interface && !keepsInterface(desired, existing) ? desired.interface : existing.interface) ?? undefined,
 		special: [...(existing.special ?? [])],
 		options,
 		note: existing.note,
@@ -270,6 +262,28 @@ function systemFieldUpdateFor(collection: string, desired: DesiredField, existin
 	if (!schema && sameFieldMeta(definition, existing)) return null;
 
 	return { collection, definition, schema };
+}
+
+/** Whether an owned field carries an interface the operator chose over the bundle's (S14). */
+function keepsInterface(desired: DesiredField, existing: FieldSnapshot): boolean {
+	return existing.interface !== desired.interface && !(desired.retiredInterface && existing.interface === desired.retiredInterface);
+}
+
+/** Operator options win over choices by value; other named options stay bundle-owned (S13). */
+function mergeFieldOptions(
+	existing: Record<string, unknown> | null | undefined,
+	desired: Record<string, unknown>,
+): Record<string, unknown> {
+	const merged: Record<string, unknown> = { ...(existing ?? {}), ...desired };
+	const current = existing?.choices;
+
+	if (Array.isArray(current) && Array.isArray(desired.choices)) {
+		const values = new Set(current.map((choice) => (choice as { value?: unknown }).value));
+
+		merged.choices = [...current, ...desired.choices.filter((choice) => !values.has((choice as { value?: unknown }).value))];
+	}
+
+	return merged;
 }
 
 /** The metadata an update would write, compared with what the snapshot reported. */
@@ -355,7 +369,7 @@ function mergeFieldTranslations(
 	const byLanguage = new Map<string, FieldTranslation>();
 
 	for (const item of existing ?? []) byLanguage.set(item.language, item);
-	for (const item of desired) byLanguage.set(item.language, item);
+	for (const item of desired) if (!byLanguage.has(item.language)) byLanguage.set(item.language, item);
 
 	return [...byLanguage.values()];
 }
@@ -367,7 +381,7 @@ function mergeCollectionTranslations(
 	const byLanguage = new Map<string, CollectionTranslation>();
 
 	for (const item of existing ?? []) byLanguage.set(item.language, item);
-	for (const item of desired) byLanguage.set(item.language, item);
+	for (const item of desired) if (!byLanguage.has(item.language)) byLanguage.set(item.language, item);
 
 	return [...byLanguage.values()];
 }

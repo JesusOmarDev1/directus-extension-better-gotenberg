@@ -59,6 +59,21 @@ export function exceedsBatchCeiling(count: number, ceiling = MAX_BATCH_RECORDS):
 	return count > ceiling;
 }
 
+/**
+ * The configured `batch_size`, capped at the hard ceiling (S25). A user who cannot read
+ * the settings gets the ceiling; the endpoint still enforces the configured value.
+ */
+export async function loadBatchLimit(api: CollectionApiClient): Promise<number> {
+	try {
+		const response = await api.get('/items/pdf_settings', { params: { fields: 'batch_size' } });
+		const size = settingsRow(response?.data)?.batch_size;
+
+		return typeof size === 'number' && Number.isInteger(size) && size >= 1 ? Math.min(size, MAX_BATCH_RECORDS) : MAX_BATCH_RECORDS;
+	} catch {
+		return MAX_BATCH_RECORDS;
+	}
+}
+
 /** A failed collection document request, keeping both the status and the localized cause (S22). */
 export class CollectionDocumentError extends Error {
 	readonly status: number | null;

@@ -157,6 +157,11 @@ export function batchTooLargePdf(locale?: string | null): PdfStudioError {
 	);
 }
 
+/** The merged document is over the bound of one engine answer (S15). */
+export function batchTooLargeMerged(locale?: string | null): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_BATCH_TOO_LARGE', t(locale, 'batch.too.large.merged'));
+}
+
 /** Nothing was selected, so there is nothing to generate. */
 export function noRecords(locale?: string | null): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_NO_RECORDS', t(locale, 'no.records'));

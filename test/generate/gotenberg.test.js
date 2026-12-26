@@ -208,7 +208,8 @@ test('S4: an unreachable engine reports the cause without the request body', asy
 
 	await assert.rejects(() => convert(http), (error) => {
 		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
-		assert.match(error.message, /ECONNREFUSED/);
+		assert.doesNotMatch(error.message, /ECONNREFUSED/);
+		assert.match(error.name, /ECONNREFUSED/);
 		assert.doesNotMatch(error.message, /index\.html/);
 		return true;
 	});
@@ -502,4 +503,31 @@ test('S30: a 429 or 503 answer is a distinct retryable failure that quotes nothi
 			assert.equal(english.name, `PdfStudioError [engine:${status} trace:trace-busy]`);
 		}
 	}
+});
+
+test('S15: a merged answer over 64 MiB is a batch too large, not a transport failure', async () => {
+	const http = createHttpPort(async () => new Response('%PDF-1.7', { headers: { 'content-length': String(64 * 1024 * 1024 + 1) } }));
+
+	await assert.rejects(() => mergePdfs({ http, baseUrl: 'http://gotenberg:3000', timeoutMs: 30000, files: [{ name: '0001.pdf', bytes: pdfBytes() }] }), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
+		assert.match(error.message, /merged PDF is larger than 64 MiB/);
+		return true;
+	});
+});
+
+test('S16: a stored huge timeout is clamped to 3600 seconds', () => {
+	assert.equal(requestTimeoutMs(2200000), 3600000);
+	assert.equal(requestTimeoutMs(3600), 3600000);
+});
+
+test('S26: transport error details stay out of the message and go to the logged error name', async () => {
+	const http = async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:3000'); };
+
+	await assert.rejects(() => convert(http), (error) => {
+		assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
+		assert.match(error.message, /failed before an answer arrived/);
+		assert.doesNotMatch(error.message, /ECONNREFUSED|10\.0\.0\.7/);
+		assert.match(error.name, /ECONNREFUSED/);
+		return true;
+	});
 });

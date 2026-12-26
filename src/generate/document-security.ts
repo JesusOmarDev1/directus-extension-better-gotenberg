@@ -72,7 +72,18 @@ const REFERENCE_ATTRIBUTES = new Set([
 ]);
 
 /** CSS functions whose string arguments are URLs as well as `url()` tokens. */
-const STRING_URL_FUNCTIONS = new Set(['image', 'image-set', '-webkit-image-set', 'src']);
+const STRING_URL_FUNCTIONS = new Set(['image', 'image-set', '-webkit-image-set', 'cross-fade', '-webkit-cross-fade', 'src']);
+
+/**
+ * The only functions a string-URL function may take as arguments, besides gradients and
+ * each other. Anything else (`var()`, `env()`, `attr()`, …) could substitute a URL string
+ * declared elsewhere, which no single stylesheet can prove local.
+ */
+const IMAGE_ARGUMENT_FUNCTIONS = new Set([
+	...STRING_URL_FUNCTIONS,
+	'url', 'type', 'calc', 'min', 'max', 'clamp',
+	'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark',
+]);
 
 function invalidMarkup(): Error {
 	return templateInvalid('The template contains markup that cannot be validated safely.');
@@ -146,11 +157,25 @@ function sanitizeElement(element: HtmlElement, validateReference: ReferenceValid
 
 	if (OPAQUE_ELEMENTS.has(tagName)) throw invalidMarkup();
 
+	keepLeadingNewline(element, tagName);
+
 	sanitizeChildren(element, validateReference);
 
 	const content = templateContentOf(element);
 
 	if (content !== null) sanitizeChildren(content, validateReference);
+}
+
+/**
+ * The parser drops one newline right after these start tags and the serializer does not
+ * write it back, so a text that begins with a blank line would lose it (S6).
+ */
+function keepLeadingNewline(element: HtmlElement, tagName: string): void {
+	if (tagName !== 'pre' && tagName !== 'textarea' && tagName !== 'listing') return;
+
+	const first = childList(element)[0];
+
+	if (first !== undefined && isTextNode(first) && first.value.startsWith('\n')) first.value = `\n${first.value}`;
 }
 
 function sanitizeAttributes(element: HtmlElement, validateReference: ReferenceValidator): void {
@@ -343,6 +368,15 @@ function validateCssTree(ast: csstree.CssNode, label: string, validateReference:
 			if (STRING_URL_FUNCTIONS.has(name)) {
 				for (const child of node.children) {
 					if (child.type === 'String') validateReference(child.value, `url() in ${label}`);
+
+					if (child.type === 'Function') {
+						const argument = decodeCssName(child.name);
+
+						// An unresolvable argument is reported like the remote URL it may hide.
+						if (!IMAGE_ARGUMENT_FUNCTIONS.has(argument) && !argument.endsWith('-gradient')) {
+							validateReference('unresolved:', `url() in ${label}`);
+						}
+					}
 				}
 			}
 

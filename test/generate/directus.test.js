@@ -261,3 +261,16 @@ test('S7: a record the user cannot read keeps its position as null, so the id ca
 		['a', null, 'c'],
 	);
 });
+
+test('S11: a forbidden record read answers every id as unreadable, and other errors still throw', async () => {
+	const failing = (code) => {
+		const { context } = fakeContext();
+		context.services.ItemsService = class {
+			async readMany() { throw Object.assign(new Error('no'), { name: 'DirectusError', code }); }
+		};
+		return createDataPort(context);
+	};
+
+	assert.deepEqual(await failing('FORBIDDEN').readRecords('invoices', ['a', 'b']), [null, null]);
+	await assert.rejects(() => failing('INVALID_QUERY').readRecords('invoices', ['a']), /no/);
+});

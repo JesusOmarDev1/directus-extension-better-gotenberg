@@ -8,6 +8,9 @@
  */
 export const MAX_BATCH_RECORDS = 100;
 
+/** The longest one engine request may wait; a larger stored value is clamped (S16). */
+export const MAX_TIMEOUT_SECONDS = 3600;
+
 /** The largest number of conversions one run keeps in flight (S28). */
 export const MAX_CONCURRENT_CONVERSIONS = 4;
 

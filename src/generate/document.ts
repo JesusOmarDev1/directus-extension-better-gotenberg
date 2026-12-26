@@ -64,11 +64,10 @@ export function pageSheetFromCss(templateCss: string | null | undefined): PageSh
 	if (typeof templateCss !== 'string' || templateCss.trim() === '') return fallback;
 
 	const css = maskCssCommentsAndStrings(templateCss);
-	const atPage = /@(?:[\\0-9a-f]|\\[^\r\n]|[-_a-z0-9])*page[^{]*\{([^}]*)\}/i.exec(css);
+	const declarations = pageRuleBody(css);
 
-	if (!atPage) return fallback;
+	if (declarations === null) return fallback;
 
-	const declarations = atPage[1] ?? '';
 	const sheet: PageSheet = { ...fallback };
 	const margin = /margin\s*:\s*([^;]+);?/i.exec(declarations)?.[1]?.trim();
 
@@ -107,6 +106,25 @@ export function pageSheetFromCss(templateCss: string | null | undefined): PageSh
 	}
 
 	return sheet;
+}
+
+/**
+ * The block of the first at-rule whose name mentions `page`, or `null`. Each character is
+ * scanned a bounded number of times: a single pattern over the whole rule backtracks
+ * exponentially on a long at-rule name (S2).
+ */
+function pageRuleBody(css: string): string | null {
+	for (const atRule of css.matchAll(/@(?:\\[^\r\n]|[-_a-z0-9])*/gi)) {
+		if (!atRule[0].toLowerCase().includes('page')) continue;
+
+		// A later rule cannot have braces this one lacks, so the first answer is final.
+		const open = css.indexOf('{', atRule.index + atRule[0].length);
+		const close = open < 0 ? -1 : css.indexOf('}', open + 1);
+
+		return close < 0 ? null : css.slice(open + 1, close);
+	}
+
+	return null;
 }
 
 /** The viewer CSS that lays one page sheet out on a neutral canvas (S40, S44). */

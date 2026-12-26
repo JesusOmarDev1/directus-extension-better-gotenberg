@@ -1,7 +1,8 @@
 import { invalidConfiguration } from '../shared/errors.ts';
 import { t } from '../shared/i18n/index.ts';
+import { MAX_TIMEOUT_SECONDS } from '../shared/limits.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
-import { engineBusy, engineFailed, engineTimeout } from './diagnostics.ts';
+import { batchTooLargeMerged, engineBusy, engineFailed, engineTimeout } from './diagnostics.ts';
 import type { DocumentAsset } from './document.ts';
 import type { FontFile } from './fonts.ts';
 
@@ -39,6 +40,9 @@ export type HttpPort = (request: HttpRequest) => Promise<HttpResponse>;
 /** Seconds, when `pdf_settings.timeout_seconds` is empty or not positive. */
 export const DEFAULT_TIMEOUT_SECONDS = 30;
 
+/** The error name the HTTP adapter gives an answer over its size bound. */
+export const RESPONSE_TOO_LARGE = 'ResponseTooLargeError';
+
 /** The longest engine supplied failure text kept in an error message. */
 const MAX_ENGINE_MESSAGE = 200;
 
@@ -69,7 +73,7 @@ export function resolveBaseUrl(raw: string | null | undefined, locale?: string |
 export function requestTimeoutMs(seconds: number | null | undefined): number {
 	const value = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_TIMEOUT_SECONDS;
 
-	return Math.round(value * 1000);
+	return Math.round(Math.min(value, MAX_TIMEOUT_SECONDS) * 1000);
 }
 
 export type ConvertInput = {
@@ -227,6 +231,7 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		label: 'the merge',
 		locale: input.locale,
 		signal: input.signal,
+		tooLarge: () => batchTooLargeMerged(input.locale),
 	});
 }
 
@@ -240,6 +245,8 @@ type PostInput = {
 	signal?: AbortSignal;
 	/** Recognizes the expected answer body; a PDF unless said otherwise. */
 	accepts?: (bytes: Uint8Array) => boolean;
+	/** The diagnostic for an answer over the size bound, when it is not an engine failure. */
+	tooLarge?: () => Error;
 };
 
 async function post(input: PostInput): Promise<Uint8Array> {
@@ -342,7 +349,16 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
 
 	const detail = (error instanceof Error ? error.message : String(error)).trim().slice(0, MAX_ENGINE_MESSAGE);
 
-	return engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived: ${detail}`, input.locale);
+	// Our own size refusal is safe to quote; it is not a transport detail.
+	if (name === RESPONSE_TOO_LARGE) {
+		return input.tooLarge?.() ?? engineFailed(`The Gotenberg request for ${input.label} failed: ${detail}.`, input.locale);
+	}
+
+	// A transport error may name internal hosts, so it is only logged, through the error name (S26).
+	const failure = engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived. The Directus log has the details.`, input.locale);
+	failure.name = `PdfStudioError [transport:${detail}]`;
+
+	return failure;
 }
 
 /**

@@ -717,3 +717,18 @@ test('S25: an existing install gets the new gray labels and keeps operator wordi
 		assert.equal(rows.length, TRANSLATION_STRINGS.length, 'missing rows are still created');
 	}
 });
+
+test('S9: the pdf_settings seed carries a fixed key, so a racing second insert cannot duplicate the row', async () => {
+	const created = [];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: { ItemsService: class { constructor(collection) { this.collection = collection; } async createMany(rows) { created.push([this.collection, rows]); } } },
+		logger: { info() {}, error() {} },
+	});
+
+	await port.seedItems('pdf_settings', [{ batch_size: 10 }]);
+	await port.seedItems('pdf_themes', [{ name: 'A' }]);
+
+	assert.deepEqual(created, [['pdf_settings', [{ id: 1, batch_size: 10 }]], ['pdf_themes', [{ name: 'A' }]]]);
+});

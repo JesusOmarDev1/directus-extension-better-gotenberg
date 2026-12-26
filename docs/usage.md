@@ -91,7 +91,7 @@ The optional **PDF Studio actions** alias presentation field adds **Preview** an
 PDF** to a record page. Preview opens the dialog at once and renders the generated PDF inside
 it with a local PDF.js engine: every page in one continuous scroll with selectable text, a
 thumbnail rail, a floating dock with page navigation, zoom and a Page|Width fit switch, 90-degree
-rotation, text search across all pages (`Ctrl+F` / `Cmd+F`), and download and open in new tab over the same blob. The server
+rotation, text search across all pages (`Ctrl+F` / `Cmd+F`), and download and open in new tab (only for a PDF) over the same blob. The server
 `GET /pdf-studio/preview/:collection/:id` route still renders HTML for API clients. There is no
 template picker: both actions request the record without a template query, and the endpoint's
 localized message is shown if the saved ID points to a missing or unreadable template.
@@ -108,9 +108,10 @@ The **PDF** section of the native collection sidebar acts on the table selection
   no valid template assignment; the **PDF settings** below keep working either way.
 - It shows how many records are selected and what each action produces: one merged PDF, or a
   ZIP with one PDF per selected record.
-- It disables downloads with an explanation when the selection exceeds the hard ceiling of 100
-  records (`MAX_BATCH_RECORDS`). A lower `pdf_settings.batch_size` is enforced by the endpoint
-  and its `PDF_STUDIO_BATCH_TOO_LARGE` message is shown in the section.
+- It disables downloads with an explanation when the selection exceeds `pdf_settings.batch_size`,
+  capped at 100 records (`MAX_BATCH_RECORDS`). A user who cannot read `pdf_settings` gets the
+  limit of 100, and the endpoint still enforces the configured one. A batch-limit refusal offers
+  no **Retry**.
 
 ## The endpoint
 

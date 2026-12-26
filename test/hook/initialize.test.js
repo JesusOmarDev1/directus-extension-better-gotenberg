@@ -791,3 +791,72 @@ test('S10: an existing pdf_templates gains both blocks without being recreated',
 
 	assert.deepEqual(secondRun, [], 'the upgrade is idempotent');
 });
+
+test('S9: a pass that loses the race to another process re-reads and becomes ready without seeding twice', async () => {
+	resetReadiness();
+
+	const directus = fakeDirectus();
+	const writes = [];
+	const port = directus.port({ writes });
+	let raced = false;
+	const racing = {
+		...port,
+		async createCollection(definition) {
+			if (raced) return port.createCollection(definition);
+			raced = true;
+			// The other process finishes the whole installation before this create lands.
+			await runInitialization(directus.port());
+			resetReadiness();
+			throw new Error(`relation "${definition.collection}" already exists`);
+		},
+	};
+
+	await runInitialization(racing, { retryDelaysMs: [0] });
+
+	assert.equal(isReady(), true);
+	assert.equal(writes.filter((write) => write.kind === 'seedItems').length, 0);
+	assert.equal(directus.state.items.pdf_themes.length, THEME_SEEDS.length);
+	assert.equal(directus.state.items.pdf_settings.length, 1);
+});
+
+test('S9: the retry is bounded and the last error closes the gate', async () => {
+	resetReadiness();
+
+	let reads = 0;
+	const port = { ...fakeDirectus().port(), async readSnapshot() { reads += 1; throw new Error('down'); } };
+
+	await runInitialization(port, { retryDelaysMs: [0, 0] });
+
+	assert.equal(reads, 3);
+	assert.equal(isReady(), false);
+	assert.equal(getFailure(), 'down');
+});
+
+test('S12: a failing translation or passes migration step is logged and does not close the generator', async () => {
+	for (const step of ['ensureTranslations', 'migrateOptimizePasses']) {
+		resetReadiness();
+
+		const { logger, entries } = captureLogger();
+		const port = { ...fakeDirectus(installedState()).port(), async [step]() { throw new Error(`${step} broke`); } };
+
+		await runInitialization(port, { logger });
+
+		assert.equal(isReady(), true, step);
+		assert.ok(entries.some((entry) => entry.level === 'error' && entry.message.includes(`${step} broke`)), step);
+	}
+});
+
+test('S14: an operator-changed interface opens the gate, warns and is left as stored', async () => {
+	resetReadiness();
+
+	const state = installedState();
+	state.collections.pdf_themes.fields.css.interface = 'input-multiline';
+	const directus = fakeDirectus(state);
+	const { logger, entries } = captureLogger();
+
+	await runInitialization(directus.port(), { logger });
+
+	assert.equal(isReady(), true);
+	assert.equal(directus.state.collections.pdf_themes.fields.css.interface, 'input-multiline');
+	assert.ok(entries.some((entry) => /warning: pdf_themes\.css.*input-multiline/.test(entry.message)));
+});

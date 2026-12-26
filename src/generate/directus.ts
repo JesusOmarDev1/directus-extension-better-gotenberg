@@ -192,7 +192,15 @@ export function createDataPort(context: DataContext): DataPort {
 
 			const overviewForCollection = await schema();
 			const primary = overviewForCollection.collections[collection]?.primary ?? 'id';
-			const rows = await (await items(collection)).readMany(ids, { fields: ['*', '*.*'] });
+			let rows: unknown[];
+
+			try {
+				rows = await (await items(collection)).readMany(ids, { fields: ['*', '*.*'] });
+			} catch (error) {
+				// No read access to the records is the same refusal as unreadable ids (S11).
+				if ((error as { code?: unknown } | null)?.code !== 'FORBIDDEN') throw error;
+				rows = [];
+			}
 
 			const byKey = new Map<string, RecordRow>();
 

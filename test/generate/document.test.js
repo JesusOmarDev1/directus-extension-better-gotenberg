@@ -546,3 +546,71 @@ test('S1: shared stylesheet validation uses the delivered font inventory, not a 
 		},
 	);
 });
+
+test('S1: a URL cannot reach a string-URL CSS function through substitution', () => {
+	const remote = '"http://canary.example/x"';
+	const inputs = [];
+
+	for (const name of ['image-set', '-webkit-image-set', 'IMAGE-SET', 'image\\2d set', 'image', 'cross-fade', '-webkit-cross-fade']) {
+		inputs.push({ templateCss: `:root{--u:${remote}} body{background-image:${name}(var(--u) 1x)}` });
+	}
+
+	const css = 'body{background-image:image-set(var(--u) 1x)}';
+	inputs.push(
+		{ themeCss: `:root{--u:${remote}}`, templateCss: css },
+		{ templateCss: `@property --u { syntax: "<string>"; inherits: false; initial-value: ${remote}; } ${css}` },
+		{ templateCss: `body{--i: image-set(var(--u) 1x)}` },
+		{ templateCss: `body{background-image:image-set(env(x, ${remote}) 1x)}` },
+		{ renderedHtml: `<style>${css}</style>` },
+		{ renderedHtml: `<p style='--u:${remote};background-image:image-set(var(--u) 1x)'>x</p>` },
+		{ headerHtml: '<p style="background-image:-webkit-image-set(var(--u) 1x)">h</p>' },
+		{ footerHtml: `<style>${css}</style>` },
+	);
+
+	for (const input of inputs) {
+		assert.throws(
+			() => composeDocument({ renderedHtml: '<p>x</p>', ...input }),
+			(error) => {
+				assert.equal(error.code, 'PDF_STUDIO_REMOTE_RESOURCE', `${JSON.stringify(input)} reported ${error.code}`);
+				assert.doesNotMatch(error.message, /canary/);
+				return true;
+			},
+			JSON.stringify(input),
+		);
+	}
+});
+
+test('S1: data: images and gradients keep working in image functions', () => {
+	const templateCss = `:root{--a:#fff;--i:url("${PNG_DATA_URI}")}
+body{background-image:image-set(url("${PNG_DATA_URI}") 1x, "${PNG_DATA_URI}" 2x type("image/png"))}
+div{background-image:-webkit-image-set(linear-gradient(var(--a), red) 1x)}
+p{background-image:-webkit-cross-fade(url("${PNG_DATA_URI}"), linear-gradient(var(--a), red), 50%)}
+span{background-image:var(--i)}`;
+
+	assert.doesNotThrow(() => composeDocument({ renderedHtml: '<p>x</p>', templateCss }));
+});
+
+test('S2: page-rule detection stays linear on a long at-rule name', () => {
+	const started = performance.now();
+
+	for (const css of [`@${'a'.repeat(34)};`, `@${'\\a'.repeat(16)};`, '@page '.repeat(20000)]) {
+		assert.deepEqual(documentApi.pageSheetFromCss(css), documentApi.DEFAULT_PAGE_SHEET);
+	}
+
+	assert.ok(performance.now() - started < 2000, 'backtracking takes many seconds');
+	assert.equal(documentApi.pageSheetFromCss('@\\page { margin: 5mm; }').margin, 5);
+	assert.equal(documentApi.pageSheetFromCss('@media print {} @page :first { margin: 7mm; }').margin, 7);
+});
+
+test('S6: pre and textarea keep the template whitespace, including a leading blank line', () => {
+	for (const markup of [
+		'<pre>\n\n  a\n</pre>',
+		'<textarea>\n\nb </textarea>',
+		'<listing>\n\nc</listing>',
+		'<template><pre>\n\nd</pre></template>',
+	]) {
+		assert.ok(composeDocument({ renderedHtml: markup }).html.includes(markup), JSON.stringify(markup));
+	}
+
+	assert.ok(composeDocument({ renderedHtml: '<pre>e\n\n</pre>' }).html.includes('<pre>e\n\n</pre>'));
+});

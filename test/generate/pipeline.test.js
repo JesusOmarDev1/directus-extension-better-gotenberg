@@ -525,12 +525,12 @@ test('S14: a missing pdf_settings row is reported in the requester locale', asyn
 	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
 	assert.equal(
 		english.message,
-		'pdf_settings has no row. Create the singleton with the Gotenberg URL, the filename prefix and the batch settings.',
+		'pdf_settings has no row. Open PDF Settings in the content module, enter the Gotenberg URL and save; no restart is needed.',
 	);
 	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
 	assert.equal(
 		spanish.message,
-		'pdf_settings no tiene ninguna fila. Crea el singleton con la URL de Gotenberg, el prefijo de los nombres de archivo y la configuración del lote.',
+		'pdf_settings no tiene ninguna fila. Abre Ajustes de PDF en el módulo de contenido, escribe la URL de Gotenberg y guarda; no hace falta reiniciar.',
 	);
 	assert.doesNotMatch(spanish.message, /has no row/, 'the Spanish message is not the English one');
 	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
@@ -738,7 +738,7 @@ test('S1: first conversion failure aborts the other in-flight conversions and ke
 	const error = await rejection(() => generate({ collection: 'invoices', ids: records.map((record) => record.id) }, { data, http }));
 
 	assert.equal(error.code, 'PDF_STUDIO_ENGINE_FAILED');
-	assert.match(error.message, /first conversion failure/);
+	assert.match(error.name, /first conversion failure/);
 	assert.doesNotMatch(error.message, /operation was aborted/);
 	assert.equal(calls.length, MAX_CONCURRENT_CONVERSIONS, 'no conversion starts after the first failure');
 	assert.ok(calls.slice(1).every((call) => call.signal.aborted), 'every other in-flight conversion is cancelled');

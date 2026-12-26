@@ -92,7 +92,8 @@ export function failurePlan(input: {
 	return {
 		titleKey: `failure.${kind}.title`,
 		textKey: `failure.${kind}.${input.admin ? 'admin' : 'staff'}`,
-		retry: kind === 'timeout' || kind === 'engine' || kind === 'busy' || kind === 'other',
+		// The same selection meets the same batch limit again (S25).
+		retry: input.failure.code !== 'PDF_STUDIO_BATCH_TOO_LARGE' && (kind === 'timeout' || kind === 'engine' || kind === 'busy' || kind === 'other'),
 		links: path && target ? [{ label: LINK_LABELS[target], to: path }] : [],
 		remaining: kind === 'access' && rest.length < input.selected.length ? rest : [],
 	};
