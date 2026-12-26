@@ -11,7 +11,7 @@ Folders.
 | --- | --- | --- |
 | Content editor | HTTP endpoint (`/pdf-studio/…`), item actions, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
 | Administrator | Collection Configuration → **PDF Template** (`Plantilla PDF`) | an admin identity: Directus 12.2 only lets an administrator update collection configuration, which saves `directus_collections.pdf_studio_template` |
-| Operators who manage PDF settings | `pdf_settings` | read/update for the optional Advanced panel only |
+| Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only |
 
 ## The editor path
 
@@ -23,6 +23,8 @@ reads made as system configuration, so generation needs no editor permission on
 caller's accountability; there is no system or null-accountability fallback and no HTTP
 `/assets` fallback.
 
+- Template thumbnails (`GET /pdf-studio/thumbnail/:templateId`) read the template, theme and logo
+  the same way and no record. A missing and an unreadable template get one identical answer.
 - No accountability on the request → `PDF_STUDIO_UNIDENTIFIED_REQUEST` (401). The endpoint
   refuses rather than falling back to a system read.
 - A selected id that comes back empty counts as **not readable**, not as an empty record:
@@ -35,6 +37,8 @@ caller's accountability; there is no system or null-accountability fallback and 
   one uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message and nothing is generated. The
   assignment state is not disclosed before the assigned template is authorized, and an unreadable
   template never becomes "use another one".
+- A role whose `pdf_templates` read permission lists fields must include `pdf_tagged`,
+  `pdf_bookmarks` and `pdf_language`; a field it cannot read is treated as off.
 - A template logo (`pdf_templates.logo`) the editor cannot read, or that is missing, over
   512 KiB, not PNG/JPEG, or whose signature does not match its declared type, fails with
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) before any record is read. Grant read on the
@@ -78,7 +82,7 @@ interface and the collection sidebar. Do not grant `directus_flows` to a content
 
 `pdf_settings` is administrator-owned operational configuration: the Gotenberg URL, filename
 prefix, batch limit, timeout, color mode and lossless optimization settings. Generation reads it
-as system; callers do not need access to download. The sidebar's optional **Advanced** panel
+as system; callers do not need access to download. The sidebar's optional **PDF settings** section
 uses the signed-in user's permissions instead: reading it requires read access and saving it
 requires update access. Grant those permissions only to operators who manage these settings.
 

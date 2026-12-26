@@ -57,18 +57,19 @@ test('S1–S2: the assignment keeps the native label and honors the native disab
 	assert.doesNotMatch(component, /interface\.metadata\.name/, 'the component renders no custom instance title');
 	assert.doesNotMatch(component, /pdf-template-label/, 'the component renders no custom field label');
 	assert.doesNotMatch(component, /collection_template\.label/, 'the native field label is the only label');
-	assert.match(component, /:disabled="disabled \|\| loading"/, 'the selector honors Directus disabled and loading state');
+	assert.match(component, /:disabled="disabled \|\| loading/, 'the selector honors Directus disabled and loading state');
 	assert.match(component, /input:\s*\[value:\s*number \| null\]/, 'the assignment value contract is unchanged');
 });
 
-test('S1: the selector saves through the native Guardar button as a v-select over every readable template', async () => {
+test('S1: the selector saves through the native Guardar button through a drawer picker over every readable template', async () => {
 	const component = await read('../../src/collection-template/index.vue');
 
-	assert.match(component, /<v-select/, 'the field renders the Directus select component');
-	assert.match(component, /:items="options"/, 'the select is fed the readable templates');
-	assert.match(component, /clearable/, 'the assignment can be cleared');
+	assert.match(component, /<v-drawer/, 'the picker is the Directus drawer');
+	assert.match(component, /filterTemplates\(options\.value/, 'the picker is fed the readable templates');
+	assert.match(component, /@click="select\(null\)"/, 'the assignment can be cleared');
+	assert.match(component, /onBeforeUnmount\(forget\)/, 'object URLs are released');
 	assert.match(component, /useApi/, 'templates are read through the host API client');
-	assert.match(component, /@update:model-value/, 'a selection is emitted as the field value');
+	assert.match(component, /select\(draft\.value\)/, 'a selection is emitted as the field value');
 	assert.match(component, /input:\s*\[value:\s*number \| null\]/, 'the field value is a numeric id or null');
 	assert.match(component, /primaryKey/, 'the form primary key guards the pending template load');
 	assert.match(component, /fetchCollectionTemplates\(api as unknown as TemplateListClient\)/, 'the selector lists every readable template, not one collection');

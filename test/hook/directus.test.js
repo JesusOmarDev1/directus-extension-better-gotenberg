@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createDirectusPort } from '../../src/shared/schema/directus.ts';
 import { planSchema } from '../../src/shared/schema/plan.ts';
-import { PDF_STUDIO_SCHEMA, SYSTEM_SCHEMA } from '../../src/shared/schema/definition.ts';
+import { PDF_STUDIO_SCHEMA, SYSTEM_SCHEMA, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
 
 function harness(onDelete = 'SET NULL', reportedAfterMigration = null, rawResult = null) {
 	let action = onDelete;
@@ -675,4 +675,45 @@ test('S1: a NO ACTION constraint with is_deferred true alone fails closed withou
 	);
 	assert.deepEqual(migrations, [], 'no schema write for a deferred constraint');
 	assert.equal(rawCalls.length, 1, 'one pg_constraint verification read');
+});
+
+test('S25: an existing install gets the new gray labels and keeps operator wording', async () => {
+	const key = 'pdf_studio.field.settings.color_mode.gray';
+
+	for (const [stored, expected, renamed] of [
+		[['Blanco/Negro', 'White/Black'], ['Grises', 'Gray'], 2],
+		[['Monocromo', 'Blanco/Negro'], ['Monocromo', 'Blanco/Negro'], 0],
+		[['Grises', 'Gray'], ['Grises', 'Gray'], 0],
+	]) {
+		const rows = [
+			{ id: 1, key, language: 'es-MX', value: stored[0] },
+			{ id: 2, key, language: 'en-US', value: stored[1] },
+		];
+		const context = {
+			database: {},
+			async getSchema() {
+				return { collections: {}, relations: [] };
+			},
+			services: {
+				ItemsService: class {
+					async readByQuery({ fields }) {
+						return rows.map((row) => Object.fromEntries(fields.map((field) => [field, row[field]])));
+					}
+
+					async createMany(created) {
+						rows.push(...created);
+					}
+
+					async updateOne(id, data) {
+						Object.assign(rows.find((row) => row.id === id), data);
+					}
+				},
+			},
+			logger: { info() {}, error() {} },
+		};
+
+		assert.equal(await createDirectusPort(context).ensureTranslations(TRANSLATION_STRINGS), renamed);
+		assert.deepEqual(rows.slice(0, 2).map((row) => row.value), expected);
+		assert.equal(rows.length, TRANSLATION_STRINGS.length, 'missing rows are still created');
+	}
 });

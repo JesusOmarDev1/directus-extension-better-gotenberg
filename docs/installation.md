@@ -17,7 +17,10 @@ npm install
 npm run build
 ```
 
-The build writes `dist/` with `app.js` and `api.js`. `package.json` carries the bundle
+The build writes `dist/` with `app.js`, the lazily loaded PDF engine chunk under
+`dist/chunks/`, and `api.js`. Directus rolls every app extension into one bundle and serves
+each emitted chunk from `/extensions/sources/`, so Studio downloads the PDF engine only when a
+preview opens. `package.json` carries the bundle
 metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
 (endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`,
 interface `collection-template`) are declared under `directus:extension.entries`.
@@ -93,7 +96,7 @@ deliberately.
 - `pdf_settings` has exactly one row. Installation seeds it only while the collection has no row,
   with `gotenberg_url` `http://gotenberg:3000`, an empty `filename_prefix`, `batch_size` `10`,
   `timeout_seconds` `30`, `color_mode` `color`, `optimize` `true` and `optimize_passes`
-  `{"object_streams":true,"dedup":true,"recompress_images":false,"compress_streams":true,"subset_fonts":false}`.
+  `["object_streams","dedup","compress_streams"]`.
   An existing row is never replaced on a later start, so saved values survive every boot. The
   full defaults table is in [Configuration](configuration.md#pdf_settings-singleton).
 - **Gotenberg outside Compose.** The default URL uses the compose service name `gotenberg`, which

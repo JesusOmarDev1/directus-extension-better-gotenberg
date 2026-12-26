@@ -56,6 +56,24 @@ logo is configured per template, never globally.
   `PDF_STUDIO_INVALID_CONFIGURATION` (500) diagnostic. For a logo the requesting user cannot
   read, grant read on that `directus_files` file or select a readable PNG/JPEG file.
 
+## Accessible PDF (per template)
+
+The **Accessibility** group of a template is off and empty by default; such a template is sent
+to the engine exactly as before.
+
+| Field | Effect |
+| --- | --- |
+| `pdf_tagged` | Sends `nativeTaggedPdf=true`: headings, lists and tables are tagged for screen readers. |
+| `pdf_bookmarks` | Sends `nativeBookmarks=true`: an outline built from `h1`–`h6`. Implies tagging. |
+| `pdf_language` | Adds `lang` to the composed `<html>`. A language tag such as `es-MX`, or empty. |
+
+- The language is stored in the PDF only when the PDF is tagged. A tagged PDF with no language
+  says `en-US`.
+- An invalid stored tag fails with `PDF_STUDIO_TEMPLATE_INVALID` (500) before the engine is called.
+- Observed with Gotenberg 9: tags, language and bookmarks were still present after merge,
+  optimization and `gray`, `cmyk` and `rgb` conversion. This checked that the structures exist;
+  it is not a PDF/UA validation or certification.
+
 ## Per-collection opt-in
 
 Studio offers the PDF Studio actions for a collection only when an administrator turned the
@@ -77,7 +95,7 @@ both saved with the native **Save** button in the collection configuration:
 - **Existing assignments are retained.** A collection that already had `pdf_studio_template` set
   keeps it. After an upgrade the actions stay off until each collection is turned on explicitly,
   one collection at a time — initialization never turns a collection on.
-- **Unrelated settings keep working.** The sidebar's **Advanced** section edits `pdf_settings`
+- **Unrelated settings keep working.** The sidebar's **PDF settings** section edits `pdf_settings`
   as before, whatever the toggle says for the collection being viewed.
 
 ## `pdf_settings` (singleton)
@@ -97,11 +115,11 @@ operator changes survive every restart. The seeded defaults are:
 | `timeout_seconds` | `30` |
 | `color_mode` | `color` |
 | `optimize` | `true` |
-| `optimize_passes` | `{"object_streams":true,"dedup":true,"recompress_images":false,"compress_streams":true,"subset_fonts":false}` |
+| `optimize_passes` | `["object_streams","dedup","compress_streams"]` |
 
 These are installation defaults, not generator fallbacks: a row that leaves an optional field
 empty keeps the generation fallback described in the table below (for example, empty `batch_size`
-keeps the hard ceiling of 100, and an absent `optimize_passes` key runs that pass).
+keeps the hard ceiling of 100, and an empty `optimize_passes` runs every pass).
 
 **Gotenberg not running in Compose.** The seeded `http://gotenberg:3000` uses the compose service
 name and resolves only inside that network. On any other host, edit `gotenberg_url` in the row to
@@ -113,12 +131,12 @@ network address). Saving it applies to the next generation with no restart.
 | `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
-| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
-| `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` (**White/Black** in English, **Blanco/Negro** in Spanish) converts every color of the generated PDF to grayscale through the engine's convert-colors stage (S33/S34). Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
+| `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. The settings form accepts 1 to 300 when saving; a larger value already stored keeps working. Gotenberg has its own limit, `--api-timeout` (30 seconds by default): a value above it has no effect. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
+| `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` (**Gray** / **Grises**), `cmyk` (for print; vivid colors may look duller) and `rgb` (for screens) convert the generated PDF through the engine's convert-colors stage. Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
 | `optimize` | boolean | When true (the default when empty), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. |
-| `optimize_passes` | json | The optimizer's five pass switches: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An absent or null pass means true. Only applies when `optimize` is true. |
+| `optimize_passes` | json | The list of active optimizer passes, shown as five checkboxes while `optimize` is on: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An empty list turns all five off; an empty value (`null`) or an unusable one runs all five. Only applies when `optimize` is true. |
 
-**Where to edit these.** The collection sidebar's **Advanced** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel shows the endpoint's message; the download actions keep working. Edit the remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) in the **PDF Settings** singleton. See [Permissions](permissions.md#pdf_settings).
+**Where to edit these.** The collection sidebar's **PDF settings** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel asks them to contact an administrator; the download actions keep working. Edit the remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) in the **PDF Settings** singleton. See [Permissions](permissions.md#pdf_settings).
 
 A missing `pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`: generation refuses before
 reading any record.
@@ -126,12 +144,21 @@ reading any record.
 The row is validated on every run, before any template or record is read, and nothing is coerced.
 `gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at
 most 64 characters; `batch_size` is a whole number from 1 to 100 when set; `timeout_seconds` is a
-positive whole number when set; `color_mode` is `color` or `gray` when set; `optimize` is a boolean;
-every `optimize_passes` key is a boolean. A value that fails is refused with
+positive whole number when set; `color_mode` is `color`, `gray`, `cmyk` or `rgb` when set; `optimize`
+is a boolean. `optimize_passes` is never refused: an unusable value runs every pass. A value that fails is refused with
 `PDF_STUDIO_SETTINGS_INVALID`, whose message names the exact field (for example
 `pdf_settings.batch_size is invalid: it must be a positive whole number no greater than 100`) and
 never the validator's own error. Correcting the row applies to the next run; nothing needs a
 restart.
+
+**Form validation.** When saving, the Studio form also requires `gotenberg_url` to start with
+`http://` or `https://` and `timeout_seconds` to be empty or from 1 to 300. A validation rule an
+administrator already set on either field is kept.
+
+**Upgrading.** Initialization turns the JSON editor of `optimize_passes` into checkboxes and
+rewrites the stored object (`{"dedup": false, …}`, or an empty value) as the list of passes that
+were active. A value holding unknown keys or non-boolean entries is left as stored. An earlier
+release cannot read the list, so restore the object before downgrading.
 
 What one run asks of the Gotenberg service, and how to size it, is in
 [engine capacity](#engine-capacity).
@@ -158,10 +185,10 @@ also the largest number of conversion requests a single run can make.
 **One run is bounded; runs are not.** The records of one run are converted with at most
 four `POST /forms/chromium/convert/html` requests in flight at once, plus one
 `POST /forms/pdf/pipe` after the last conversion when several records are selected in
-`merged` mode. When `color_mode` is `gray` or `optimize` is true the conversion requests
+`merged` mode. When `color_mode` is not `color` or `optimize` is true the conversion requests
 also carry a `stages` field (`convert-colors`, `optimize`, or both in that order), and the
 merge request runs `merge` followed by the same tail stages. `optimize` never lowers image
-quality; converting to gray is not guaranteed to shrink the file. Results keep selection
+quality; converting colors is not guaranteed to shrink the file. Results keep selection
 order and the internal filenames stay zero-padded.
 The bundle holds
 no queue and no semaphore, so a second `GET /pdf-studio/document/…` request sends its own
@@ -260,7 +287,8 @@ status and fix are in the [error-code table](troubleshooting.md#error-codes).
 
 PDF Studio writes the shell; the template supplies the body:
 
-- `index.html` — the composed document: head with `<meta charset="utf-8">`, the stylesheet
+- `index.html` — the composed document (`<html>` carries `lang` when the template sets a
+  [language](#accessible-pdf-per-template)): head with `<meta charset="utf-8">`, the stylesheet
   links, and the rendered template inside `<body>`. A configured template logo is embedded here
   as a validated `data:` image, not as a separate multipart part.
 - `global.css` — PDF Studio's print defaults: A4 portrait with 12 mm margins on every side.

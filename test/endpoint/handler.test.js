@@ -453,6 +453,7 @@ test('S6: every diagnostic maps to one neutral status, and an unexpected error l
 		['PDF_STUDIO_FIELD_UNAVAILABLE', 500],
 		['PDF_STUDIO_INVALID_CONFIGURATION', 500],
 		['PDF_STUDIO_ENGINE_FAILED', 502],
+		['PDF_STUDIO_ENGINE_BUSY', 503],
 		['PDF_STUDIO_ENGINE_TIMEOUT', 504],
 		['PDF_STUDIO_FONT_CONFLICT', 500],
 		['PDF_STUDIO_THEME_IN_USE', 409],
@@ -516,4 +517,24 @@ test('S40/S10: the preview renders the body and its header/footer inside a page-
 	assert.match(sheetHtml, /<div class="pdf-studio-header">/, 'the header shell is inside the sheet');
 	assert.match(sheetHtml, /<div class="pdf-studio-footer">/, 'the footer shell is inside the sheet');
 	assert.match(sheetHtml, /<h1>Uno<\/h1>/, 'the body is what the sheet flows');
+});
+
+test('S24: only an unreadable-record refusal carries the unreadable ids, all of them sent by the caller', async () => {
+	const { data, http } = harness({ records: [{ id: 'r1', title: 'Uno' }] });
+
+	await assert.rejects(
+		() => streamDocument({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http }),
+		(error) => {
+			const failed = describeFailure(error);
+
+			assert.equal(failed.status, 403);
+			assert.deepEqual(failed.body.errors[0], {
+				message: error.message,
+				extensions: { code: 'PDF_STUDIO_RECORD_UNREADABLE', records: ['r2'] },
+			});
+			return true;
+		},
+	);
+
+	assert.deepEqual(describeFailure(new PdfStudioError('PDF_STUDIO_ENGINE_FAILED', 'x')).body.errors[0].extensions, { code: 'PDF_STUDIO_ENGINE_FAILED' });
 });

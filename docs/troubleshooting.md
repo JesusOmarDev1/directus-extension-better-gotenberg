@@ -13,6 +13,10 @@
 - **Studio entries** — the item interface and the collection sidebar show that same localized
   message (`errors[0].message`) for a failed request, including a failed download.
 
+`PDF_STUDIO_RECORD_UNREADABLE` also carries `extensions.records`: the ids, among those the request
+sent, that could not be read (unreadable and nonexistent are not told apart). No other code adds
+a field.
+
 Messages are written to be shown: they name the record, field or setting to fix and never print
 a field value, a record body or any part of the Gotenberg payload.
 
@@ -44,9 +48,9 @@ this language contract.
 | --- | --- | --- | --- |
 | `PDF_STUDIO_NOT_READY` | 503 | The readiness gate is closed: initialization never completed in this process, or it reported a conflict. | Read the `[pdf-studio]` line in the API log. Fix what it names, then restart Directus. See [installation](installation.md#recovering-from-a-schema-conflict). |
 | `PDF_STUDIO_INVALID_CONFIGURATION` | 500 | A configuration value is missing or unusable: the collection has no readable template assignment (absent, unreadable, or the assigned template is missing or unreadable for this request) — answered with one uniform message that does not disclose the assignment state before the assigned template is authorized — the assigned template logo is missing, unreadable, over 512 KiB, not PNG/JPEG or has a signature that does not match its declared type, or no `pdf_settings` row exists. A malformed `gotenberg_url` is `PDF_STUDIO_SETTINGS_INVALID` instead. | The message names the collection or field. Correct it in the Studio: assign a readable template in the collection configuration (**Settings → Data Model → [collection] → Collection Configuration → PDF Template**), grant read access to the assigned template or logo file, or select a readable PNG/JPEG logo within 512 KiB in `pdf_templates.logo`. For an assignment failure, the `[pdf-studio]` log line names the internal cause (`unassigned`, `assignment-unreadable` or `assigned-template-unreadable`) without a template id. |
-| `PDF_STUDIO_SETTINGS_INVALID` | 500 | A `pdf_settings` value failed validation: a `gotenberg_url` that is not an absolute `http`/`https` URL with a host, a `filename_prefix` over 64 characters, a `batch_size` that is not a whole number from 1 to 100, a `timeout_seconds` that is not a positive whole number, a `color_mode` that is not `color` or `gray`, a non-boolean `optimize`, or an `optimize_passes` entry that is not a boolean. | The message names the field. Correct it in the Studio and run again; nothing was read or converted. See [configuration](configuration.md). |
+| `PDF_STUDIO_SETTINGS_INVALID` | 500 | A `pdf_settings` value failed validation: a `gotenberg_url` that is not an absolute `http`/`https` URL with a host, a `filename_prefix` over 64 characters, a `batch_size` that is not a whole number from 1 to 100, a `timeout_seconds` that is not a positive whole number, a `color_mode` that is not `color`, `gray`, `cmyk` or `rgb`, or a non-boolean `optimize`. | The message names the field. Correct it in the Studio and run again; nothing was read or converted. See [configuration](configuration.md). |
 | `PDF_STUDIO_PAYLOAD_INVALID` | 500 | The payload the bundle would send to Gotenberg failed its own check: a part name with characters the engine cannot address, a missing `index.html`, or unusable merge stages. | This is a bundle or template-supplied name problem; nothing was sent. Report it with the API log line if it persists. |
-| `PDF_STUDIO_TEMPLATE_INVALID` | 500 | The template body is empty or invalid, or the theme defines an `@page` rule. | Correct the template syntax or move `@page` to the template CSS. See [template syntax](template-syntax.md#what-is-rejected-and-when) and [print settings](configuration.md). |
+| `PDF_STUDIO_TEMPLATE_INVALID` | 500 | The template body is empty or invalid, `pdf_language` is not a language tag, or the theme defines an `@page` rule. | Correct the template syntax or move `@page` to the template CSS. See [template syntax](template-syntax.md#what-is-rejected-and-when) and [print settings](configuration.md). |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | 403 | The template has no theme selected, or its theme is missing or unreadable. | Select a readable theme or grant access to the existing one. Saving an incomplete template is allowed; preview and generation require a theme. |
 | `PDF_STUDIO_RECORD_UNREADABLE` | 403 | One or more selected ids came back empty for this requester, which means "not readable" (or does not exist). | Grant read on those records, or check the ids. Nothing was generated or returned. |
 | `PDF_STUDIO_FIELD_UNAVAILABLE` | 500 | The template reads a field the record does not carry for this requester: missing on the collection, or hidden by permissions. | Add the field, fix the template, or grant the field. A hidden field is never rendered as empty. |
@@ -56,6 +60,7 @@ this language contract.
 | `PDF_STUDIO_FONT_CONFLICT` | 500 | Two files under the font directory share one file name, so the document cannot address both: a font is addressed by its file name alone. | Rename one of the two files the message names. Nothing was converted. |
 | `PDF_STUDIO_ENGINE_FAILED` | 502 | Gotenberg rejected the request, returned an invalid or oversized PDF (over 64 MiB), or the request failed for a reason other than the extension's own timeout. | Check connectivity to `pdf_settings.gotenberg_url` and Gotenberg logs. For an engine rejection, the message includes the upstream status, a short detail, and the trace ID if available. |
 | `PDF_STUDIO_ENGINE_TIMEOUT` | 504 | The extension's engine request exceeded `pdf_settings.timeout_seconds` (30 seconds when empty). | Raise `timeout_seconds` (keep it under the engine's `--api-timeout`, which compose sets to `60s`), or check the Gotenberg service. |
+| `PDF_STUDIO_ENGINE_BUSY` | 503 | Gotenberg answered 429 (its queue is full) or 503 (unavailable, or the conversion exceeded its `--api-timeout`). The message does not say which, and quotes nothing the engine sent. | Choose **Retry** in the preview dialog or the sidebar; nothing retries automatically. If it repeats, read the status and trace ID in the `[pdf-studio]` log line, then check the Gotenberg load, `--chromium-max-queue-size` and `--api-timeout`. |
 | `PDF_STUDIO_BATCH_TOO_LARGE` | 413 | The selection is larger than the effective limit (`pdf_settings.batch_size` when set, or the hard ceiling of 100, `MAX_BATCH_RECORDS`), or a multi-record run's converted PDFs exceed the fixed 128 MiB cumulative input-PDF budget while each engine response is capped at 64 MiB. A selection over the limit fails before any template or record is read. | Reduce the selection to the effective limit. If `batch_size` is set below 100, raise it (to at most 100) or reduce the selection further. For the cumulative budget, select fewer or smaller records or split the download into smaller batches. |
 | `PDF_STUDIO_REQUEST_INVALID` | 400 | The request itself is unusable: no collection in the path, no id, an `output` value other than `zip` or `merged`, a malformed or repeated `template` value (refused before any read), or a well-formed `template` value that does not match the collection's assigned template (compared only after the assigned template is authorized). | Use `/pdf-studio/preview/:collection/:id` or `/pdf-studio/document/:collection?id=…`, with `output=zip` or `output=merged`; omit `template` or repeat the assigned id. |
 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` | 401 | The request carries no identity. | Send an authenticated request: the endpoint never falls back to a system read. |
@@ -75,6 +80,14 @@ preview, single PDF, merged PDF and ZIP — with the localized `PDF_STUDIO_INVAL
 (500) before any record is read. The logo is validated even if the template has no `{{logo}}`
 marker. Check that the file exists in Directus Files, the requester can read it, and
 `pdf_templates.logo` points to a PNG or JPEG file under the size limit.
+
+## A template has no thumbnail
+
+`GET /pdf-studio/thumbnail/:templateId` answers with the codes above, but its messages never quote
+the engine or a setting; read the `[pdf-studio]` log line for the cause. A missing and an unreadable
+template are the same `PDF_STUDIO_INVALID_CONFIGURATION` (500). "Could not be drawn" usually means
+the template has no readable theme or does not render; "No thumbnail" means Gotenberg did not
+answer (502, 503 or 504). The template can be chosen and saved either way.
 
 ## The Gotenberg trace id
 
@@ -97,6 +110,21 @@ The item interface and the collection sidebar show the endpoint's own localized 
 the endpoint answers with. A network failure or a non-JSON body keeps the localized generic
 message instead.
 
+The preview dialog and the sidebar also offer a next step, worded for the signed-in role:
+
+- Administrators get a link to what fixes the failure: the collection configuration, the
+  assigned template, the PDF settings or the access policies. When a collection is turned off or
+  has no template, **Configure collection** appears next to the explanation.
+- Everyone can **Retry** a transient failure and copy the details. In the sidebar, an unreadable
+  record also offers **Download the other N**, which leaves the table selection untouched.
+- **Report Error** appears only when **Settings → Report Error URL**
+  (`directus_settings.report_error_url`) is an `http`, `https` or `mailto` link. It opens that
+  link as written; PDF Studio adds nothing to it and sends no email.
+
+The copied details are the code, status, trace id, collection, record ids, date and Studio path.
+The message is included only for codes whose text cannot quote a setting value, engine or
+renderer output, or a server path.
+
 If a preview or download answers HTTP 404 after updating the bundle, Studio may still be running
 a cached app extension: hard-refresh Studio (`Ctrl+Shift+R`, or `Cmd+Shift+R` on macOS) and try
 again. On a mounted build, restart the Directus container first so the served app extensions
@@ -106,7 +134,7 @@ bundle is regenerated from the new `dist/`.
 
 The Studio **Preview** dialog renders the generated PDF through the same engine path as
 **Download PDF**, so an engine failure (`PDF_STUDIO_ENGINE_FAILED`,
-`PDF_STUDIO_ENGINE_TIMEOUT`, `PDF_STUDIO_SETTINGS_INVALID`) fails the preview exactly like the
+`PDF_STUDIO_ENGINE_TIMEOUT`, `PDF_STUDIO_ENGINE_BUSY`, `PDF_STUDIO_SETTINGS_INVALID`) fails the preview exactly like the
 download. Check `pdf_settings.gotenberg_url` from inside the Directus container — with compose,
 it is the service name (`http://gotenberg:3000`), not `localhost`.
 
@@ -116,7 +144,9 @@ is the engine or its settings, not the template.
 
 If the dialog shows that the PDF preview could not be rendered, the response was not a usable
 PDF or the bundled PDF.js worker could not start. Confirm **Download PDF** delivers a valid
-file, then hard-refresh Studio so a cached app extension is replaced.
+file, then hard-refresh Studio so a cached app extension is replaced. The error card inside the
+dialog offers **Retry** to request the document again, and **Download PDF** stays usable while a
+generated PDF is already held.
 
 ## A rebuild changed nothing
 

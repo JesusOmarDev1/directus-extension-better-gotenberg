@@ -1,4 +1,5 @@
-import { parsePdfSettings } from '../validation.ts';
+import { OPTIMIZE_PASSES } from '../passes.ts';
+import { LANGUAGE_TAG_PATTERN, parsePdfSettings } from '../validation.ts';
 import { assertPresetSeeds } from './preset-css.ts';
 import type { DesiredField, DesiredRelation, DesiredSchema, SeedRow, ThemeSeed, TranslationSeed } from './types.ts';
 
@@ -1174,13 +1175,7 @@ export const SETTINGS_SEED: SeedRow = {
 	timeout_seconds: 30,
 	color_mode: 'color',
 	optimize: true,
-	optimize_passes: {
-		object_streams: true,
-		dedup: true,
-		recompress_images: false,
-		compress_streams: true,
-		subset_fonts: false,
-	},
+	optimize_passes: ['object_streams', 'dedup', 'compress_streams'],
 };
 
 parsePdfSettings(SETTINGS_SEED);
@@ -1211,6 +1206,11 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Modo de color': 'Color mode',
 	'Optimizar PDF': 'Optimize PDF',
 	'Pases de optimización': 'Optimization passes',
+	Accesibilidad: 'Accessibility',
+	'PDF etiquetado': 'Tagged PDF',
+	'Marcadores desde los títulos': 'Bookmarks from headings',
+	'Aviso de marcadores': 'Bookmarks notice',
+	'Idioma del documento': 'Document language',
 	'Plantilla PDF': 'PDF Template',
 	'Activar PDF Studio': 'Enable PDF Studio',
 	'Acciones de PDF Studio': 'PDF Studio actions',
@@ -1272,6 +1272,27 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Logo opcional de la plantilla, elegido de Directus Files (puede reutilizar un archivo existente). Las plantillas sin logo no cambian.',
 		'Optional template logo selected from Directus Files (an existing file can be reused). Templates without a logo are unchanged.',
 	],
+	'pdf_studio.field.templates.pdf_tagged.note': [
+		'Los lectores de pantalla reconocen títulos, listas y tablas. Se conserva al combinar, optimizar y convertir color. No certifica PDF/UA.',
+		'Screen readers recognize headings, lists and tables. Kept after merging, optimizing and color conversion. Not a PDF/UA certification.',
+	],
+	'pdf_studio.field.templates.pdf_bookmarks.note': [
+		'Índice navegable a partir de los títulos h1 a h6.',
+		'Navigable index built from the h1 to h6 headings.',
+	],
+	'pdf_studio.field.templates.pdf_bookmarks.notice': [
+		'Los marcadores también etiquetan el PDF: se generará etiquetado aunque la casilla esté apagada. Sin títulos h1–h6 en el HTML no habrá marcadores: un texto grande o en negrita no cuenta.',
+		'Bookmarks also tag the PDF: it is tagged even with that box off. Without h1–h6 headings in the HTML there are no bookmarks: large or bold text does not count.',
+	],
+	'pdf_studio.field.templates.pdf_language.note': [
+		'Define la voz con la que un lector de pantalla pronuncia el texto. Solo queda dentro del PDF si está etiquetado; vacío se escribe como en-US.',
+		'Sets the voice a screen reader uses for the text. It is only stored in the PDF when tagged; left empty, the PDF says en-US.',
+	],
+	'pdf_studio.field.templates.pdf_language.placeholder': ['Ej. es-MX', 'e.g. es-MX'],
+	'pdf_studio.field.templates.pdf_language.validation': [
+		'Escribe una etiqueta de idioma como es-MX o en-US, o deja el campo vacío.',
+		'Enter a language tag such as es-MX or en-US, or leave the field empty.',
+	],
 	'pdf_studio.field.themes.name.placeholder': ['Ej. Tema corporativo', 'e.g. Corporate theme'],
 	'pdf_studio.field.themes.description.placeholder': [
 		'Describe cuándo usar este tema',
@@ -1295,24 +1316,39 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	],
 	'pdf_studio.field.settings.batch_size.placeholder': ['Ej. 50', 'e.g. 50'],
 	'pdf_studio.field.settings.timeout_seconds.note': [
-		'Segundos que puede tardar una conversión individual en Gotenberg.',
-		'Seconds a single Gotenberg conversion may take.',
+		'Segundos por conversión, de 1 a 300; vacío usa 30. Gotenberg corta a los 30 s por defecto (--api-timeout): subir este valor no amplía ese límite.',
+		'Seconds per conversion, 1 to 300; empty uses 30. Gotenberg stops at 30 s by default (--api-timeout): raising this value does not extend that limit.',
+	],
+	'pdf_studio.field.settings.timeout_seconds.validation': [
+		'Escribe un número entero de segundos, de 1 a 300, o deja el campo vacío para usar 30.',
+		'Enter a whole number of seconds from 1 to 300, or leave the field empty to use 30.',
+	],
+	'pdf_studio.field.settings.gotenberg_url.validation': [
+		'Escribe la URL completa, empezando con http:// o https://. Ejemplo: http://gotenberg:3000',
+		'Enter the full URL, starting with http:// or https://. Example: http://gotenberg:3000',
 	],
 	'pdf_studio.field.settings.timeout_seconds.placeholder': ['30', '30'],
 	'pdf_studio.field.settings.color_mode.color': ['Color', 'Color'],
-	'pdf_studio.field.settings.color_mode.gray': ['Blanco/Negro', 'White/Black'],
+	'pdf_studio.field.settings.color_mode.gray': ['Grises', 'Gray'],
+	'pdf_studio.field.settings.color_mode.cmyk': ['CMYK', 'CMYK'],
+	'pdf_studio.field.settings.color_mode.rgb': ['RGB', 'RGB'],
 	'pdf_studio.field.settings.color_mode.note': [
-		'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.',
-		'Color mode of generated PDFs. "gray" converts every color to grayscale; "color" keeps the original colors.',
+		'Color conserva los colores del diseño. Grises los convierte a escala de grises. CMYK es para imprenta (los colores vivos pueden verse más apagados; pide una prueba). RGB es para pantalla.',
+		'Color keeps the design colors. Gray converts them to grayscale. CMYK is for print (vivid colors may look duller; ask for a proof). RGB is for screens.',
 	],
 	'pdf_studio.field.settings.optimize.note': [
 		'Ejecuta la optimización sin pérdida de Gotenberg sobre cada PDF generado.',
 		'Runs Gotenberg lossless optimization on every generated PDF.',
 	],
 	'pdf_studio.field.settings.optimize_passes.note': [
-		'Pases de optimización: object_streams, dedup, recompress_images, compress_streams y subset_fonts. Un pase ausente se ejecuta; usa false para desactivarlo.',
-		'Optimization passes: object_streams, dedup, recompress_images, compress_streams and subset_fonts. An absent pass runs; use false to disable it.',
+		'Déjalos todos activos salvo que un PDF salga distinto a lo esperado.',
+		'Keep them all on unless a PDF comes out different from what you expect.',
 	],
+	'pdf_studio.field.settings.optimize_passes.object_streams': ['Agrupar objetos en flujos', 'Pack objects into streams'],
+	'pdf_studio.field.settings.optimize_passes.dedup': ['Quitar recursos duplicados', 'Remove duplicate resources'],
+	'pdf_studio.field.settings.optimize_passes.recompress_images': ['Recomprimir imágenes sin pérdida', 'Recompress images losslessly'],
+	'pdf_studio.field.settings.optimize_passes.compress_streams': ['Comprimir flujos', 'Compress streams'],
+	'pdf_studio.field.settings.optimize_passes.subset_fonts': ['Recortar fuentes a lo usado', 'Trim fonts to what is used'],
 	// Studio renders Translation Strings through vue-i18n, whose message compiler treats
 	// `{` as the start of an interpolation: a raw JSON placeholder raised a SyntaxError
 	// that left the whole settings form blank (L38). vue-i18n's literal interpolation
@@ -1325,6 +1361,21 @@ export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TR
 	{ key, language: ES_MX, value: es },
 	{ key, language: EN_US, value: en },
 ]);
+
+/**
+ * Labels and notes an earlier release seeded and this one rewrote. A stored row is rewritten only
+ * while it still holds exactly this text, so operator wording is never replaced.
+ */
+export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
+	{ key: 'pdf_studio.field.settings.color_mode.gray', language: ES_MX, value: 'Blanco/Negro' },
+	{ key: 'pdf_studio.field.settings.color_mode.gray', language: EN_US, value: 'White/Black' },
+	{ key: 'pdf_studio.field.settings.color_mode.note', language: ES_MX, value: 'Modo de color de los PDF generados. "gray" convierte todos los colores a escala de grises; "color" conserva los colores originales.' },
+	{ key: 'pdf_studio.field.settings.color_mode.note', language: EN_US, value: 'Color mode of generated PDFs. "gray" converts every color to grayscale; "color" keeps the original colors.' },
+	{ key: 'pdf_studio.field.settings.optimize_passes.note', language: ES_MX, value: 'Pases de optimización: object_streams, dedup, recompress_images, compress_streams y subset_fonts. Un pase ausente se ejecuta; usa false para desactivarlo.' },
+	{ key: 'pdf_studio.field.settings.optimize_passes.note', language: EN_US, value: 'Optimization passes: object_streams, dedup, recompress_images, compress_streams and subset_fonts. An absent pass runs; use false to disable it.' },
+	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: ES_MX, value: 'Segundos que puede tardar una conversión individual en Gotenberg.' },
+	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: EN_US, value: 'Seconds a single Gotenberg conversion may take.' },
+];
 
 function tr(key: string): string {
 	if (!(key in TRANSLATION_TEXT)) throw new Error(`missing translation seed for ${key}`);
@@ -1506,6 +1557,65 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				note: tr('pdf_studio.field.templates.logo.note'),
 				translations: fieldTranslation('Logo'),
 			},
+			{
+				field: 'pdf_accessibility',
+				type: 'alias',
+				interface: 'group-detail',
+				special: ['alias', 'no-data', 'group'],
+				options: { start: 'open', headerIcon: 'accessibility_new' },
+				translations: fieldTranslation('Accesibilidad'),
+			},
+			...(['pdf_tagged', 'pdf_bookmarks'] as const).map((field): DesiredField => ({
+				field,
+				type: 'boolean',
+				interface: 'boolean',
+				special: ['cast-boolean'],
+				defaultValue: false,
+				nullable: false,
+				searchable: false,
+				group: 'pdf_accessibility',
+				width: 'half',
+				note: tr(`pdf_studio.field.templates.${field}.note`),
+				translations: fieldTranslation(field === 'pdf_tagged' ? 'PDF etiquetado' : 'Marcadores desde los títulos'),
+			})),
+			{
+				field: 'pdf_bookmarks_notice',
+				type: 'alias',
+				interface: 'presentation-notice',
+				special: ['alias', 'no-data'],
+				options: { color: 'info', text: tr('pdf_studio.field.templates.pdf_bookmarks.notice') },
+				conditions: [{ name: 'pdf_studio_bookmarks_off', rule: { pdf_bookmarks: { _neq: true } }, hidden: true }],
+				group: 'pdf_accessibility',
+				translations: fieldTranslation('Aviso de marcadores'),
+			},
+			{
+				field: 'pdf_language',
+				type: 'string',
+				interface: 'select-dropdown',
+				options: {
+					allowOther: true,
+					allowNone: true,
+					placeholder: tr('pdf_studio.field.templates.pdf_language.placeholder'),
+					choices: [
+						{ text: 'Español (México) · es-MX', value: 'es-MX' },
+						{ text: 'English (United States) · en-US', value: 'en-US' },
+						{ text: 'Português (Brasil) · pt-BR', value: 'pt-BR' },
+					],
+				},
+				nullable: true,
+				searchable: false,
+				group: 'pdf_accessibility',
+				note: tr('pdf_studio.field.templates.pdf_language.note'),
+				validation: { _and: [{ _or: [{ pdf_language: { _null: true } }, { pdf_language: { _regex: LANGUAGE_TAG_PATTERN } }] }] },
+				validationMessage: tr('pdf_studio.field.templates.pdf_language.validation'),
+				conditions: [{
+					name: 'pdf_studio_untagged',
+					rule: { _and: [{ pdf_tagged: { _neq: true } }, { pdf_bookmarks: { _neq: true } }] },
+					hidden: true,
+					clear_hidden_value_on_save: false,
+				}],
+				translations: fieldTranslation('Idioma del documento'),
+			},
 			...auditFields(),
 		],
 		relations: [
@@ -1608,6 +1718,8 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				nullable: false,
 				searchable: false,
 				note: tr('pdf_studio.field.settings.gotenberg_url.note'),
+				validation: { _and: [{ gotenberg_url: { _regex: '^https?://[^\\s/]+' } }] },
+				validationMessage: tr('pdf_studio.field.settings.gotenberg_url.validation'),
 				translations: fieldTranslation('URL de Gotenberg'),
 			},
 			{
@@ -1638,6 +1750,9 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				nullable: true,
 				searchable: false,
 				note: tr('pdf_studio.field.settings.timeout_seconds.note'),
+				// Bounded when saving only: a longer value already stored keeps generating.
+				validation: { _and: [{ _or: [{ timeout_seconds: { _null: true } }, { timeout_seconds: { _between: [1, 300] } }] }] },
+				validationMessage: tr('pdf_studio.field.settings.timeout_seconds.validation'),
 				translations: fieldTranslation('Tiempo de espera (segundos)'),
 			},
 			{
@@ -1648,6 +1763,8 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 					choices: [
 						{ text: tr('pdf_studio.field.settings.color_mode.color'), value: 'color' },
 						{ text: tr('pdf_studio.field.settings.color_mode.gray'), value: 'gray' },
+						{ text: tr('pdf_studio.field.settings.color_mode.cmyk'), value: 'cmyk' },
+						{ text: tr('pdf_studio.field.settings.color_mode.rgb'), value: 'rgb' },
 					],
 				},
 				defaultValue: null,
@@ -1669,8 +1786,12 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			{
 				field: 'optimize_passes',
 				type: 'json',
-				interface: 'input-code',
-				options: { language: 'json', placeholder: tr('pdf_studio.field.settings.optimize_passes.placeholder') },
+				interface: 'select-multiple-checkbox',
+				retiredInterface: 'input-code',
+				options: { choices: OPTIMIZE_PASSES.map((value) => ({ text: tr(`pdf_studio.field.settings.optimize_passes.${value}`), value })) },
+				conditions: [
+					{ name: 'pdf_studio_optimize_off', rule: { optimize: { _eq: false } }, hidden: true, clear_hidden_value_on_save: false },
+				],
 				defaultValue: null,
 				nullable: true,
 				searchable: false,

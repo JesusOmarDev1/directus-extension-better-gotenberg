@@ -71,7 +71,7 @@ test('S3: the item handlers refuse to run while the collection is disabled or un
 
 	assert.match(component, /if \(!ready\.value \|\| !actionsAvailable\.value \|\| loading\.value\) return;/, 'the run handler re-checks availability');
 	assert.match(component, /function downloadPreview\(\): void \{[\s\S]*?if \(url === '' \|\| !actionsAvailable\.value\) return;/, 'the dialog download re-checks availability');
-	assert.match(component, /class="preview-download sidebar-action"[\s\S]*?:disabled="!previewUrl \|\| !actionsAvailable"/);
+	assert.match(component, /class="preview-download"[\s\S]*?:disabled="!previewUrl \|\| !actionsAvailable"/);
 });
 
 test('S3: existing preview controls keep their own disabled conditions', async () => {
@@ -81,9 +81,9 @@ test('S3: existing preview controls keep their own disabled conditions', async (
 	assert.match(component, /:disabled="!canGoNext"/);
 	assert.match(component, /:disabled="!hasDocument \|\| !canZoomOut"/);
 	assert.match(component, /:disabled="!hasDocument \|\| !canZoomIn"/);
-	assert.match(component, /class="fit-width"[^>]*:disabled="!hasDocument"/);
-	assert.match(component, /class="fit-page zoom-fit sidebar-action"[\s\S]*?:disabled="!hasDocument"/);
-	assert.match(component, /class="rotate-page sidebar-action"[\s\S]*?:disabled="!hasDocument"/);
+	assert.match(component, /<v-radio\s+class="fit-button fit-width"[^>]*:disabled="!hasDocument"/);
+	assert.match(component, /<v-radio\s+class="fit-button fit-page zoom-fit"[^>]*:disabled="!hasDocument"/);
+	assert.match(component, /class="rotate-page"[\s\S]*?:disabled="!hasDocument"/);
 	assert.doesNotMatch(component, /:disabled="!hasDocument \|\| !actionsAvailable"/, 'the preview toolbar is not gated on the collection toggle');
 });
 

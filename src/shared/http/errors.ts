@@ -58,6 +58,14 @@ async function parseBody(body: unknown): Promise<unknown> {
 	return body;
 }
 
+/** The first error entry of a failed API call, or `null` for a network or non-JSON failure. */
+export async function extractApiErrorBody(error: unknown): Promise<Record<string, unknown> | null> {
+	const parsed = await parseBody(responseBody(error));
+	const first = isRecord(parsed) && Array.isArray(parsed.errors) ? parsed.errors[0] : null;
+
+	return isRecord(first) ? first : null;
+}
+
 /** Extracts `errors[0].message` from one response body (object, JSON string or Blob). */
 export async function extractErrorMessageFromBody(body: unknown): Promise<string | null> {
 	const parsed = await parseBody(body);

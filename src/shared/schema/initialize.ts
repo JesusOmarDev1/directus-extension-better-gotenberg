@@ -59,8 +59,11 @@ export async function runInitialization(port: SchemaPort, options: Initializatio
 
 		await applyPlan(plan, port);
 		await port.ensureThemeDeleteRestricted();
-		await port.ensureTranslations(TRANSLATION_STRINGS);
+		const renamed = await port.ensureTranslations(TRANSLATION_STRINGS);
+		const migrated = await port.migrateOptimizePasses();
 		markReady();
+		if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);
+		if (renamed) logger?.info(`${PREFIX} renamed ${renamed} translation label(s).`);
 		logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);
 	} catch (error) {
 		const detail = errorText(error);

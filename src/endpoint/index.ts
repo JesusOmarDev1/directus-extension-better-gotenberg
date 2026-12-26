@@ -2,6 +2,7 @@ import { defineEndpoint } from '@directus/extensions-sdk';
 
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
+import { renderThumbnail } from '../generate/thumbnail.ts';
 import { endpointDataPort } from './data.ts';
 import { requestInvalid, unidentifiedRequest } from './diagnostics.ts';
 import {
@@ -27,11 +28,12 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * already resolved for the request. No content role needs a permission over
  * `directus_flows` (L7, L8).
  *
- * Three routes, one response shape each:
+ * Four routes, one response shape each:
  *
  * | Route                                  | Answer                                        |
  * | -------------------------------------- | --------------------------------------------- |
  * | `GET /preview/:collection/:id`          | `text/html; charset=utf-8`, one record.        |
+ * | `GET /thumbnail/:templateId`            | `image/jpeg`, an approximate template image.   |
  * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
  *
@@ -151,6 +153,41 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			response.end(result.html);
 		} catch (error) {
 			fail(response, error, log);
+		}
+	});
+
+	router.get('/thumbnail/:id', async (request: Request & RequestLike, response: Response) => {
+		const controller = new AbortController();
+		const stopWatching = watchDisconnect(request, response, () => controller.abort());
+
+		try {
+			const requester = requesterFor(request);
+
+			assertReady(requester);
+
+			const id = text(request.params?.id);
+
+			if (!/^[1-9][0-9]*$/.test(id)) throw requestInvalid('request.invalid.template', requester.locale);
+
+			const image = await renderThumbnail(
+				{ templateId: id, locale: requester.locale },
+				{ data: dataFor(request, requester.locale), http, fonts, signal: controller.signal },
+			);
+
+			if (controller.signal.aborted || isDestroyed(response)) return;
+
+			response.status(200);
+			response.setHeader('Content-Type', image.contentType);
+			response.setHeader('Content-Length', String(image.bytes.byteLength));
+			response.setHeader('X-Content-Type-Options', 'nosniff');
+			response.setHeader('Cache-Control', 'no-store');
+			response.end(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength));
+		} catch (error) {
+			if (controller.signal.aborted || isDestroyed(response)) return;
+
+			fail(response, error, log);
+		} finally {
+			stopWatching();
 		}
 	});
 

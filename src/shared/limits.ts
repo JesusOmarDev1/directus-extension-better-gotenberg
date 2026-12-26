@@ -11,6 +11,12 @@ export const MAX_BATCH_RECORDS = 100;
 /** The largest number of conversions one run keeps in flight (S28). */
 export const MAX_CONCURRENT_CONVERSIONS = 4;
 
+/** Template thumbnails rendered at once by one API process, and how many may wait (S31). */
+export const MAX_CONCURRENT_THUMBNAILS = 2;
+export const MAX_QUEUED_THUMBNAILS = 32;
+/** A thumbnail is a convenience, so it never waits as long as a document may. */
+export const THUMBNAIL_TIMEOUT_SECONDS = 15;
+
 /**
  * Cumulative converted-PDF input budget for one multi-record run (S1).
  *

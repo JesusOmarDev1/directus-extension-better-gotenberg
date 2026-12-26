@@ -7,93 +7,128 @@
 		</summary>
 		<div class="pdf-section-body" :aria-busy="busy !== null">
 			<p v-if="unavailableHint" class="pdf-hint" role="status">{{ unavailableHint }}</p>
-			<p v-if="selectedIds.length === 0" class="pdf-hint">{{ ui('layout.pdf.hint') }}</p>
-			<template v-else>
-				<p class="pdf-hint">{{ ui('layout.pdf.selected', { count: selectedIds.length }) }}</p>
-				<p v-if="selectedIds.length === 1" class="pdf-hint">{{ ui('layout.pdf.output_single') }}</p>
-				<template v-else>
-					<p class="pdf-hint">{{ ui('layout.pdf.output_merged') }}</p>
-					<p class="pdf-hint">{{ ui('layout.pdf.output_zip', { count: selectedIds.length }) }}</p>
-				</template>
-			</template>
+			<v-button v-if="unavailableHint && admin" class="pdf-action" full-width secondary :to="configurationLink">
+				{{ ui('failure.configure_collection') }}
+			</v-button>
+			<p class="pdf-status" role="status">{{ statusLine }}</p>
 			<p v-if="overCeiling" role="alert">{{ ui('layout.pdf.batch_too_large', { count: selectedIds.length, maximum: MAX_BATCH_RECORDS }) }}</p>
-			<button type="button" :disabled="!canRun('merged')" @click="run('merged')">
+			<v-button class="pdf-action" full-width :disabled="!canRun('merged')" @click="run('merged')">
 				{{ selectedIds.length > 1 ? ui('layout.pdf.merge') : ui('layout.pdf.download') }}
-			</button>
-			<button type="button" class="secondary" :disabled="!canRun('zip')" @click="run('zip')">
+			</v-button>
+			<v-button class="pdf-action" full-width outlined :disabled="!canRun('zip')" @click="run('zip')">
 				{{ ui('layout.pdf.zip') }}
-			</button>
-			<p v-if="selectedIds.length > 0 && selectedIds.length < 2 && !overCeiling" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
-			<p v-if="busy !== null" role="status">{{ ui('interface.generating_pdf') }}</p>
-			<p v-if="error" role="alert">{{ error }}</p>
+			</v-button>
+			<p v-if="zipNeedsMore" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
+			<failure-state
+				v-if="error && failure"
+				compact
+				:failure="failure"
+				:message="error"
+				:collection="collection"
+				:ids="failedIds"
+				:template-id="templateId"
+				@retry="run(failedOutput, failedIds)"
+				@exclude="downloadOthers"
+			/>
+			<p v-else-if="error" role="alert">{{ error }}</p>
 			<!--
 				The advanced settings live inside the PDF section (S41): one section for the
 				whole bundle instead of two, matching the native sections' one-section-one-job
-				pattern. The plain form controls are the same the download actions use, because
-				the `v-*` library could not be confirmed as registered on the supported hosts.
+				pattern. Controls are the Directus `v-*` components (S20); the disclosures stay
+				`<details>` because `v-detail` does not report its expanded state.
 			-->
 			<hr class="pdf-advanced-divider" />
 			<details class="pdf-advanced" @toggle="onAdvancedToggle">
 		<summary>
 			<svg class="pdf-section-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.57.24-1.11.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.7 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94L2.82 14.1a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.5.39 1.05.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.8a.5.5 0 0 0 .49-.42l.36-2.54a7.03 7.03 0 0 0 1.62-.94l2.39.96c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
-			<span class="pdf-advanced-title">{{ advanced('layout.pdf.advanced.title') }}</span>
+			<span class="pdf-advanced-heading">
+				<span class="pdf-advanced-title">{{ ui('layout.pdf.advanced.title') }}</span>
+				<span class="pdf-advanced-subtitle" :class="subtitleState && `is-${subtitleState}`">{{ subtitle }}</span>
+			</span>
 			<svg class="pdf-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
 		</summary>
 		<div class="pdf-section-body" :aria-busy="advancedLoading || advancedPending">
-			<p v-if="advancedLoading" role="status">{{ advanced('layout.pdf.advanced.loading') }}</p>
-			<p v-else-if="!advancedAvailable" class="pdf-hint" role="alert">{{ advanced('layout.pdf.advanced.unavailable') }}</p>
+			<p class="pdf-note">{{ ui('layout.pdf.advanced.applies_all') }}</p>
+			<p v-if="advancedLoading" role="status">{{ ui('layout.pdf.advanced.loading') }}</p>
+			<p v-else-if="!advancedAvailable" class="pdf-warning" role="alert">{{ ui('layout.pdf.advanced.unavailable') }}</p>
 			<template v-else>
 				<fieldset class="pdf-advanced-group">
-					<legend>{{ advanced('layout.pdf.advanced.color_mode') }}</legend>
+					<legend>{{ ui('layout.pdf.advanced.color_mode') }}</legend>
 					<div class="pdf-color-options">
-						<label class="pdf-color-option">
-							<input v-model="advancedSettings.colorMode" class="pdf-color-input" type="radio" :name="`${instanceId}-color-mode`" value="color" :disabled="advancedPending" />
-							<span class="pdf-color-label">{{ advanced('layout.pdf.advanced.color') }}</span>
-						</label>
-						<label class="pdf-color-option">
-							<input v-model="advancedSettings.colorMode" class="pdf-color-input" type="radio" :name="`${instanceId}-color-mode`" value="gray" :disabled="advancedPending" />
-							<span class="pdf-color-label">{{ advanced('layout.pdf.advanced.gray') }}</span>
-						</label>
-					</div>
-					<p class="pdf-hint">{{ advanced('layout.pdf.advanced.color_hint') }}</p>
-				</fieldset>
-				<label class="pdf-switch-row">
-					<span class="pdf-switch-copy">
-						<span :id="`${instanceId}-optimize-label`" class="pdf-advanced-label">{{ advanced('layout.pdf.advanced.optimize') }}</span>
-						<span :id="`${instanceId}-optimize-hint`" class="pdf-hint">{{ advanced('layout.pdf.advanced.optimize_hint') }}</span>
-					</span>
-					<span class="pdf-switch-control">
-						<input
-							v-model="advancedSettings.optimize"
-							class="pdf-switch-input"
-							type="checkbox"
-							role="switch"
-							:aria-checked="advancedSettings.optimize ? 'true' : 'false'"
-							:aria-labelledby="`${instanceId}-optimize-label`"
-							:aria-describedby="`${instanceId}-optimize-hint`"
+						<v-radio
+							v-model="advancedSettings.colorMode"
+							class="pdf-color-option"
+							block
+							value="color"
+							:label="ui('layout.pdf.advanced.color')"
+							:aria-label="ui('layout.pdf.advanced.color')"
 							:disabled="advancedPending"
 						/>
-						<span class="pdf-switch-track" aria-hidden="true"><span class="pdf-switch-thumb"></span></span>
-					</span>
-				</label>
+						<v-radio
+							v-model="advancedSettings.colorMode"
+							class="pdf-color-option"
+							block
+							value="gray"
+							:label="ui('layout.pdf.advanced.gray')"
+							:aria-label="ui('layout.pdf.advanced.gray')"
+							:disabled="advancedPending"
+						/>
+						<v-radio
+							v-model="advancedSettings.colorMode"
+							class="pdf-color-option"
+							block
+							value="cmyk"
+							:label="ui('layout.pdf.advanced.cmyk')"
+							:aria-label="ui('layout.pdf.advanced.cmyk')"
+							:disabled="advancedPending"
+						/>
+						<v-radio
+							v-model="advancedSettings.colorMode"
+							class="pdf-color-option"
+							block
+							value="rgb"
+							:label="ui('layout.pdf.advanced.rgb')"
+							:aria-label="ui('layout.pdf.advanced.rgb')"
+							:disabled="advancedPending"
+						/>
+					</div>
+				</fieldset>
+				<v-checkbox
+					v-model="advancedSettings.optimize"
+					class="pdf-optimize"
+					:label="ui('layout.pdf.advanced.optimize')"
+					:aria-label="ui('layout.pdf.advanced.optimize')"
+					:aria-checked="advancedSettings.optimize ? 'true' : 'false'"
+					:aria-describedby="`${instanceId}-optimize-hint`"
+					:disabled="advancedPending"
+				/>
+				<p :id="`${instanceId}-optimize-hint`" class="pdf-hint">{{ ui('layout.pdf.advanced.optimize_hint') }}</p>
 				<details v-if="advancedSettings.optimize" class="pdf-advanced-passes">
 					<summary class="pdf-passes-summary">
-						<span class="pdf-passes-title">{{ advanced('layout.pdf.advanced.passes') }}</span>
-						<span class="pdf-passes-count" aria-live="polite">{{ activePassesSummary }}</span>
+						<span class="pdf-passes-title">{{ ui('layout.pdf.advanced.passes') }}</span>
+						<span class="pdf-passes-count">{{ activePassesSummary }}</span>
 						<svg class="pdf-passes-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
 					</summary>
 					<div class="pdf-passes-body">
-						<label v-for="pass in ADVANCED_PASSES" :key="pass.field" class="pdf-advanced-option">
-							<input v-model="advancedSettings.passes[pass.field]" type="checkbox" :disabled="advancedPending" />
-							<span>{{ advanced(pass.key) }}</span>
-						</label>
+						<v-checkbox
+							v-for="pass in ADVANCED_PASSES"
+							:key="pass.field"
+							v-model="advancedSettings.passes[pass.field]"
+							class="pdf-advanced-option"
+							:label="ui(pass.key)"
+							:aria-label="ui(pass.key)"
+							:aria-checked="advancedSettings.passes[pass.field] ? 'true' : 'false'"
+							:disabled="advancedPending"
+						/>
 					</div>
 				</details>
 				<p v-if="advancedError" role="alert">{{ advancedError }}</p>
-				<p v-else-if="advancedSaved" role="status">{{ advanced('layout.pdf.advanced.saved') }}</p>
-				<button type="button" :disabled="!advancedSaveAllowed" @click="saveAdvanced">
-					{{ advanced('layout.pdf.advanced.save') }}
-				</button>
+				<div class="pdf-save-row">
+					<span class="pdf-save-state" :class="`is-${saveState}`" role="status">{{ ui(`layout.pdf.advanced.state_${saveState}`) }}</span>
+					<v-button class="pdf-action pdf-save" :disabled="!advancedSaveAllowed" @click="saveAdvanced">
+						{{ ui('layout.pdf.advanced.save') }}
+					</v-button>
+				</div>
 			</template>
 		</div>
 				</details>
@@ -107,14 +142,17 @@ import { computed, defineComponent, onBeforeUnmount, onMounted, ref, useId, watc
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
-import { collectionActionHintKey, collectionActionState } from '../shared/collection-actions.ts';
+import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from '../shared/collection-actions.ts';
+import FailureState from '../shared/failure-state.vue';
+import { collectionConfigurationPath, isAdminUser, readApiFailure } from '../shared/failure.ts';
+import type { ApiFailure, FailureStores } from '../shared/failure.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { notifyToast } from '../interface/actions.ts';
 import type { StoresLike } from '../interface/actions.ts';
 import {
 	AdvancedSettingsError,
-	advancedCopy,
 	advancedPassesSummary,
+	advancedSaveState,
 	advancedSettingsDirty,
 	advancedSettingsForm,
 	canSaveAdvancedSettings,
@@ -127,7 +165,6 @@ import {
 	triggerDownload,
 } from './actions.ts';
 import type {
-	AdvancedCopyKey,
 	AdvancedPasses,
 	AdvancedSettings,
 	CollectionApiClient,
@@ -137,7 +174,7 @@ import type {
 /**
  * The five optimizer passes as the panel lists them, in the order the engine reads them (S33).
  */
-const ADVANCED_PASSES: readonly { field: keyof AdvancedPasses; key: AdvancedCopyKey }[] = [
+const ADVANCED_PASSES: readonly { field: keyof AdvancedPasses; key: MessageKey }[] = [
 	{ field: 'objectStreams', key: 'layout.pdf.advanced.pass_object_streams' },
 	{ field: 'dedup', key: 'layout.pdf.advanced.pass_dedup' },
 	{ field: 'recompressImages', key: 'layout.pdf.advanced.pass_recompress_images' },
@@ -145,10 +182,8 @@ const ADVANCED_PASSES: readonly { field: keyof AdvancedPasses; key: AdvancedCopy
 	{ field: 'subsetFonts', key: 'layout.pdf.advanced.pass_subset_fonts' },
 ];
 
-/** How long the saved confirmation stays on screen, in milliseconds. */
-const SAVED_CONFIRMATION_MS = 3000;
-
 export default defineComponent({
+	components: { FailureState },
 	props: {
 		collection: { type: String, default: null },
 		selection: { type: Array, default: () => [] },
@@ -160,9 +195,13 @@ export default defineComponent({
 		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
 		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
 		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
-		const advanced = (key: AdvancedCopyKey): string => advancedCopy(locale, key);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
+		const failure = ref<ApiFailure | null>(null);
+		/** The output of the failed download, which retry and "download the others" repeat. */
+		const failedOutput = ref<CollectionDocumentOutput>('merged');
+		/** The ids the failed download sent, which is what its details and retry refer to. */
+		const failedIds = ref<string[]>([]);
 		let runRequestId = 0;
 		const advancedSettings = ref<AdvancedSettings>(advancedSettingsForm(null));
 		const advancedBaseline = ref<AdvancedSettings>(advancedSettingsForm(null));
@@ -173,7 +212,6 @@ export default defineComponent({
 		const advancedSaved = ref(false);
 		let advancedToken = 0;
 		const advancedLoadedOnce = ref(false);
-		let savedTimer: number | null = null;
 		const sectionRoot = ref<HTMLDetailsElement | null>(null);
 		let sidebarObserver: MutationObserver | null = null;
 
@@ -199,6 +237,9 @@ export default defineComponent({
 
 			return key === null ? '' : ui(key);
 		});
+		const admin = computed(() => isAdminUser(stores as FailureStores));
+		const configurationLink = computed(() => collectionConfigurationPath(String(props.collection)));
+		const templateId = computed(() => (collectionInfo.value?.meta as Record<string, string | number> | null | undefined)?.[COLLECTION_TEMPLATE_FIELD] ?? null);
 		const selectedIds = computed(() =>
 			(Array.isArray(props.selection) ? props.selection : [])
 				.map((key) => String(key).trim())
@@ -233,6 +274,35 @@ export default defineComponent({
 			pending: advancedPending.value,
 		}));
 
+		const statusLine = computed(() => {
+			if (busy.value !== null) return ui('interface.generating_pdf');
+
+			const count = selectedIds.value.length;
+
+			if (count === 0) return ui('layout.pdf.hint');
+
+			return ui(count === 1 ? 'layout.pdf.status_single' : 'layout.pdf.status_many', { count });
+		});
+		const zipNeedsMore = computed(() => selectedIds.value.length < 2);
+		const saveState = computed(() => advancedSaveState({
+			pending: advancedPending.value,
+			dirty: advancedDirty.value,
+			saved: advancedSaved.value,
+		}));
+		// "Saved" holds until the next edit, so it is cleared by the edit and not by a timer.
+		watch(advancedSettings, () => {
+			advancedSaved.value = false;
+		}, { deep: true });
+		// Before the first load there is nothing to report beyond who the settings affect.
+		const subtitleState = computed(() => (advancedLoading.value || !advancedAvailable.value ? '' : saveState.value));
+		const subtitle = computed(() => {
+			if (!advancedLoading.value && !advancedAvailable.value) return ui('layout.pdf.advanced.unavailable_short');
+
+			const scope = ui('layout.pdf.advanced.for_all');
+
+			return subtitleState.value === '' ? scope : `${scope} · ${ui(`layout.pdf.advanced.state_${subtitleState.value}`)}`;
+		});
+
 		// The advanced panel loads its settings when first opened (S41): the download
 		// actions render without waiting for the singleton read. A failed first load is
 		// retried when the user closes and reopens the panel.
@@ -263,15 +333,6 @@ export default defineComponent({
 			advancedLoading.value = false;
 		}
 
-		function showSavedConfirmation(): void {
-			advancedSaved.value = true;
-			if (savedTimer !== null) window.clearTimeout(savedTimer);
-			savedTimer = window.setTimeout(() => {
-				advancedSaved.value = false;
-				savedTimer = null;
-			}, SAVED_CONFIRMATION_MS);
-		}
-
 		/**
 		 * Writes the advanced settings to the singleton row (S35).
 		 *
@@ -291,13 +352,14 @@ export default defineComponent({
 			try {
 				await saveAdvancedSettings(api as unknown as CollectionApiClient, sent, baseline);
 				advancedBaseline.value = { colorMode: sent.colorMode, optimize: sent.optimize, passes: { ...sent.passes } };
-				showSavedConfirmation();
+				advancedSaved.value = true;
 			} catch (cause) {
 				const status = cause instanceof AdvancedSettingsError ? cause.status : apiFailureStatus(cause);
 				const serverMessage = cause instanceof AdvancedSettingsError
 					? cause.serverMessage
 					: await extractApiErrorMessage(cause);
-				const base = serverMessage ?? advanced('layout.pdf.advanced.save_failed');
+				// A refused write answers with the API's own text, which names internal tables (S18).
+				const base = (status === 403 ? null : serverMessage) ?? ui('layout.pdf.advanced.save_failed');
 				advancedError.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
 			} finally {
 				advancedPending.value = false;
@@ -339,7 +401,6 @@ export default defineComponent({
 			runRequestId += 1;
 			advancedToken += 1;
 			busy.value = null;
-			if (savedTimer !== null) window.clearTimeout(savedTimer);
 			sidebarObserver?.disconnect();
 			sidebarObserver = null;
 		});
@@ -353,18 +414,20 @@ export default defineComponent({
 			return true;
 		}
 
-		async function run(output: CollectionDocumentOutput): Promise<void> {
+		/** `ids` narrows one download to the readable records; the table selection is not touched. */
+		async function run(output: CollectionDocumentOutput, ids: string[] = selectedIds.value): Promise<void> {
 			if (!canRun(output) || !props.collection) return;
 
 			const requestId = ++runRequestId;
 			busy.value = output;
 			error.value = '';
+			failure.value = null;
 			notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 
 			try {
 				const result = await requestCollectionDocument(api as unknown as CollectionApiClient, {
 					collection: props.collection,
-					ids: selectedIds.value,
+					ids,
 					output,
 					locale,
 				});
@@ -376,6 +439,11 @@ export default defineComponent({
 				const status = cause instanceof CollectionDocumentError ? cause.status : apiFailureStatus(cause);
 				const serverMessage = cause instanceof CollectionDocumentError ? cause.serverMessage : await extractApiErrorMessage(cause);
 				if (requestId !== runRequestId) return;
+				const read = await readApiFailure(cause instanceof CollectionDocumentError ? cause.cause : cause);
+				if (requestId !== runRequestId) return;
+				failure.value = read;
+				failedOutput.value = output;
+				failedIds.value = ids;
 				const base = serverMessage ?? ui('layout.pdf.failed');
 				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
@@ -384,7 +452,18 @@ export default defineComponent({
 			}
 		}
 
+		function downloadOthers(ids: string[]): void {
+			void run(failedOutput.value, ids);
+		}
+
 		return {
+			failure,
+			failedOutput,
+			failedIds,
+			downloadOthers,
+			admin,
+			configurationLink,
+			templateId,
 			instanceId,
 			MAX_BATCH_RECORDS,
 			visible,
@@ -398,14 +477,17 @@ export default defineComponent({
 			canRun,
 			run,
 			ADVANCED_PASSES,
-			advanced,
+			statusLine,
+			zipNeedsMore,
+			saveState,
+			subtitle,
+			subtitleState,
 			advancedSettings,
 			activePassesSummary,
 			advancedLoading,
 			advancedAvailable,
 			advancedPending,
 			advancedError,
-			advancedSaved,
 			advancedSaveAllowed,
 			saveAdvanced,
 			onAdvancedToggle,
@@ -416,258 +498,26 @@ export default defineComponent({
 </script>
 
 <style scoped>
+/* Secondary text stays on the foreground token: the subdued one is too faint on Directus 12 (S18). */
 .pdf-collection-sidebar {
+	--pdf-muted: color-mix(in srgb, var(--theme--foreground, #18202a) 85%, transparent);
+	--pdf-line: color-mix(in srgb, var(--theme--foreground, #18202a) 30%, transparent);
+	--pdf-radius: var(--theme--border-radius, 6px);
+	--pdf-primary: var(--theme--primary, #6644ff);
 	border-block: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
-}
-
-.pdf-advanced {
-	border-block-end: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
-}
-
-.pdf-advanced-group {
-	margin: 0;
-	padding: 0;
-	border: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 0.375rem;
-}
-
-.pdf-advanced-group legend {
-	padding: 0;
-	margin-block-end: 0.25rem;
-	color: var(--theme--foreground-subdued, #596579);
-	font-size: 0.875rem;
-	font-weight: 600;
-}
-
-.pdf-advanced-option {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	cursor: pointer;
-}
-
-.pdf-advanced-option input[type='checkbox'],
-.pdf-advanced-option input[type='radio'] {
-	accent-color: var(--theme--primary, #6644ff);
-	inline-size: 1rem;
-	block-size: 1rem;
-	margin: 0;
-}
-
-.pdf-color-options {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.25rem;
-	padding: 0.25rem;
-	border: 1px solid var(--theme--border-color, #e4e7ec);
-	border-radius: var(--theme--border-radius, 6px);
-	background: var(--theme--background-subdued, #f3f5f8);
-}
-
-.pdf-color-option {
-	position: relative;
-	display: block;
-	min-inline-size: 0;
-	color: var(--theme--foreground-subdued, #596579);
-	font-size: 0.875rem;
-	cursor: pointer;
-}
-
-.pdf-color-input {
-	position: absolute;
-	inset: 0;
-	z-index: 1;
-	inline-size: 100%;
-	block-size: 100%;
-	margin: 0;
-	opacity: 0;
-	cursor: pointer;
-}
-
-.pdf-color-label {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	min-block-size: 2rem;
-	padding: 0.25rem 0.5rem;
-	border: 1px solid transparent;
-	border-radius: var(--theme--border-radius, 6px);
-	color: inherit;
-	font-weight: 500;
-	text-align: center;
-	overflow-wrap: anywhere;
-	transition: background var(--fast, 125ms) var(--transition, ease), border-color var(--fast, 125ms) var(--transition, ease), color var(--fast, 125ms) var(--transition, ease);
-}
-
-.pdf-color-input:not(:disabled):hover + .pdf-color-label {
-	color: var(--theme--foreground, #18202a);
-}
-
-.pdf-color-input:checked + .pdf-color-label {
-	border-color: var(--theme--primary, #6644ff);
-	background: var(--theme--primary, #6644ff);
-	color: var(--theme--primary-foreground, #fff);
-	font-weight: 600;
-}
-
-.pdf-color-input:focus-visible + .pdf-color-label {
-	outline: 3px solid var(--theme--primary, #6644ff);
-	outline-offset: 2px;
-}
-
-.pdf-color-input:disabled {
-	cursor: not-allowed;
-}
-
-.pdf-color-input:disabled + .pdf-color-label {
-	opacity: 0.58;
-}
-
-.pdf-switch-row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	min-block-size: 2.75rem;
-	cursor: pointer;
-}
-
-.pdf-switch-copy {
-	display: flex;
-	flex-direction: column;
-	gap: 0.125rem;
-	flex: 1 1 auto;
-	min-inline-size: 0;
-}
-
-.pdf-advanced-label {
 	color: var(--theme--foreground, #18202a);
 	font-size: 0.875rem;
-	font-weight: 600;
 }
 
-.pdf-switch-control {
-	position: relative;
-	display: block;
-	flex: 0 0 auto;
-	inline-size: 2.5rem;
-	block-size: 1.5rem;
-}
-
-.pdf-switch-input {
-	position: absolute;
-	inset: 0;
-	z-index: 1;
-	inline-size: 100%;
-	block-size: 100%;
+p {
 	margin: 0;
-	opacity: 0;
-	cursor: pointer;
-}
-
-.pdf-switch-track {
-	position: absolute;
-	inset: 0;
-	display: block;
-	border-radius: 999px;
-	background: var(--theme--border-color, #c5ccd6);
-	transition: background var(--fast, 125ms) var(--transition, ease);
-}
-
-.pdf-switch-thumb {
-	position: absolute;
-	inset-block-start: 3px;
-	inset-inline-start: 3px;
-	display: block;
-	inline-size: calc(1.5rem - 6px);
-	block-size: calc(1.5rem - 6px);
-	border-radius: 50%;
-	background: #fff;
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-	transition: transform var(--fast, 125ms) var(--transition, ease);
-}
-
-.pdf-switch-input:checked + .pdf-switch-track {
-	background: var(--theme--primary, #6644ff);
-}
-
-.pdf-switch-input:checked + .pdf-switch-track .pdf-switch-thumb {
-	transform: translateX(1rem);
-}
-
-.pdf-switch-input:focus-visible + .pdf-switch-track {
-	outline: 3px solid var(--theme--primary, #6644ff);
-	outline-offset: 2px;
-}
-
-.pdf-switch-input:disabled {
-	cursor: not-allowed;
-}
-
-.pdf-switch-input:disabled + .pdf-switch-track {
-	opacity: 0.58;
-}
-
-.pdf-advanced-passes {
-	border: 1px solid var(--theme--border-color, #e4e7ec);
-	border-radius: var(--theme--border-radius, 6px);
-	background: var(--theme--background-subdued, #f3f5f8);
-}
-
-.pdf-advanced .pdf-passes-summary {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.5rem;
-	min-height: 2.25rem;
-	padding: 0.375rem 0.625rem;
-	cursor: pointer;
-	list-style: none;
-	color: var(--theme--foreground, #18202a);
-	font-size: 0.875rem;
-	font-weight: 600;
-}
-
-.pdf-passes-title {
-	flex: 1 1 8rem;
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}
-
-.pdf-passes-count {
-	flex: 0 0 auto;
-	color: var(--theme--foreground-subdued, #596579);
-	font-size: 0.8125rem;
-	font-weight: 500;
-	white-space: nowrap;
-}
-
-.pdf-passes-chevron {
-	flex: 0 0 auto;
-	inline-size: 1rem;
-	block-size: 1rem;
-	transition: transform var(--fast, 125ms) var(--transition, ease);
-}
-
-.pdf-advanced-passes[open] .pdf-passes-chevron {
-	transform: rotate(-90deg);
-}
-
-.pdf-passes-body {
-	display: flex;
-	flex-direction: column;
-	gap: 0.375rem;
-	padding: 0.5rem 0.625rem 0.625rem;
-	border-block-start: 1px solid var(--theme--border-color, #e4e7ec);
 }
 
 summary {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
-	min-height: var(--sidebar-section-trigger-height, 46px);
+	min-height: 3rem;
 	padding-inline: var(--sidebar-section-content-padding, 1.25rem);
 	cursor: pointer;
 	list-style: none;
@@ -687,7 +537,176 @@ summary::-webkit-details-marker {
 
 .pdf-section-title {
 	flex: 1;
-	font-size: 14px;
+	font-size: 0.875rem;
+}
+
+.pdf-section-chevron,
+.pdf-passes-chevron {
+	flex: 0 0 auto;
+	inline-size: 1.25rem;
+	block-size: 1.25rem;
+	transition: transform var(--fast, 125ms) var(--transition, ease);
+}
+
+details[open] > summary > .pdf-section-chevron,
+details[open] > summary > .pdf-passes-chevron {
+	transform: rotate(-90deg);
+}
+
+.pdf-section-body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+	padding: 0.25rem 1.25rem 1.25rem;
+}
+
+.pdf-status {
+	font-weight: 600;
+}
+
+.pdf-hint {
+	color: var(--pdf-muted);
+}
+
+.pdf-note,
+.pdf-warning {
+	padding: 0.5rem 0.625rem;
+	border-radius: var(--pdf-radius);
+	background: color-mix(in srgb, var(--pdf-primary) 14%, transparent);
+	font-weight: 600;
+}
+
+.pdf-warning {
+	background: color-mix(in srgb, var(--theme--warning, #ffa439) 18%, transparent);
+}
+
+/* S20: Directus draws the controls; these rules only keep 44px targets and unclipped labels. */
+.pdf-action :deep(.button) {
+	block-size: auto;
+	min-block-size: 2.75rem;
+	padding-block: 0.375rem;
+}
+
+.pdf-action :deep(.content),
+.pdf-color-option :deep(.label.type-text:not(:empty)),
+.pdf-optimize :deep(.label.type-text:not(:empty)),
+.pdf-advanced-option :deep(.label.type-text:not(:empty)) {
+	white-space: normal;
+}
+
+summary:focus-visible {
+	outline: 3px solid var(--pdf-primary);
+	outline-offset: 2px;
+}
+
+.pdf-advanced-divider {
+	inline-size: 100%;
+	margin: 0.25rem 0 0;
+	border: 0;
+	border-block-start: 1px solid var(--theme--border-color, #e4e7ec);
+}
+
+.pdf-advanced summary {
+	min-height: 3rem;
+	padding-inline: 0;
+	gap: 0.5rem;
+}
+
+.pdf-advanced-heading {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.pdf-advanced-subtitle {
+	color: var(--pdf-muted);
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
+.pdf-advanced-subtitle.is-dirty,
+.pdf-save-state.is-dirty {
+	color: color-mix(in srgb, var(--theme--warning, #ffa439) 20%, var(--theme--foreground, #18202a));
+}
+
+.pdf-advanced-subtitle.is-saved,
+.pdf-save-state.is-saved {
+	color: color-mix(in srgb, var(--theme--success, #2ecda7) 40%, var(--theme--foreground, #18202a));
+}
+
+.pdf-advanced .pdf-section-body {
+	padding: 0.25rem 0 0;
+}
+
+.pdf-advanced-group {
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.pdf-advanced-group legend {
+	padding: 0 0 0.25rem;
+	font-weight: 700;
+}
+
+.pdf-color-options {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.25rem;
+}
+
+.pdf-color-option {
+	min-inline-size: 0;
+	min-block-size: 2.75rem;
+}
+
+.pdf-optimize {
+	min-block-size: 2.75rem;
+}
+
+.pdf-advanced-passes {
+	border: 1px solid var(--pdf-line);
+	border-radius: var(--pdf-radius);
+}
+
+.pdf-advanced .pdf-passes-summary {
+	min-height: 2.75rem;
+	padding-inline: 0.625rem;
+}
+
+.pdf-passes-title {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.pdf-passes-count {
+	color: var(--pdf-muted);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.pdf-passes-body {
+	padding: 0 0.625rem 0.375rem;
+	border-block-start: 1px solid var(--pdf-line);
+}
+
+.pdf-advanced-option {
+	inline-size: 100%;
+	min-block-size: 2.75rem;
+}
+
+.pdf-save-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.625rem;
+}
+
+.pdf-save-state {
+	color: var(--pdf-muted);
 	font-weight: 600;
 }
 
@@ -712,101 +731,8 @@ summary::-webkit-details-marker {
 	padding-inline: 0;
 }
 
-.pdf-advanced-divider {
-	inline-size: 100%;
-	border: 0;
-	border-block-start: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
-	margin: 0.25rem 0 0;
-}
-
-.pdf-advanced summary {
-	min-height: 2.5rem;
-	padding-inline: 0;
-	gap: 0.5rem;
-	font-size: 0.875rem;
-}
-
-.pdf-advanced-icon {
-	inline-size: 1rem;
-	block-size: 1rem;
-}
-
-.pdf-advanced-title {
-	flex: 1;
-	font-size: 0.875rem;
-	font-weight: 600;
-}
-
-.pdf-advanced .pdf-section-body {
-	padding: 0 0 0.25rem;
-	gap: 0.5rem;
-}
-
-.pdf-section-chevron {
-	inline-size: 1.25rem;
-	block-size: 1.25rem;
-	transition: transform var(--fast, 125ms) var(--transition, ease);
-}
-
-details[open] .pdf-section-chevron {
-	transform: rotate(-90deg);
-}
-
-.pdf-section-body {
-	display: flex;
-	flex-direction: column;
-	gap: 0.625rem;
-	padding: 0 1.25rem 1.5rem;
-}
-
-.pdf-hint {
-	margin: 0;
-	color: var(--theme--foreground-subdued, #596579);
-	font-size: 0.875rem;
-}
-
-label {
-	color: var(--theme--foreground-subdued, #596579);
-	font-size: 0.875rem;
-}
-
-button {
-	min-height: 2.5rem;
-	padding: 0.5rem 0.875rem;
-	border: 1px solid var(--theme--primary, #6644ff);
-	border-radius: var(--theme--border-radius, 6px);
-	background: var(--theme--primary, #6644ff);
-	color: var(--theme--primary-foreground, #fff);
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
-}
-
-button.secondary {
-	background: transparent;
-	color: var(--theme--primary, #6644ff);
-}
-
-button:hover:not(:disabled) {
-	filter: brightness(0.94);
-}
-
-button:disabled {
-	cursor: not-allowed;
-	opacity: 0.58;
-}
-
-button:focus-visible,
-summary:focus-visible,
-.pdf-advanced-option input:focus-visible {
-	outline: 3px solid var(--theme--primary, #6644ff);
-	outline-offset: 2px;
-}
-
 @media (prefers-reduced-motion: reduce) {
-	.pdf-color-label,
-	.pdf-switch-track,
-	.pdf-switch-thumb,
+	.pdf-section-chevron,
 	.pdf-passes-chevron {
 		transition: none;
 	}

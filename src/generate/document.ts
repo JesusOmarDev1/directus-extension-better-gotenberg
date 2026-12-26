@@ -180,6 +180,8 @@ export type SharedDocumentStyles = {
 	 * the converter writes the part under (L16).
 	 */
 	fonts?: readonly FontFile[] | null;
+	/** A validated language tag for `<html lang>`; absent leaves the shell as it was (S29). */
+	language?: string | null;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
 	locale?: string | null;
 };
@@ -250,7 +252,7 @@ export function createDocumentComposer(styles: SharedDocumentStyles): DocumentCo
 		const links = assets.map((asset) => `<link rel="stylesheet" href="${asset.name}">`);
 
 		return {
-			html: ['<!DOCTYPE html>', '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
+			html: ['<!DOCTYPE html>', styles.language ? `<html lang="${styles.language}">` : '<html>', '<head>', '<meta charset="utf-8">', ...DEFAULT_HEAD_METAS, ...links, '</head>', '<body>']
 				.concat([content, '</body>', '</html>', ''])
 				.join('\n'),
 			assets: assets.map((asset) => ({ ...asset })),

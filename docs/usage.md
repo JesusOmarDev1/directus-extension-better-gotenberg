@@ -39,6 +39,19 @@ or unreadable assignment, or an assigned template that is missing or unreadable 
 answers one uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message that does not distinguish
 those states, and never falls back to another template.
 
+## Choosing by thumbnail
+
+**Change template** opens a drawer with every readable template, a search by name and one
+approximate thumbnail each: the first page with the template CSS and theme, each marker replaced
+by its own field name, without record data, header or footer. **Use template** puts the choice in
+the form; the collection's Save button persists it, as before. A template that cannot be drawn,
+or a generator that is down, only loses its picture: it can still be chosen by name.
+
+The pictures come from `GET /pdf-studio/thumbnail/:templateId`, which reads the template, theme
+and logo with the signed-in user's permissions and calls Gotenberg's HTML screenshot route. The
+image is a JPEG returned from memory; nothing is stored. One API process draws two at a time, lets
+32 wait, and gives each at most 15 seconds (less if `timeout_seconds` is lower).
+
 ## Template logo
 
 A template can carry one optional logo selected in Directus Files on `pdf_templates.logo`. Write
@@ -75,9 +88,10 @@ turned on explicitly, one collection at a time.
 ### Item actions
 
 The optional **PDF Studio actions** alias presentation field adds **Preview** and **Download
-PDF** to a record page. Preview renders the generated PDF inside the dialog with a local
-PDF.js engine (one canvas and a selectable text layer, with page navigation, zoom, fit page
-and width, 90-degree rotation, download and open in new tab over the same blob); the server
+PDF** to a record page. Preview opens the dialog at once and renders the generated PDF inside
+it with a local PDF.js engine: every page in one continuous scroll with selectable text, a
+thumbnail rail, a floating dock with page navigation, zoom and a Page|Width fit switch, 90-degree
+rotation, text search across all pages (`Ctrl+F` / `Cmd+F`), and download and open in new tab over the same blob. The server
 `GET /pdf-studio/preview/:collection/:id` route still renders HTML for API clients. There is no
 template picker: both actions request the record without a template query, and the endpoint's
 localized message is shown if the saved ID points to a missing or unreadable template.
@@ -91,7 +105,7 @@ The **PDF** section of the native collection sidebar acts on the table selection
   assigned to the collection in its configuration, and the endpoint's localized message is shown in
   the section if the saved ID points to a missing or unreadable template.
 - It disables merge and ZIP with a localized explanation while the collection is turned off or has
-  no valid template assignment; the **Advanced** settings below keep working either way.
+  no valid template assignment; the **PDF settings** below keep working either way.
 - It shows how many records are selected and what each action produces: one merged PDF, or a
   ZIP with one PDF per selected record.
 - It disables downloads with an explanation when the selection exceeds the hard ceiling of 100
@@ -216,14 +230,15 @@ Failures answer JSON in the Directus error shape:
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
-| 503 | `PDF_STUDIO_NOT_READY` |
+| 503 | `PDF_STUDIO_NOT_READY`, `PDF_STUDIO_ENGINE_BUSY` |
 | 504 | `PDF_STUDIO_ENGINE_TIMEOUT` |
 
 The theme-deletion guard's `PDF_STUDIO_THEME_IN_USE` is not an endpoint error. The pipeline's
 `PDF_STUDIO_NO_RECORDS` does not reach the endpoint: an empty selection is rejected at the HTTP
 boundary. Gotenberg's statuses are also separate: a rejected engine response, including an
-engine-side 413 or 503, maps to `PDF_STUDIO_ENGINE_FAILED` (502); the extension's own engine
-request timeout maps to `PDF_STUDIO_ENGINE_TIMEOUT` (504).
+engine-side 413, maps to `PDF_STUDIO_ENGINE_FAILED` (502), except an engine 429 or 503, which
+maps to `PDF_STUDIO_ENGINE_BUSY` (503); the extension's own engine request timeout maps to
+`PDF_STUDIO_ENGINE_TIMEOUT` (504).
 
 Each public code and its fix is in [troubleshooting](troubleshooting.md).
 

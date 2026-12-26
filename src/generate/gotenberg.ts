@@ -1,7 +1,7 @@
 import { invalidConfiguration } from '../shared/errors.ts';
 import { t } from '../shared/i18n/index.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
-import { engineFailed, engineTimeout } from './diagnostics.ts';
+import { engineBusy, engineFailed, engineTimeout } from './diagnostics.ts';
 import type { DocumentAsset } from './document.ts';
 import type { FontFile } from './fonts.ts';
 
@@ -86,6 +86,10 @@ export type ConvertInput = {
 	 * run with default settings sends exactly the request it always sent.
 	 */
 	stages?: string | null;
+	/** Gotenberg 9 `nativeTaggedPdf`; sent only when true. */
+	tagged?: boolean;
+	/** Gotenberg 9 `nativeBookmarks`, the outline built from the headings; sent only when true. */
+	bookmarks?: boolean;
 	/** Named in diagnostics, for example `record 42`. */
 	label?: string;
 	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
@@ -111,6 +115,8 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 
 	form.append('files', new Blob([parts[0].text], { type: parts[0].contentType }), parts[0].name);
 	form.append('preferCssPageSize', 'true');
+	if (input.tagged) form.append('nativeTaggedPdf', 'true');
+	if (input.bookmarks) form.append('nativeBookmarks', 'true');
 
 	// The engine only receives a stage list when the settings asked for one (S34).
 	if (input.stages !== undefined && input.stages !== null && input.stages !== '') {
@@ -134,6 +140,50 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		label: input.label ?? 'the document',
 		locale: input.locale,
 		signal: input.signal,
+	});
+}
+
+export type ScreenshotInput = {
+	http: HttpPort;
+	baseUrl: string;
+	timeoutMs: number;
+	html: string;
+	assets: readonly DocumentAsset[];
+	fonts?: readonly FontFile[] | null;
+	/** The viewport, in CSS pixels; the image is clipped to it. */
+	width: number;
+	height: number;
+	locale?: string | null;
+	signal?: AbortSignal;
+};
+
+/** Takes one JPEG of a composed document through the engine's screenshot route (S31). */
+export async function screenshotHtml(input: ScreenshotInput): Promise<Uint8Array> {
+	const fonts = input.fonts ?? [];
+	const names = [{ name: 'index.html' }, ...input.assets, ...fonts].map((part) => ({ name: part.name }));
+
+	assertGotenbergConvertRequest(names);
+
+	const form = new FormData();
+
+	form.append('files', new Blob([input.html], { type: 'text/html' }), 'index.html');
+	for (const asset of input.assets) form.append('files', new Blob([asset.text], { type: asset.contentType }), asset.name);
+	for (const font of fonts) form.append('files', new Blob([exactBuffer(font.bytes)], { type: font.contentType }), font.name);
+	form.append('format', 'jpeg');
+	form.append('quality', '80');
+	form.append('width', String(input.width));
+	form.append('height', String(input.height));
+	form.append('clip', 'true');
+
+	return post({
+		http: input.http,
+		url: `${input.baseUrl}/forms/chromium/screenshot/html`,
+		form,
+		timeoutMs: input.timeoutMs,
+		label: 'the thumbnail',
+		locale: input.locale,
+		signal: input.signal,
+		accepts: isJpeg,
 	});
 }
 
@@ -188,6 +238,8 @@ type PostInput = {
 	label: string;
 	locale?: string | null;
 	signal?: AbortSignal;
+	/** Recognizes the expected answer body; a PDF unless said otherwise. */
+	accepts?: (bytes: Uint8Array) => boolean;
 };
 
 async function post(input: PostInput): Promise<Uint8Array> {
@@ -206,9 +258,15 @@ async function post(input: PostInput): Promise<Uint8Array> {
 			throw transportFailure(error, input, timeoutSignal.aborted, cancelled);
 		}
 
+		if (response.status === 429 || response.status === 503) {
+			const trace = response.traceId ? ` trace:${response.traceId}` : '';
+
+			throw engineBusy(`${response.status}${trace}`, input.locale);
+		}
+
 		if (!response.ok) throw engineFailed(describeRejection(response, input.label), input.locale);
 
-		if (!isPdf(response.bytes)) {
+		if (!(input.accepts ?? isPdf)(response.bytes)) {
 			throw engineFailed(
 				`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
 				input.locale,
@@ -293,6 +351,10 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
  */
 function exactBuffer(bytes: Uint8Array): ArrayBuffer {
 	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+function isJpeg(bytes: Uint8Array): boolean {
+	return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
 function isPdf(bytes: Uint8Array): boolean {

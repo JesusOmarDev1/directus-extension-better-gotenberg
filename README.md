@@ -29,11 +29,11 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /thumbnail/:templateId` returns an approximate JPEG of one readable template, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
-| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js canvas and selectable text, paged toolbar) and PDF download actions; the template comes from the collection configuration. |
+| `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
-| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): lists all templates the administrator can read by name and saves one id as `directus_collections.pdf_studio_template`. |
+| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): a drawer that lists all templates the administrator can read, searchable by name with approximate thumbnails, and saves one id as `directus_collections.pdf_studio_template`. |
 
 ## Collections
 
@@ -51,7 +51,7 @@ including after upgrade; existing assignments are retained. This does not disabl
 See [Configuration](docs/configuration.md#enable-pdf-studio-for-a-collection) for raw ID editing
 and setup details.
 
-All three collections carry hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created` and `user_updated` are relations to `directus_users` with `SET NULL` on delete, and `sort` is configured as each collection's sort field. Collections and fields include es-MX and en-US labels, Spanish placeholders and input icons. Field notes and placeholders use Directus Translation Strings (`$t:pdf_studio.…`) seeded in `directus_translations` for both languages; existing operator translations are preserved.
+All three collections carry hidden `date_created`, `date_updated`, `user_created`, `user_updated` and `sort` fields. `user_created` and `user_updated` are relations to `directus_users` with `SET NULL` on delete, and `sort` is configured as each collection's sort field. Collections and fields include es-MX and en-US labels, Spanish placeholders and input icons. Field notes and placeholders use Directus Translation Strings (`$t:pdf_studio.…`) seeded in `directus_translations` for both languages; existing operator translations are preserved; a renamed label is updated only while the row still holds the earlier seeded text.
 
 ## Installing
 
@@ -104,8 +104,9 @@ explanation of what an administrator has to change:
 
 - **Item actions** — add the optional **PDF Studio actions** alias presentation field to a
   record page for **Preview** and **Download PDF**. Preview renders the generated PDF in the
-  dialog with a local PDF.js viewer (page navigation, zoom, fit page and width, 90-degree
-  rotation, download and new tab over the same blob, selectable text); the server HTML
+  dialog with a local PDF.js viewer: every page in one continuous scroll with selectable text,
+  a thumbnail rail, and a floating dock with page navigation, zoom and a Page|Width fit switch,
+  plus 90-degree rotation, text search, and download and new tab over the same blob; the server HTML
   preview route stays available to API clients. The interface declares no field options and
   writes nothing. Setup and removal are documented in [Item actions](docs/item-actions.md).
 - **Collection sidebar** — the **PDF** section of the native collection sidebar downloads the
@@ -207,9 +208,9 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
 - `pdf_settings` is a singleton: the Gotenberg URL, the filename prefix, the batch limit, the
   timeout, the color mode and the lossless optimizer. All are read per run, so a change applies to
   the next generation. `batch_size` must be between 1 and 100 and can only lower the hard ceiling
-  of 100 records per request. `color_mode: gray` converts the whole document to grayscale through
+  of 100 records per request. `color_mode` `gray`, `cmyk` or `rgb` converts the whole document through
   the engine's convert-colors stage; `optimize` runs Gotenberg's lossless optimizer (never lowers
-  image quality). Both are editable from the collection sidebar's Advanced section; see
+  image quality). Both are editable from the collection sidebar's PDF settings section; see
   [configuration](docs/configuration.md).
 
 Details: [docs/configuration.md](docs/configuration.md).
@@ -219,7 +220,7 @@ Details: [docs/configuration.md](docs/configuration.md).
 | Who | Path | Needs |
 | --- | --- | --- |
 | Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
-| Operators who manage PDF settings | `pdf_settings` | read/update for the optional Advanced panel only; generation needs no grant |
+| Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only; generation needs no grant |
 | Nobody | `directus_collections` template assignment | never granted: generation reads `directus_collections.pdf_studio_template` as system; only an administrator edits it |
 
 No content role is granted `directus_flows`, `directus_folders`, or any write grant on

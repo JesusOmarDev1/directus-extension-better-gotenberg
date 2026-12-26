@@ -1,3 +1,4 @@
+import { activePasses } from '../shared/passes.ts';
 import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
 import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS } from '../shared/limits.ts';
@@ -137,6 +138,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			templateCss: template.css,
 			themeCss: theme?.css ?? null,
 			fonts,
+			language: template.language,
 			locale,
 		});
 
@@ -160,6 +162,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				assets: document.assets,
 				fonts: document.fonts,
 				stages: conversionStages,
+				tagged: template.tagged,
+				bookmarks: template.bookmarks,
 				label: document.label,
 				locale,
 				signal,
@@ -234,26 +238,26 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 /**
  * The engine stages the validated settings ask for (S34).
  *
- * Only what the settings name is sent: `convert-colors` for `color_mode: "gray"`, and
- * `optimize` for `optimize: true`, with each of its five passes read from
- * `optimize_passes` and defaulting to true when the pass is absent or null. A default row
- * yields an empty list, so the engine request carries no stage field at all.
+ * Only what the settings name is sent: `convert-colors` for a `color_mode` other than
+ * "color", and `optimize` for `optimize: true`, with its five passes read through
+ * `activePasses`. A default row yields an empty list, so the engine request carries no
+ * stage field at all.
  */
 function qualityStages(settings: PdfSettings): EngineStage[] {
 	const stages: EngineStage[] = [];
 
-	if (settings.color_mode === 'gray') stages.push({ op: 'convert-colors', target: 'gray' });
+	if (settings.color_mode && settings.color_mode !== 'color') stages.push({ op: 'convert-colors', target: settings.color_mode });
 
 	if (settings.optimize === true) {
-		const passes = settings.optimize_passes ?? {};
+		const passes = new Set(activePasses(settings.optimize_passes));
 
 		stages.push({
 			op: 'optimize',
-			objectStreams: passes.object_streams ?? true,
-			dedup: passes.dedup ?? true,
-			recompressImages: passes.recompress_images ?? true,
-			compressStreams: passes.compress_streams ?? true,
-			subsetFonts: passes.subset_fonts ?? true,
+			objectStreams: passes.has('object_streams'),
+			dedup: passes.has('dedup'),
+			recompressImages: passes.has('recompress_images'),
+			compressStreams: passes.has('compress_streams'),
+			subsetFonts: passes.has('subset_fonts'),
 		});
 	}
 
