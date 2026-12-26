@@ -36,7 +36,10 @@ All gates must pass before a change is proposed. Run them in this order; the fir
 `npm test`, `npm run typecheck`, `npm run build` and `npm run validate` are the same
 commands without `npx`. The E2E suite needs the disposable compose host and its credentials in
 `PDF_STUDIO_E2E_URL` (fallback `http://127.0.0.1:8066`; set `http://127.0.0.1:8055` for the default Compose port), `PDF_STUDIO_E2E_EMAIL` and
-`PDF_STUDIO_E2E_PASSWORD`; run `npx playwright install chromium` once per machine. On a fresh host
+`PDF_STUDIO_E2E_PASSWORD`; run `npx playwright install chromium` once per machine. The suite
+changes settings, collections, users and rows on the host, so it refuses to run unless
+`PDF_STUDIO_E2E_DISPOSABLE=1` is set: set it only for a host you can throw away. It creates the
+`pdf_audit_records` collection it needs when the host has none. On a fresh host
 with no `pdf_settings` row the suite creates the minimal row using `PDF_STUDIO_E2E_GOTENBERG_URL`
 (default `http://gotenberg:3000`); it never overwrites an existing row. See
 [Installation](docs/installation.md).

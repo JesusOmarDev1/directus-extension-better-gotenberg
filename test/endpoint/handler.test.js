@@ -1,15 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-	contentDisposition,
-	describeFailure,
-	parseSelection,
-	PREVIEW_CONTENT_TYPE,
-	previewRecord,
-	STATUS_BY_CODE,
-	streamDocument,
-} from '../../src/endpoint/handler.ts';
+import { contentDisposition, describeFailure, parseSelection, PREVIEW_CONTENT_TYPE, previewRecord, STATUS_BY_CODE, streamDocument } from '../../src/endpoint/handler.ts';
 import { PDF_STUDIO_CODES, PdfStudioError } from '../../src/shared/errors.ts';
 import { markFailed, markReady, resetReadiness } from '../../src/shared/readiness.ts';
 import { fakeDataPort, fakeHttp, pdfBytes, settings } from '../generate/support.js';
@@ -537,4 +529,40 @@ test('S24: only an unreadable-record refusal carries the unreadable ids, all of 
 	);
 
 	assert.deepEqual(describeFailure(new PdfStudioError('PDF_STUDIO_ENGINE_FAILED', 'x')).body.errors[0].extensions, { code: 'PDF_STUDIO_ENGINE_FAILED' });
+});
+
+async function indexOf(form) {
+	for (const [name, value] of form.entries()) {
+		if (name !== 'files' || typeof value === 'string' || value.name !== 'index.html') continue;
+		const match = /Record (\d+)/.exec(new TextDecoder().decode(new Uint8Array(await value.arrayBuffer())));
+		if (match) return Number(match[1]);
+	}
+	throw new Error('index.html not found');
+}
+
+test('S27: dollar patterns stay literal in template and theme CSS, with order and </style> escaping', async () => {
+	resetReadiness(); markReady();
+	const templateCss = "a[href$='.pdf'] { content: \"$$ $& $` $' </style>\"; }\n/* </STYLE> $$ $& $` $' */";
+	const themeCss = ":root { --x: \"$$ $& $` $' </style>\"; }\n/* </STYLE> */";
+	const data = fakeDataPort({
+		templatesForCollection: [{ ...TEMPLATE, css: templateCss }],
+		themesById: { 3: { id: 3, name: 'T', css: themeCss } },
+		records: [{ id: 'r1', title: 'Uno' }],
+	});
+	const { html } = await previewRecord({ collection: 'invoices', id: 'r1' }, data);
+	const escape = (text) => text.replace(/<\/style/gi, '<\\/style');
+	assert.ok(html.includes(`<style data-asset="theme.css">\n${escape(themeCss)}\n</style>`));
+	assert.ok(html.includes(`<style data-asset="template.css">\n${escape(templateCss)}\n</style>`));
+	assert.ok(html.indexOf('data-asset="global.css"') < html.indexOf('data-asset="theme.css"'));
+	assert.ok(html.indexOf('data-asset="theme.css"') < html.indexOf('data-asset="template.css"'));
+	assert.doesNotMatch(html, /<link rel="stylesheet"/);
+});
+
+test('S31: status map keys exactly match the exported code list', () => {
+	assert.equal(new Set(PDF_STUDIO_CODES).size, PDF_STUDIO_CODES.length);
+	assert.deepEqual(Object.keys(STATUS_BY_CODE).sort(), [...PDF_STUDIO_CODES].sort());
+	for (const code of PDF_STUDIO_CODES) {
+		const failure = describeFailure(new PdfStudioError(code, 'neutral'));
+		assert.equal(failure.status, STATUS_BY_CODE[code], code);
+	}
 });

@@ -17,6 +17,7 @@ import {
 	countFilesAndFolders,
 	createTemplate,
 	deleteTemplate,
+	ensureAuditCollection,
 	ensureSettings,
 	firstThemeId,
 	getCollectionEnabled,
@@ -37,8 +38,8 @@ import {
  * assignment, sidebar merged/ZIP downloads, localized copy, endpoint error surfacing
  * and that Directus Files/Folders counts do not move.
  *
- * The item preview (S1, S2, S3, S50) is the paged PDF.js viewer: one active page
- * canvas rendered from the authenticated PDF response, a local worker packaged with
+ * The item preview (S1, S2, S3, S50) is the continuous PDF.js viewer: a thumbnail rail
+ * and one canvas per page rendered from the authenticated PDF response, a local worker packaged with
  * the bundle, a selectable text layer, and the Directus toolbar (zoom, page and width
  * fit, rotation, page navigation, download and open-tab) over the same downloaded
  * bytes. The assertions sample real painted pixels in the browser at the reported
@@ -67,12 +68,10 @@ let downloads;
 
 const A4_PORTRAIT_RATIO = 210 / 297;
 const A4_LANDSCAPE_RATIO = 297 / 210;
-const STAGE_GRAY = [82, 86, 89];
 const PREVIEW_BUTTON = /Vista previa|Preview/;
 const CLOSE_PREVIEW_BUTTON = /Cerrar vista previa|Close preview/;
 const ZOOM_IN_BUTTON = /Acercar|Zoom in/;
 const ZOOM_OUT_BUTTON = /Alejar|Zoom out/;
-const FIT_PAGE_BUTTON = /Ajustar a la página|Fit page/;
 const CSP_VIOLATION = /content security policy|refused to|worker-src|script-src|unsafe-eval/i;
 const TEXT_MARKER_SPACE = /\s+/g;
 
@@ -128,10 +127,11 @@ async function waitForPreviewRendered(targetPage) {
 	await dialog.locator('.preview-sheet-frame canvas').first().waitFor({ state: 'visible', timeout: 20000 });
 	await targetPage.waitForFunction(() => {
 		const open = document.querySelector('dialog.preview-dialog[open]');
-		const canvas = open?.querySelector('.preview-sheet-frame canvas');
+		const sheet = [...(open?.querySelectorAll('.preview-sheet') ?? [])].find((sheet) => sheet.dataset.page === open.querySelector('.page-number')?.textContent?.trim());
+		const canvas = sheet?.querySelector('canvas');
 		const count = Number.parseInt(open?.querySelector('.page-count')?.textContent ?? '', 10);
 		const current = Number.parseInt(open?.querySelector('.page-number')?.textContent ?? '', 10);
-		const text = open?.querySelector('.textLayer')?.textContent?.replace(/\s+/g, '') ?? '';
+		const text = sheet?.querySelector('.textLayer')?.textContent?.replace(/\s+/g, '') ?? '';
 
 		return (
 			Boolean(canvas) &&
@@ -170,15 +170,19 @@ async function waitForPreviewStable(targetPage, timeoutMs = 30000, previousSigna
 			return false;
 		}
 
-		const canvas = open.querySelector('.preview-sheet-frame canvas');
+		const sheet = [...(open?.querySelectorAll('.preview-sheet') ?? [])].find((sheet) => sheet.dataset.page === open.querySelector('.page-number')?.textContent?.trim());
+		const canvas = sheet?.querySelector('canvas');
 
 		if (!canvas || canvas.width === 0 || canvas.height === 0) return false;
 
-		const frame = open.querySelector('.preview-sheet-frame')?.getBoundingClientRect();
-		const textLayer = open.querySelector('.textLayer')?.getBoundingClientRect();
+		const frame = sheet.querySelector('.preview-sheet-frame')?.getBoundingClientRect();
+		const textLayer = sheet.querySelector('.textLayer')?.getBoundingClientRect();
 		const signature = [
 			canvas.width,
 			canvas.height,
+			// Position too, so a smooth page scroll has to finish first.
+			Math.round(frame?.x ?? 0),
+			Math.round(frame?.y ?? 0),
 			Math.round((frame?.width ?? 0) * 100),
 			Math.round((frame?.height ?? 0) * 100),
 			Math.round(textLayer?.width ?? 0),
@@ -207,14 +211,17 @@ async function waitForPreviewStable(targetPage, timeoutMs = 30000, previousSigna
 async function previewSignature(targetPage) {
 	return targetPage.evaluate(() => {
 		const open = document.querySelector('dialog.preview-dialog[open]');
-		const canvas = open?.querySelector('.preview-sheet-frame canvas');
-		const frame = open?.querySelector('.preview-sheet-frame')?.getBoundingClientRect();
-		const textLayer = open?.querySelector('.textLayer')?.getBoundingClientRect();
+		const sheet = [...(open?.querySelectorAll('.preview-sheet') ?? [])].find((sheet) => sheet.dataset.page === open.querySelector('.page-number')?.textContent?.trim());
+		const canvas = sheet?.querySelector('canvas');
+		const frame = sheet?.querySelector('.preview-sheet-frame')?.getBoundingClientRect();
+		const textLayer = sheet?.querySelector('.textLayer')?.getBoundingClientRect();
 
 		return canvas && frame
 			? [
 					canvas.width,
 					canvas.height,
+					Math.round(frame.x),
+					Math.round(frame.y),
 					Math.round(frame.width * 100),
 					Math.round(frame.height * 100),
 					Math.round(textLayer?.width ?? 0),
@@ -294,10 +301,13 @@ async function measurePreview(targetPage) {
 		};
 		const stage = dialog?.querySelector('.preview-stage') ?? null;
 		const stageStyle = stage ? getComputedStyle(stage) : null;
-		const frame = dialog?.querySelector('.preview-sheet-frame') ?? null;
-		const canvases = [...(dialog?.querySelectorAll('.preview-sheet-frame canvas') ?? [])];
+		const open = dialog;
+		const sheet = [...(open?.querySelectorAll('.preview-sheet') ?? [])].find((sheet) => sheet.dataset.page === open.querySelector('.page-number')?.textContent?.trim());
+		const frame = sheet?.querySelector('.preview-sheet-frame') ?? null;
+		const canvases = [...(sheet?.querySelectorAll('canvas') ?? [])];
 		const canvas = canvases[0] ?? null;
-		const textLayer = dialog?.querySelector('.preview-sheet-frame .textLayer') ?? dialog?.querySelector('.textLayer') ?? null;
+		const textLayer = sheet?.querySelector('.textLayer') ?? null;
+		const pagesBox = dialog?.querySelector('.preview-pages') ?? null;
 
 		return {
 			viewport: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
@@ -310,6 +320,14 @@ async function measurePreview(targetPage) {
 				: null,
 			canvasCount: canvases.length,
 			canvasCountInDialog: dialog ? dialog.querySelectorAll('canvas').length : 0,
+			stageCanvasCount: dialog ? dialog.querySelectorAll('.preview-stage canvas').length : 0,
+			railCanvasCount: dialog ? dialog.querySelectorAll('.preview-rail canvas').length : 0,
+			dock: rect(dialog?.querySelector('.preview-dock') ?? null),
+			stageBackground: stageStyle?.backgroundColor ?? '',
+			stagePadding: stageStyle
+				? { inline: parseFloat(stageStyle.paddingLeft) + parseFloat(stageStyle.paddingRight), bottom: parseFloat(stageStyle.paddingBottom) }
+				: null,
+			dockReserve: pagesBox ? parseFloat(getComputedStyle(pagesBox).paddingBottom) : 0,
 			iframeCount: dialog ? dialog.querySelectorAll('iframe').length : 0,
 			textLayer: textLayer
 				? {
@@ -367,11 +385,15 @@ async function measurePreview(targetPage) {
 
 const EDGE_TOLERANCE_PX = 0.5;
 
-/** One PDF.js page canvas, no legacy HTML frame, no second canvas anywhere in the dialog. */
+/** One canvas per page in the stage and one per rail thumbnail; no legacy HTML frame, no stray canvas. */
 function assertSingleCanvas(measurement, label) {
+	const pages = Number.parseInt(measurement.pageCount, 10);
+
 	assert.equal(measurement.iframeCount, 0, `${label}: the preview renders no HTML iframe`);
-	assert.equal(measurement.canvasCount, 1, `${label}: exactly one page canvas is active inside the sheet frame`);
-	assert.equal(measurement.canvasCountInDialog, 1, `${label}: the dialog holds no other canvas`);
+	assert.equal(measurement.canvasCount, 1, `${label}: exactly one canvas is inside the current page's sheet frame`);
+	assert.equal(measurement.stageCanvasCount, pages, `${label}: the stage holds one canvas per page`);
+	assert.equal(measurement.railCanvasCount, pages, `${label}: the rail holds one thumbnail canvas per page`);
+	assert.equal(measurement.canvasCountInDialog, pages * 2, `${label}: the dialog holds no other canvas`);
 }
 
 /** The canvas CSS box and its sheet frame must agree on every edge, never only on a bound. */
@@ -418,11 +440,12 @@ function assertBackingResolution(measurement, label) {
 	);
 }
 
+/** At fit: never a horizontal scrollbar, and no vertical one unless further pages follow. */
 function assertNoStageScrollbars(measurement, label) {
-	const { stageScroll } = measurement;
+	const { stageScroll, pageCount } = measurement;
 
 	assert.ok(
-		stageScroll.scrollWidth <= stageScroll.clientWidth && stageScroll.scrollHeight <= stageScroll.clientHeight,
+		stageScroll.scrollWidth <= stageScroll.clientWidth && (pageCount !== '1' || stageScroll.scrollHeight <= stageScroll.clientHeight),
 		`${label}: no stage scrollbars at fit (${JSON.stringify(stageScroll)})`,
 	);
 }
@@ -450,10 +473,11 @@ function assertPageFits(measurement, label, { ratio = A4_PORTRAIT_RATIO } = {}) 
 		`${label}: page stays inside the stage (${JSON.stringify(frame)} inside ${clientLeft},${clientTop}-${clientRight},${clientBottom})`,
 	);
 	assert.ok(
-		Math.abs((frame.x + frame.right) / 2 - (clientLeft + clientRight) / 2) <= 1 &&
-			Math.abs((frame.y + frame.bottom) / 2 - (clientTop + clientBottom) / 2) <= 1,
-		`${label}: page is centered in the stage`,
+		Math.abs((frame.x + frame.right) / 2 - (clientLeft + clientRight) / 2) <= 1,
+		`${label}: page is horizontally centered in the stage`,
 	);
+	// The pages start at the top; fit keeps the whole page clear of the floating dock.
+	assert.ok(frame.bottom <= measurement.dock.y + 0.5, `${label}: the dock does not cover the page (${frame.bottom} vs ${measurement.dock.y})`);
 	assert.ok(
 		Math.abs(frame.width / frame.height - ratio) <= 0.03,
 		`${label}: page keeps its print proportions (${frame.width}x${frame.height} vs ratio ${ratio})`,
@@ -594,7 +618,8 @@ function visibleRegion(measurement) {
 	const left = Math.max(clientLeft, frame.x);
 	const top = Math.max(clientTop, frame.y);
 	const right = Math.min(clientRight, frame.right);
-	const bottom = Math.min(clientBottom, frame.bottom);
+	// The floating dock paints over the stage, so it is not part of the visible sheet.
+	const bottom = Math.min(clientBottom, frame.bottom, measurement.dock?.y ?? clientBottom);
 
 	return { x: left, y: top, width: right - left, height: bottom - top };
 }
@@ -649,6 +674,7 @@ async function assertPagePaint(targetPage, measurement, label) {
 	if (frame.x - clientLeft > 12) gutter.push(['left of the sheet', clientLeft + 5, midY]);
 	if (clientRight - frame.right > 12) gutter.push(['right of the sheet', clientRight - 5, midY]);
 
+	const stageColor = measurement.stageBackground.match(/[\d.]+/g).slice(0, 3).map(Number);
 	const colors = await samplePixels(targetPage, [...paper, ...gutter].map(([, x, y]) => ({ x, y })));
 
 	paper.forEach(([name], index) => {
@@ -660,15 +686,16 @@ async function assertPagePaint(targetPage, measurement, label) {
 		const color = colors[paper.length + offset];
 
 		assert.ok(
-			color.every((value, channel) => Math.abs(value - STAGE_GRAY[channel]) <= 30),
-			`${label}: the stage ${name} is gray (rgb ${color})`,
+			color.every((value, channel) => Math.abs(value - stageColor[channel]) <= 30),
+			`${label}: the stage ${name} shows the stage background (rgb ${color} vs ${stageColor})`,
 		);
 	});
 }
 
 async function selectTextLayer(targetPage) {
 	return targetPage.evaluate(() => {
-		const layer = document.querySelector('dialog.preview-dialog[open] .textLayer');
+		const open = document.querySelector('dialog.preview-dialog[open]');
+		const layer = open?.querySelector('.preview-sheet[data-page="' + open.querySelector('.page-number')?.textContent?.trim() + '"] .textLayer');
 
 		if (!layer) return '';
 
@@ -682,50 +709,12 @@ async function selectTextLayer(targetPage) {
 	});
 }
 
-/**
- * The compact preview sidebar: collapsed by default on phones, always inline on
- * wider viewports. These helpers open it only when the control being clicked is
- * not already visible, so the same steps run on every viewport (S52).
- */
-const PREVIEW_SIDEBAR = 'dialog.preview-dialog[open] .preview-sidebar';
-const PREVIEW_SIDEBAR_TOGGLE = 'dialog.preview-dialog[open] .sidebar-toggle button';
-
-async function openPreviewSidebar(targetPage) {
-	const sidebar = targetPage.locator(PREVIEW_SIDEBAR);
-	if (await sidebar.isVisible()) return;
-
-	await targetPage.locator(PREVIEW_SIDEBAR_TOGGLE).click({ timeout: 10000 });
-	await sidebar.waitFor({ state: 'visible', timeout: 10000 });
-}
-
-/**
- * Dismisses the compact drawer through Escape. The drawer stays open across its actions
- * (S54), so the viewer tests that need an unobstructed page close it themselves.
- */
-async function closePreviewSidebar(targetPage) {
-	const sidebar = targetPage.locator(PREVIEW_SIDEBAR);
-	if (!(await sidebar.isVisible())) return;
-
-	await targetPage.keyboard.press('Escape');
-	await sidebar.waitFor({ state: 'hidden', timeout: 10000 });
-}
-
 async function clickPreviewControl(targetPage, name) {
-	const button = targetPage.locator('dialog.preview-dialog[open]').getByRole('button', { name }).first();
-	const openedDrawer = !(await button.isVisible());
-
-	if (openedDrawer) await openPreviewSidebar(targetPage);
-	await button.click({ timeout: 10000 });
-	if (openedDrawer) await closePreviewSidebar(targetPage);
+	await targetPage.locator('dialog.preview-dialog[open]').getByRole('button', { name }).first().click({ timeout: 10000 });
 }
 
 async function clickPreviewSelector(targetPage, selector) {
-	const control = targetPage.locator(`dialog.preview-dialog[open] ${selector}`).first();
-	const openedDrawer = !(await control.isVisible());
-
-	if (openedDrawer) await openPreviewSidebar(targetPage);
-	await control.click({ timeout: 10000 });
-	if (openedDrawer) await closePreviewSidebar(targetPage);
+	await targetPage.locator(`dialog.preview-dialog[open] ${selector}`).first().click({ timeout: 10000 });
 }
 
 /** Rotates through the toolbar and waits for the turned page to be laid out and painted. */
@@ -985,6 +974,7 @@ before(async () => {
 
 	token = await loginApi();
 	api = createApi(token);
+	await ensureAuditCollection(api);
 	originalCollectionTemplates = {
 		pdf_audit_records: await getCollectionTemplate(api, 'pdf_audit_records'),
 		pdf_templates: await getCollectionTemplate(api, 'pdf_templates'),
@@ -1131,8 +1121,10 @@ test('S25: collection sidebar applies the collection assignment and downloads me
 
 		assert.equal(await page.locator('.pdf-collection-sidebar select').count(), 0, 'S3: the collection sidebar renders no template picker');
 		await page.getByText('2 seleccionados · 1 PDF combinado o 2 en ZIP', { exact: true }).waitFor();
-		await page.getByText('Combinar: 1 PDF combinado.', { exact: true }).waitFor();
-		await page.getByText('ZIP con 2 documentos.', { exact: true }).waitFor();
+		for (const name of ['Combinar y descargar PDF', 'Descargar ZIP']) {
+			assert.equal(await page.getByRole('button', { name, exact: true }).isEnabled(), true, `S25: "${name}" is offered for two records`);
+		}
+		assert.equal(await page.getByText('El ZIP necesita dos o más registros.').count(), 0, 'S25: two records need no ZIP hint');
 
 		const merged = await downloadWith('Combinar y descargar PDF');
 		assert.equal(new URL(merged.request.url()).searchParams.has('template'), false, 'S2: merged download uses the collection assignment, not a template query');
@@ -1223,7 +1215,10 @@ test('S2: the PDF settings panel edits color, optimize and passes with dirty Sav
 
 		const colorOptions = advanced.locator('.pdf-color-options');
 		await colorOptions.waitFor({ state: 'visible', timeout: 10000 });
-		assert.equal(await colorOptions.getByRole('button').count(), 2, 'S2: the color control offers exactly two options');
+		assert.equal(await colorOptions.getByRole('button').count(), 4, 'S2: the color control offers exactly four options');
+		for (const name of ['CMYK', 'RGB']) {
+			assert.equal(await colorOptions.getByRole('button', { name, exact: true }).count(), 1, `S2: the color control offers ${name}`);
+		}
 		const colorOption = advanced.getByRole('button', { name: 'Color', exact: true });
 		const grayOption = advanced.getByRole('button', { name: 'Grises', exact: true });
 		assert.equal(await colorOption.getAttribute('aria-pressed') === 'true', true, 'S2: the loaded color mode is selected');
@@ -1302,7 +1297,7 @@ test('S25: interactive downloads never mutate Directus Files or Folders', async 
 	assert.deepEqual(afterCounts, baseline, 'directus_files/directus_folders counts stay unchanged');
 });
 
-test('S1: the native Plantilla PDF v-select saves a readable template by name with Guardar and survives reload', async () => {
+test('S1: the Plantilla PDF picker saves a readable template by name with Guardar and survives reload', async () => {
 	await setCollectionTemplate(api, 'pdf_audit_records', previewTemplates.short.id);
 	await page.goto(`${E2E_URL}/admin/settings/data-model/pdf_audit_records`);
 	await ensureStudioReady(page);
@@ -1343,28 +1338,20 @@ test('S1: the native Plantilla PDF v-select saves a readable template by name wi
 	assert.equal(await page.locator('.collection-template h2').count(), 0, 'S1: the interface renders no heading of its own');
 
 	assert.equal(await field.locator('input[type="number"]').count(), 0, 'S1: the assignment is no longer a numeric input');
-	assert.equal(await field.locator('.v-select').count(), 1, 'S1: the assignment uses the native Directus v-select');
-
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.short.name,
-		{ timeout: 10000 },
-	);
-	await field.locator('.v-select .input').first().click();
-	const popper = page.locator('.v-menu-popper.active .v-menu-content').last();
-	await popper.waitFor({ state: 'visible', timeout: 10000 });
-	const optionTexts = (await popper.locator('button.v-list-item').allTextContents()).map((text) => text.trim());
+	const picker = templatePicker(page);
+	await waitForPickerLoaded(page);
+	await waitForChosenTemplate(page, previewTemplates.short.name);
+	await picker.button.click();
+	await picker.drawer.waitFor({ state: 'visible', timeout: 10000 });
+	const optionTexts = (await picker.drawer.locator('.card strong').allTextContents()).map((text) => text.trim());
 	assert.ok(optionTexts.some((text) => text.includes(previewTemplates.short.name)), `S1: readable matching template names are listed (${JSON.stringify(optionTexts)})`);
 	assert.ok(optionTexts.some((text) => text.includes(previewTemplates.pages.name)), `S1: every readable matching template is listed (${JSON.stringify(optionTexts)})`);
 	assert.ok(optionTexts.some((text) => text.includes(`E2E Support A ${tag}`)), 'S1: every readable template is offered, including one used by another collection');
 	assert.ok(optionTexts.some((text) => text.includes(singleTemplate.name)), 'S1: every readable template is offered');
-	await popper.locator('button.v-list-item', { hasText: previewTemplates.pages.name }).first().click();
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.pages.name,
-		{ timeout: 10000 },
-	);
-	assert.equal(await field.locator('.v-select input').first().inputValue(), previewTemplates.pages.name, 'S1: choosing a name selects that readable template');
+	await picker.drawer.locator('.card', { hasText: previewTemplates.pages.name }).first().click();
+	await page.locator('#dialog-outlet').getByRole('button', { name: /^(Usar plantilla|Use template)$/ }).click();
+	await waitForChosenTemplate(page, previewTemplates.pages.name);
+	assert.equal((await picker.name.innerText()).trim(), previewTemplates.pages.name, 'S1: choosing a name selects that readable template');
 
 	const patchRequestPromise = page.waitForRequest((request) => request.method() === 'PATCH' && request.url().includes('/collections/pdf_audit_records'));
 	const saveResponsePromise = page.waitForResponse((response) => response.request().method() === 'PATCH' && response.url().includes('/collections/pdf_audit_records'));
@@ -1378,13 +1365,9 @@ test('S1: the native Plantilla PDF v-select saves a readable template by name wi
 	await page.reload();
 	await ensureStudioReady(page);
 	await field.waitFor({ state: 'visible', timeout: 20000 });
-	await field.locator('.v-select input').first().waitFor({ state: 'attached', timeout: 20000 });
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.pages.name,
-		{ timeout: 10000 },
-	);
-	assert.equal(await field.locator('.v-select input').first().inputValue(), previewTemplates.pages.name, 'S1: reload shows the saved template name');
+	await waitForPickerLoaded(page);
+	await waitForChosenTemplate(page, previewTemplates.pages.name);
+	assert.equal((await picker.name.innerText()).trim(), previewTemplates.pages.name, 'S1: reload shows the saved template name');
 	assert.equal(await getCollectionTemplate(api, 'pdf_audit_records'), previewTemplates.pages.id, 'S1: reload keeps the saved assignment');
 });
 
@@ -1408,7 +1391,7 @@ test('S2: an unassigned collection is refused for preview, PDF, merged and ZIP e
 		assert.match(result.contentType, /application\/json/i, `S2: ${path} answers JSON, not a document`);
 		assert.equal(result.body?.errors?.[0]?.extensions?.code, 'PDF_STUDIO_INVALID_CONFIGURATION', `S2: ${path} reports an invalid configuration`);
 		const message = result.body?.errors?.[0]?.message ?? '';
-		assert.ok(message.includes('pdf_themes') && /no tiene ninguna plantilla de PDF Studio asignada/.test(message), `S2: ${path} explains the collection has no assigned template (${message})`);
+		assert.ok(message.includes('pdf_themes') && /no tiene ninguna plantilla de PDF Studio legible asignada/.test(message), `S2: ${path} explains the collection has no assigned template (${message})`);
 		assert.ok(message.includes('Plantilla PDF'), `S2: ${path} names the Plantilla PDF configuration (${message})`);
 	}
 });
@@ -1661,7 +1644,7 @@ test('S50/S3: the PDF page fits the viewport with one canvas across mobile, land
 			`pan right reaches the sheet edge without hiding content (${panned.frame.right} vs ${pannedClientRight})`,
 		);
 		assert.ok(
-			panned.frame.bottom <= pannedClientBottom + 1 && panned.frame.bottom >= pannedClientBottom - 20,
+			panned.frame.bottom <= pannedClientBottom + 1 && panned.frame.bottom >= pannedClientBottom - panned.dockReserve - panned.stagePadding.bottom - 2,
 			`pan down reaches the sheet bottom without hiding content (${panned.frame.bottom} vs ${pannedClientBottom})`,
 		);
 		assertSingleCanvas(panned, 'zoomed 320x719 panned');
@@ -1677,7 +1660,7 @@ test('S50/S3: the PDF page fits the viewport with one canvas across mobile, land
 		assertSingleCanvas(resizedZoomed, 'resized while zoomed 820x1180');
 		assertCanvasMatchesFrame(resizedZoomed, 'resized while zoomed 820x1180');
 
-		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
+		await clickPreviewSelector(previewPage, '.fit-page');
 		await waitForPreviewStable(previewPage);
 		const refit = await measurePreview(previewPage);
 		assert.equal(refit.zoomLabel, fitLabels['tablet 820x1180'], 'Fit page restores the fit percentage for the current viewport');
@@ -1698,7 +1681,7 @@ test('S50/S3: the PDF page fits the viewport with one canvas across mobile, land
 
 		// Fit width spans the wide desktop stage, which needs more zoom than Fit page.
 		await resizePreviewTo(previewPage, { width: 1440, height: 900 });
-		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
+		await clickPreviewSelector(previewPage, '.fit-page');
 		await waitForPreviewStable(previewPage);
 		const desktopFit = await measurePreview(previewPage);
 		await clickPreviewSelector(previewPage, '.fit-width');
@@ -1710,7 +1693,7 @@ test('S50/S3: the PDF page fits the viewport with one canvas across mobile, land
 		);
 		assert.ok(fitWidth.stageScroll.scrollWidth <= fitWidth.stageScroll.clientWidth, 'Fit width leaves no horizontal scrollbar');
 		assert.ok(
-			Math.abs(fitWidth.frame.width - fitWidth.stageScroll.clientWidth) <= 8,
+			Math.abs(fitWidth.frame.width - (fitWidth.stageScroll.clientWidth - fitWidth.stagePadding.inline)) <= 8,
 			`Fit width spans the stage width (${fitWidth.frame.width} vs ${fitWidth.stageScroll.clientWidth})`,
 		);
 		assert.ok(
@@ -1772,7 +1755,7 @@ test('S1/S2/S3: mobile 320x719 at DPR 2 paints the whole page and keeps zoom, pa
 		assertCanvasMatchesFrame(panned, 'mobile zoomed panned');
 		await assertPagePaint(previewPage, panned, 'mobile zoomed panned');
 
-		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
+		await clickPreviewSelector(previewPage, '.fit-page');
 		await waitForPreviewStable(previewPage);
 		const refit = await measurePreview(previewPage);
 		assert.equal(refit.zoomLabel, fitLabel, 'mobile Fit page restores the fit percentage');
@@ -1793,7 +1776,7 @@ test('S1/S2/S3: mobile 320x719 at DPR 2 paints the whole page and keeps zoom, pa
 		assertTextLayer(rotated, 'mobile rotated 320x719');
 		await assertPagePaint(previewPage, rotated, 'mobile rotated 320x719');
 
-		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
+		await clickPreviewSelector(previewPage, '.fit-page');
 		await waitForPreviewStable(previewPage);
 		const rotatedFit = await measurePreview(previewPage);
 		assertPageFits(rotatedFit, 'mobile landscape 320x719 after Fit page', { ratio: A4_LANDSCAPE_RATIO });
@@ -1802,7 +1785,7 @@ test('S1/S2/S3: mobile 320x719 at DPR 2 paints the whole page and keeps zoom, pa
 		for (let step = 0; step < 3; step += 1) {
 			await rotatePageAndSettle(previewPage);
 		}
-		await clickPreviewControl(previewPage, FIT_PAGE_BUTTON);
+		await clickPreviewSelector(previewPage, '.fit-page');
 		await waitForPreviewStable(previewPage);
 		const restoredFit = await measurePreview(previewPage);
 		assertPageFits(restoredFit, 'mobile 320x719 after a full rotation');
@@ -1813,7 +1796,7 @@ test('S1/S2/S3: mobile 320x719 at DPR 2 paints the whole page and keeps zoom, pa
 		const fitWidth = await measurePreview(previewPage);
 		assert.ok(fitWidth.stageScroll.scrollWidth <= fitWidth.stageScroll.clientWidth, 'mobile Fit width leaves no horizontal scrollbar');
 		assert.ok(
-			Math.abs(fitWidth.frame.width - fitWidth.stageScroll.clientWidth) <= 8,
+			Math.abs(fitWidth.frame.width - (fitWidth.stageScroll.clientWidth - fitWidth.stagePadding.inline)) <= 8,
 			`mobile Fit width spans the stage width (${fitWidth.frame.width} vs ${fitWidth.stageScroll.clientWidth})`,
 		);
 		assert.ok(
@@ -1928,7 +1911,7 @@ test('S2/S3: preview reuses the downloaded PDF bytes, disposes its PDF.js worker
 		assert.ok(downloaded.equals(fetched), 'the preview download is the exact PDF the viewer already fetched');
 		assert.equal(documents.urls.length, 1, 'downloading does not request the document a second time');
 
-		const openTab = previewPage.locator('dialog.preview-dialog[open] .open-tab');
+		const openTab = previewPage.locator('dialog.preview-dialog[open] .open-tab a');
 		assert.equal(await openTab.count(), 1, 'the dialog offers to open the same PDF in a new tab');
 		assert.equal(await openTab.getAttribute('target'), '_blank');
 		assert.match((await openTab.getAttribute('rel')) ?? '', /noopener/);
@@ -2013,174 +1996,82 @@ test('S52: record actions pair a filled Preview with an outlined Download PDF, e
 	}
 });
 
-test('S52: mobile 320x719 keeps zoom, width, pages and close visible and puts the remaining preview actions in a collapsible sidebar', async () => {
+const PREVIEW_CONTROLS = ['.page-prev button', '.page-next button', '.page-indicator', '.zoom-out button', '.zoom-in button', '.zoom-level', '.fit-page', '.fit-width', '.find-toggle button', '.rotate-page button', '.open-tab a', '.preview-download button', '.dialog-close button'];
+
+test('S52: mobile 320x719 keeps every preview action visible and collapses the thumbnail rail until asked', async () => {
 	await withPreviewSession({ isMobile: true, hasTouch: true, deviceScaleFactor: 2, viewport: { width: 320, height: 719 } }, async (previewPage) => {
 		await openRecordPreview(previewPage, previewTemplates.short);
 		const dialog = previewPage.locator('dialog.preview-dialog[open]');
-		const sidebar = dialog.locator('.preview-sidebar');
-		const toggle = dialog.locator('.sidebar-toggle button');
+		const rail = dialog.locator('.preview-rail');
+		const toggle = dialog.locator('.rail-toggle button');
 
-		// Collapsed by default, hidden for assistive technology, and never teleported out of the dialog.
-		assert.equal(await previewPage.locator('.preview-sidebar').count(), 1, 'exactly one sidebar exists');
-		assert.equal(await dialog.locator('.preview-sidebar').count(), 1, 'the sidebar lives inside the open native dialog');
-		assert.equal(await sidebar.isVisible(), false, 'the preview sidebar starts collapsed');
-		assert.equal(await sidebar.evaluate((element) => element.hidden), true, 'the collapsed sidebar is hidden, not only transparent');
-		assert.equal(await toggle.count(), 1, 'the mobile toolbar offers the sidebar toggle');
-		assert.equal(await toggle.isVisible(), true, 'the sidebar toggle is visible on a phone');
-		assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'the collapsed toggle reports aria-expanded=false');
-		const controlsId = await toggle.getAttribute('aria-controls');
-		assert.ok(controlsId, 'the toggle names the sidebar it controls');
-		assert.equal(await previewPage.locator(`#${controlsId}`).count(), 1, 'aria-controls points at the sidebar');
-		assert.equal(
-			await previewPage.locator(`#${controlsId}`).evaluate((element) => element.closest('dialog.preview-dialog[open]') !== null),
-			true,
-			'the controlled sidebar stays inside the native modal dialog',
-		);
-
-		// Only what is needed to read the PDF stays outside the sidebar.
-		for (const [selector, label] of [
-			['.page-prev button', 'previous page'],
-			['.page-next button', 'next page'],
-			['.page-indicator', 'page indicator'],
-			['.zoom-button', 'zoom controls'],
-			['.zoom-level', 'zoom percentage'],
-			['.fit-width', 'Fit width'],
-			['.dialog-close button', 'Close preview'],
-			['.sidebar-toggle button', 'sidebar toggle'],
-		]) {
-			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${label} stays visible on mobile`);
-		}
-		for (const selector of ['.fit-page', '.rotate-page button', '.preview-download button', '.open-tab a']) {
-			assert.equal(await dialog.locator(selector).first().isVisible(), false, `${selector} waits inside the collapsed sidebar`);
+		assert.equal(await previewPage.locator('.preview-rail').count(), 1, 'exactly one rail exists');
+		assert.equal(await dialog.locator('.preview-rail').count(), 1, 'the rail lives inside the open native dialog');
+		assert.equal(await rail.isVisible(), false, 'the rail starts collapsed');
+		assert.equal(await rail.evaluate((element) => element.hidden), true, 'the collapsed rail is hidden, not only transparent');
+		assert.equal(await toggle.isVisible(), true, 'the rail toggle is visible on a phone');
+		for (const selector of PREVIEW_CONTROLS) {
+			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${selector} stays visible on mobile`);
 		}
 
-		// Opening moves focus into the sidebar and reveals the remaining actions.
 		await toggle.click({ timeout: 10000 });
-		await sidebar.waitFor({ state: 'visible', timeout: 10000 });
-		assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'the open toggle reports aria-expanded=true');
-		assert.equal(
-			await previewPage.evaluate(() => {
-				const panel = document.querySelector('dialog.preview-dialog[open] .preview-sidebar');
-
-				return Boolean(panel && document.activeElement && panel.contains(document.activeElement));
-			}),
-			true,
-			'opening the sidebar moves focus into it',
-		);
-		for (const selector of ['.fit-page', '.rotate-page button', '.preview-download button', '.open-tab a']) {
-			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${selector} is revealed by the sidebar`);
-		}
+		await rail.waitFor({ state: 'visible', timeout: 10000 });
 		await waitForPreviewStable(previewPage);
-		assertPageFits(await measurePreview(previewPage), 'mobile 320x719 with the sidebar open');
+		assertPageFits(await measurePreview(previewPage), 'mobile 320x719 with the rail open');
 
-		// Escape dismisses the sidebar only, not the dialog, and restores focus to the toggle.
+		// Escape dismisses the rail only, and the next press closes the dialog.
 		await previewPage.keyboard.press('Escape');
-		await sidebar.waitFor({ state: 'hidden', timeout: 10000 });
-		assert.equal(await dialog.count(), 1, 'Escape dismisses the sidebar before the dialog');
-		assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'the toggle reports the sidebar closed after Escape');
-		const focusOnToggle = () =>
-			previewPage.evaluate(() => document.activeElement?.closest('.v-button')?.classList.contains('sidebar-toggle') ?? false);
-		assert.equal(await focusOnToggle(), true, 'closing the sidebar returns focus to its toggle');
+		await rail.waitFor({ state: 'hidden', timeout: 10000 });
+		assert.equal(await dialog.count(), 1, 'Escape dismisses the rail before the dialog');
 
-		// The toggle itself dismisses the open sidebar.
+		// The toggle itself dismisses the open rail.
 		await toggle.click({ timeout: 10000 });
-		await sidebar.waitFor({ state: 'visible', timeout: 10000 });
+		await rail.waitFor({ state: 'visible', timeout: 10000 });
 		await toggle.click({ timeout: 10000 });
-		await sidebar.waitFor({ state: 'hidden', timeout: 10000 });
-		assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'the toggle collapses the sidebar again');
+		await rail.waitFor({ state: 'hidden', timeout: 10000 });
 
-		// S54 supersedes S52: a sidebar action runs without dismissing the drawer, so a second click needs no reopen.
-		const focusInSidebar = () =>
-			previewPage.evaluate(() => {
-				const panel = document.querySelector('dialog.preview-dialog[open] .preview-sidebar');
-
-				return Boolean(panel && document.activeElement && panel.contains(document.activeElement));
-			});
-		const beforeRotate = await previewSignature(previewPage);
+		// Nothing is persisted: opening the rail writes no browser storage, and a reopen starts collapsed.
+		const storage = () => previewPage.evaluate(() => ({ local: Object.keys(localStorage).sort(), session: Object.keys(sessionStorage).sort() }));
+		const storageBefore = await storage();
 		await toggle.click({ timeout: 10000 });
-		await sidebar.waitFor({ state: 'visible', timeout: 10000 });
-		await dialog.locator('.rotate-page button').click({ timeout: 10000 });
-		await waitForPreviewStable(previewPage, 30000, beforeRotate);
-		assert.equal(await sidebar.isVisible(), true, 'S54: Rotate 90° keeps the drawer open');
-		assert.equal(await focusInSidebar(), true, 'S54: focus stays on the drawer action after Rotate 90°');
-
-		await dialog.locator('.fit-page').click({ timeout: 10000 });
-		await waitForPreviewStable(previewPage);
-		assert.equal(await sidebar.isVisible(), true, 'S54: Fit page keeps the drawer open');
-		assert.equal(await focusInSidebar(), true, 'S54: focus stays in the drawer after Fit page');
-
-		// Nothing is persisted: opening the sidebar writes no browser storage, and a reopen starts collapsed.
-		const storageBefore = await previewPage.evaluate(() => ({
-			local: Object.keys(localStorage).sort(),
-			session: Object.keys(sessionStorage).sort(),
-		}));
-		await openPreviewSidebar(previewPage);
-		const storageAfter = await previewPage.evaluate(() => ({
-			local: Object.keys(localStorage).sort(),
-			session: Object.keys(sessionStorage).sort(),
-		}));
-		assert.deepEqual(storageAfter, storageBefore, 'opening the sidebar writes nothing to browser storage');
+		await rail.waitFor({ state: 'visible', timeout: 10000 });
+		assert.deepEqual(await storage(), storageBefore, 'opening the rail writes nothing to browser storage');
 		await dialog.getByRole('button', { name: CLOSE_PREVIEW_BUTTON }).first().click({ timeout: 10000 });
 		await previewPage.locator('dialog.preview-dialog[open]').waitFor({ state: 'hidden', timeout: 15000 });
 		await reopenRecordPreview(previewPage);
-		assert.equal(
-			await previewPage.locator('dialog.preview-dialog[open] .preview-sidebar').isVisible(),
-			false,
-			'reopening the preview starts with the sidebar collapsed again',
-		);
-		assert.equal(
-			await previewPage.locator('dialog.preview-dialog[open] .sidebar-toggle button').getAttribute('aria-expanded'),
-			'false',
-		);
+		assert.equal(await rail.isVisible(), false, 'reopening the preview starts with the rail collapsed again');
 	});
 });
 
-test('S52: desktop keeps every preview action inline and resizing to a phone collapses the sidebar until asked', async () => {
+test('S52: desktop keeps every preview action and the rail inline, and resizing to a phone collapses the rail until asked', async () => {
 	await withPreviewSession({ deviceScaleFactor: 1 }, async (previewPage) => {
 		await openRecordPreview(previewPage, previewTemplates.short);
 		const dialog = previewPage.locator('dialog.preview-dialog[open]');
 
-		assert.equal(await dialog.locator('.sidebar-toggle').count(), 0, 'desktop renders no sidebar toggle');
-		assert.equal(await dialog.locator('.preview-sidebar').isVisible(), true, 'the extra actions stay inline on desktop');
-		for (const selector of [
-			'.page-prev button',
-			'.page-next button',
-			'.zoom-button',
-			'.zoom-level',
-			'.fit-width',
-			'.fit-page',
-			'.rotate-page button',
-			'.preview-download button',
-			'.open-tab a',
-			'.dialog-close button',
-		]) {
-			assert.equal(await dialog.locator(selector).first().isVisible(), true, `${selector} stays inline on desktop`);
-		}
+		const assertInline = async (label) => {
+			assert.equal(await dialog.locator('.rail-toggle').count(), 0, `${label}: no rail toggle`);
+			assert.equal(await dialog.locator('.preview-rail').isVisible(), true, `${label}: the rail is inline`);
+			for (const selector of PREVIEW_CONTROLS) {
+				assert.equal(await dialog.locator(selector).first().isVisible(), true, `${label}: ${selector} stays inline`);
+			}
+		};
+		await assertInline('desktop');
 
-		// The same dialog at phone width: the toggle appears and the sidebar collapses.
 		const desktopSignature = await previewSignature(previewPage);
 		await previewPage.setViewportSize({ width: 320, height: 719 });
 		await waitForPreviewStable(previewPage, 30000, desktopSignature);
-		assert.equal(await dialog.locator('.sidebar-toggle button').isVisible(), true, 'the toggle appears at phone width');
-		assert.equal(await dialog.locator('.preview-sidebar').isVisible(), false, 'the sidebar starts collapsed at phone width');
-		assert.equal(await dialog.locator('.fit-page').isVisible(), false, 'Fit page moves inside the collapsed sidebar');
+		assert.equal(await dialog.locator('.rail-toggle button').isVisible(), true, 'the toggle appears at phone width');
+		assert.equal(await dialog.locator('.preview-rail').isVisible(), false, 'the rail starts collapsed at phone width');
 
-		// Back to desktop: every action is inline again and the toggle is gone.
 		const phoneSignature = await previewSignature(previewPage);
 		await previewPage.setViewportSize({ width: 1440, height: 900 });
 		await waitForPreviewStable(previewPage, 30000, phoneSignature);
-		assert.equal(await dialog.locator('.sidebar-toggle').count(), 0, 'the toggle disappears again on desktop');
-		assert.equal(await dialog.locator('.preview-sidebar').isVisible(), true, 'the inline toolbar returns on desktop');
-		assert.equal(await dialog.locator('.fit-page').isVisible(), true, 'Fit page is inline again on desktop');
+		await assertInline('back on desktop');
 	});
 });
 
 /**
- * S53: geometry of the preview header row, the close button and the toolbar rows.
- *
- * The dialog is measured from the live DOM: the close control's box against the title,
- * the toolbar's own box and every control row grouped by vertical centre, so a wrapped
- * toolbar can be checked for a single-control orphan row at an exact viewport size.
+ * S53: geometry of the preview header: the title, the close button and the action rows.
  */
 async function measurePreviewHeader(targetPage) {
 	return targetPage.evaluate(() => {
@@ -2191,39 +2082,22 @@ async function measurePreviewHeader(targetPage) {
 
 			return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
 		};
-		const header = dialog?.querySelector('.dialog-header') ?? null;
-		const title = header?.querySelector('h2') ?? null;
+		const header = dialog?.querySelector('.dialog-bar') ?? null;
+		const title = header?.querySelector('.dialog-title') ?? null;
 		const closeHost = dialog?.querySelector('.dialog-close') ?? null;
 		const closeButton = closeHost?.querySelector('button') ?? null;
-		const toolbar = dialog?.querySelector('.dialog-toolbar') ?? null;
+		const actions = dialog?.querySelector('.bar-actions') ?? null;
 		const stage = dialog?.querySelector('.preview-stage') ?? null;
-		const controls = toolbar
-			? [...toolbar.querySelectorAll('button, a')]
-					.filter((element) => {
-						const rect = element.getBoundingClientRect();
-
-						return rect.width > 0 && rect.height > 0;
-					})
-					.map((element) => ({
-						label: element.textContent.replace(/\s+/g, ' ').trim() || element.getAttribute('aria-label') || '',
-						rect: box(element),
-					}))
-			: [];
+		const controls = [...(actions?.querySelectorAll('button, a') ?? [])].map(box).filter((rect) => rect.width > 0 && rect.height > 0);
 		const rows = [];
 
 		for (const control of controls) {
-			const centerY = control.rect.y + control.rect.height / 2;
-			let row = rows.find((candidate) => Math.abs(candidate.centerY - centerY) <= 6);
+			const centerY = control.y + control.height / 2;
+			const row = rows.find((candidate) => Math.abs(candidate.centerY - centerY) <= 6);
 
-			if (!row) {
-				row = { centerY, labels: [] };
-				rows.push(row);
-			}
-
-			row.labels.push(control.label);
+			if (row) row.count += 1;
+			else rows.push({ centerY, count: 1 });
 		}
-
-		rows.sort((left, right) => left.centerY - right.centerY);
 
 		return {
 			dialog: box(dialog),
@@ -2231,25 +2105,22 @@ async function measurePreviewHeader(targetPage) {
 			title: box(title),
 			close: box(closeButton),
 			closeInHeader: Boolean(header && closeHost && header.contains(closeHost)),
-			closeInToolbar: Boolean(toolbar && closeHost && toolbar.contains(closeHost)),
-			closeInsideDialog: Boolean(dialog && closeButton && dialog.contains(closeButton)),
-			toolbar: box(toolbar),
-			toolbarOverflow: toolbar ? { scrollWidth: toolbar.scrollWidth, clientWidth: toolbar.clientWidth } : null,
+			closeInActions: Boolean(actions && closeHost && actions.contains(closeHost)),
+			headerOverflow: header ? { scrollWidth: header.scrollWidth, clientWidth: header.clientWidth } : null,
 			stage: box(stage),
-			controls: controls.map((control) => control.rect),
-			rows: rows.map((row) => ({ count: row.labels.length, labels: row.labels })),
+			controls,
+			rows,
 		};
 	});
 }
 
 /** One strict geometry contract for the close button in the title row (S53). */
 function assertCloseSitsInHeader(measurement, label) {
-	const { dialog, header, title, close, toolbar, toolbarOverflow, stage, rows, controls } = measurement;
+	const { dialog, header, title, close, headerOverflow, stage, rows, controls } = measurement;
 
-	assert.ok(dialog && header && title && close && toolbar && stage, `${label}: the dialog, header, title, close, toolbar and stage are rendered`);
-	assert.equal(measurement.closeInsideDialog, true, `${label}: the close control stays inside the native dialog`);
-	assert.equal(measurement.closeInHeader, true, `${label}: the close control lives in the header row`);
-	assert.equal(measurement.closeInToolbar, false, `${label}: the close control is not a toolbar item`);
+	assert.ok(dialog && header && title && close && stage, `${label}: the dialog, header, title, close and stage are rendered`);
+	assert.equal(measurement.closeInHeader, true, `${label}: the close control lives in the header`);
+	assert.equal(measurement.closeInActions, false, `${label}: the close control is not one of the actions`);
 
 	const titleCenterY = title.y + title.height / 2;
 	const closeCenterY = close.y + close.height / 2;
@@ -2257,17 +2128,10 @@ function assertCloseSitsInHeader(measurement, label) {
 		Math.abs(closeCenterY - titleCenterY) <= 3,
 		`${label}: close is vertically aligned with the title (${closeCenterY.toFixed(1)} vs ${titleCenterY.toFixed(1)})`,
 	);
-	assert.ok(
-		close.x >= title.right - 0.5,
-		`${label}: close sits to the right of the title (${close.x.toFixed(1)} >= ${title.right.toFixed(1)})`,
-	);
+	assert.ok(close.x >= title.right - 0.5, `${label}: close sits to the right of the title`);
 	assert.ok(
 		close.right <= dialog.right + 0.5 && close.x >= dialog.x - 0.5 && close.y >= dialog.y - 0.5,
-		`${label}: close stays inside the dialog bounds (${JSON.stringify(close)} inside ${JSON.stringify(dialog)})`,
-	);
-	assert.ok(
-		close.bottom <= toolbar.y + 0.5,
-		`${label}: the header row ends before the toolbar (${close.bottom.toFixed(1)} <= ${toolbar.y.toFixed(1)})`,
+		`${label}: close stays inside the dialog bounds`,
 	);
 
 	for (const control of controls) {
@@ -2276,44 +2140,21 @@ function assertCloseSitsInHeader(measurement, label) {
 			close.right > control.x + 0.5 &&
 			close.y < control.bottom - 0.5 &&
 			close.bottom > control.y + 0.5;
-		assert.equal(overlaps, false, `${label}: close does not overlap any toolbar control`);
+		assert.equal(overlaps, false, `${label}: close does not overlap any header action`);
 	}
 
-	assert.ok(rows.length >= 1, `${label}: the toolbar renders at least one row`);
-	for (const row of rows) {
-		assert.ok(
-			row.count >= 2,
-			`${label}: no toolbar row holds a single orphan control (row of ${row.count}: ${row.labels.join(' | ')})`,
-		);
-	}
-	assert.equal(
-		rows.some((row) => row.labels.some((text) => /Cerrar vista previa|Close preview/i.test(text))),
-		false,
-		`${label}: the close control is not counted as a toolbar row`,
-	);
-
-	assert.ok(toolbarOverflow, `${label}: the toolbar reports its box`);
-	assert.ok(
-		toolbarOverflow.scrollWidth <= toolbarOverflow.clientWidth + 0.5,
-		`${label}: the toolbar does not overflow horizontally (${toolbarOverflow.scrollWidth} <= ${toolbarOverflow.clientWidth})`,
-	);
-	assert.ok(
-		toolbar.x >= dialog.x - 0.5 && toolbar.right <= dialog.right + 0.5,
-		`${label}: the toolbar stays inside the dialog (${JSON.stringify(toolbar)} inside ${JSON.stringify(dialog)})`,
-	);
-	assert.ok(
-		stage.y >= toolbar.bottom - 0.5,
-		`${label}: the stage starts below the toolbar (${stage.y.toFixed(1)} >= ${toolbar.bottom.toFixed(1)})`,
-	);
-	assert.ok(stage.y >= close.bottom - 0.5, `${label}: the stage starts below the close row`);
+	assert.ok(rows.length >= 1, `${label}: the header renders its actions`);
+	for (const row of rows) assert.ok(row.count >= 2, `${label}: no action row holds a single orphan control`);
+	assert.ok(headerOverflow.scrollWidth <= headerOverflow.clientWidth + 0.5, `${label}: the header does not overflow horizontally`);
+	assert.ok(stage.y >= header.bottom - 0.5, `${label}: the stage starts below the header (${stage.y} >= ${header.bottom})`);
 	assert.ok(
 		stage.bottom <= dialog.bottom + 0.5 && stage.x >= dialog.x - 0.5 && stage.right <= dialog.right + 0.5,
-		`${label}: the stage stays inside the dialog (${JSON.stringify(stage)} inside ${JSON.stringify(dialog)})`,
+		`${label}: the stage stays inside the dialog`,
 	);
 	assert.ok(stage.height >= 120, `${label}: the preview keeps a usable stage height (${stage.height.toFixed(1)}px)`);
 }
 
-test('S53: the preview close button aligns with the title on tablet and landscape, leaving no orphan toolbar row', async () => {
+test('S53: the preview close button aligns with the title on tablet and landscape, leaving no orphan action row', async () => {
 	await withPreviewSession({ viewport: { width: 768, height: 614 }, deviceScaleFactor: 1 }, async (previewPage) => {
 		await openRecordPreview(previewPage, previewTemplates.short);
 		const dialog = previewPage.locator('dialog.preview-dialog[open]');
@@ -2351,116 +2192,41 @@ test('S53: the preview close button aligns with the title on tablet and landscap
 	});
 });
 
-/**
- * S54: geometry of the compact preview drawer, its local overlay and the page beside it.
- *
- * The drawer must float above the stage: absolute inside the stage grid area, a Directus
- * overlay covering exactly the stage box, and a visible strip of the page to its left.
- */
-async function measureDrawer(targetPage) {
+/** Geometry of the compact thumbnail rail and the stage it floats over (S54). */
+async function measureRail(targetPage) {
 	return targetPage.evaluate(() => {
 		const dialog = document.querySelector('dialog.preview-dialog[open]');
 		const rect = (element) => {
-			if (!element) return null;
 			const box = element.getBoundingClientRect();
 
 			return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom };
 		};
-		const stage = dialog?.querySelector('.preview-stage') ?? null;
-		const frame = dialog?.querySelector('.preview-sheet-frame') ?? null;
-		const drawer = dialog?.querySelector('.preview-sidebar') ?? null;
-		const overlay = dialog?.querySelector('.preview-drawer-overlay') ?? null;
-		const toggle = dialog?.querySelector('.sidebar-toggle button') ?? null;
-		const stageRect = rect(stage);
-		const frameRect = rect(frame);
-		const drawerRect = rect(drawer);
-		const overlayRect = rect(overlay);
-		const probe = stageRect ? { x: stageRect.x + 12, y: stageRect.y + 12 } : null;
-		const hit = probe ? document.elementFromPoint(probe.x, probe.y) : null;
+		const body = rect(dialog.querySelector('.preview-body'));
+		const stage = rect(dialog.querySelector('.preview-stage'));
+		const rail = dialog.querySelector('.preview-rail');
+		const hit = document.elementFromPoint(stage.x + 12, stage.y + 40);
 
 		return {
-			dialog: rect(dialog),
-			stage: stageRect,
-			frame: frameRect,
-			drawer: drawerRect,
-			overlay: overlayRect,
-			drawerHidden: drawer?.hidden ?? null,
-			drawerPosition: drawer ? getComputedStyle(drawer).position : '',
-			drawerZIndex: drawer ? Number.parseInt(getComputedStyle(drawer).zIndex, 10) : 0,
-			overlayPresent: Boolean(overlay),
-			overlayActive: overlay ? overlay.classList.contains('active') : false,
-			overlayPointerEvents: overlay ? getComputedStyle(overlay).pointerEvents : '',
-			overlayZIndex: overlay ? Number.parseInt(getComputedStyle(overlay).zIndex, 10) : 0,
-			overlayCoversStage: Boolean(
-				overlayRect &&
-					stageRect &&
-					Math.abs(overlayRect.x - stageRect.x) <= 1 &&
-					Math.abs(overlayRect.y - stageRect.y) <= 1 &&
-					Math.abs(overlayRect.width - stageRect.width) <= 1 &&
-					Math.abs(overlayRect.height - stageRect.height) <= 1,
-			),
-			overlayHit: Boolean(hit && overlay && (hit === overlay || overlay.contains(hit))),
-			stageHit: Boolean(hit && stage && (hit === stage || stage.contains(hit))),
-			visiblePageWidth:
-				stageRect && frameRect && drawerRect
-					? Math.max(0, Math.min(frameRect.right, drawerRect.x) - Math.max(frameRect.x, stageRect.x))
-					: 0,
-			toggleExpanded: toggle?.getAttribute('aria-expanded') ?? null,
+			body,
+			stage,
+			rail: rect(rail),
+			hidden: rail.hidden,
+			position: getComputedStyle(rail).position,
+			railHit: rail.contains(hit),
 		};
 	});
 }
 
-/** One strict S54 overlay contract: the drawer floats above the untouched page. */
-function assertDrawerOverlaysStage(drawerState, baseline, label) {
-	const { dialog, stage, frame, drawer, overlay, overlayActive, overlayCoversStage, overlayHit, stageHit } = drawerState;
-
-	assert.ok(dialog && stage && frame && drawer && overlay, `${label}: dialog, stage, frame, drawer and overlay are rendered`);
-	assert.equal(drawerState.drawerHidden, false, `${label}: the drawer is open`);
-	assert.equal(drawerState.drawerPosition, 'absolute', `${label}: the drawer is positioned out of flow (overlay)`);
-	assert.equal(drawerState.overlayPresent, true, `${label}: the local Directus overlay is present`);
-	assert.equal(overlayActive, true, `${label}: the local overlay is active while the drawer is open`);
-	assert.equal(overlayCoversStage, true, `${label}: the overlay covers exactly the stage box (${JSON.stringify(overlay)} vs ${JSON.stringify(stage)})`);
-	assert.equal(drawerState.overlayPointerEvents, 'auto', `${label}: the active overlay receives pointer events`);
-	assert.equal(overlayHit, true, `${label}: the point over the page hits the overlay, not the page`);
-	assert.equal(stageHit, false, `${label}: the page does not receive clicks while the drawer is open`);
-	assert.ok(
-		drawerState.drawerZIndex > drawerState.overlayZIndex,
-		`${label}: the drawer paints above its overlay (${drawerState.drawerZIndex} > ${drawerState.overlayZIndex})`,
-	);
-	assert.ok(
-		drawer.x >= stage.x - 0.5 && drawer.right <= stage.right + 0.5 && drawer.y >= stage.y - 0.5 && drawer.bottom <= stage.bottom + 0.5,
-		`${label}: the drawer stays inside the stage box (${JSON.stringify(drawer)} inside ${JSON.stringify(stage)})`,
-	);
-	assert.ok(Math.abs(drawer.right - stage.right) <= 0.5, `${label}: the drawer is anchored to the right edge of the stage`);
-	assert.ok(
-		Math.abs(drawer.height - stage.height) <= 1,
-		`${label}: the drawer spans the stage height (${drawer.height.toFixed(1)} vs ${stage.height.toFixed(1)})`,
-	);
-	assert.ok(drawer.x > stage.x + 40, `${label}: the drawer leaves the left part of the stage uncovered`);
-	assert.ok(
-		drawerState.visiblePageWidth >= 60,
-		`${label}: the PDF stays visible beside the open drawer (${drawerState.visiblePageWidth.toFixed(1)}px visible)`,
-	);
-
-	// No geometry change: the stage, page, zoom, scroll box and canvas are exactly as before.
-	assert.deepEqual(drawerState.stage, baseline.stage, `${label}: opening the drawer does not move or resize the stage`);
-	assert.deepEqual(drawerState.frame, baseline.frame, `${label}: opening the drawer does not move or resize the page`);
-}
-
-test('S54: the compact preview drawer overlays the stage without changing PDF layout, and actions keep it open', async () => {
+test('S54: the compact thumbnail rail overlays the stage without changing PDF layout, and actions keep it open', async () => {
 	await withPreviewSession({ viewport: { width: 490, height: 614 }, deviceScaleFactor: 2 }, async (previewPage) => {
 		await openRecordPreview(previewPage, previewTemplates.short);
 		const dialog = previewPage.locator('dialog.preview-dialog[open]');
-		const drawer = dialog.locator('.preview-sidebar');
-		const toggle = dialog.locator('.sidebar-toggle button');
-		const focusInDrawer = () =>
-			previewPage.evaluate(() => {
-				const panel = document.querySelector('dialog.preview-dialog[open] .preview-sidebar');
-
-				return Boolean(panel && document.activeElement && panel.contains(document.activeElement));
-			});
-		const focusOnToggle = () =>
-			previewPage.evaluate(() => document.activeElement?.closest('.v-button')?.classList.contains('sidebar-toggle') ?? false);
+		const rail = dialog.locator('.preview-rail');
+		const toggle = dialog.locator('.rail-toggle button');
+		const open = async () => {
+			await toggle.click({ timeout: 10000 });
+			await rail.waitFor({ state: 'visible', timeout: 10000 });
+		};
 
 		for (const [label, size] of [
 			['narrow 490x614', { width: 490, height: 614 }],
@@ -2468,113 +2234,74 @@ test('S54: the compact preview drawer overlays the stage without changing PDF la
 		]) {
 			if (label !== 'narrow 490x614') {
 				await resizePreviewTo(previewPage, size);
-				assert.equal(await drawer.isVisible(), false, `${label}: the drawer starts collapsed after a resize`);
+				assert.equal(await rail.isVisible(), false, `${label}: the rail starts collapsed`);
 			}
 
 			const baseline = await measurePreview(previewPage);
-			const closed = await measureDrawer(previewPage);
-			assert.equal(closed.drawerHidden, true, `${label}: the closed drawer is hidden`);
-			assert.equal(closed.overlayActive, false, `${label}: the overlay is inactive while the drawer is closed`);
-			assert.equal(closed.overlayHit, false, `${label}: the closed overlay lets clicks through to the page`);
-			assert.equal(closed.stageHit, true, `${label}: the page receives clicks while the drawer is closed`);
+			assert.equal((await measureRail(previewPage)).hidden, true, `${label}: the closed rail is hidden`);
 
-			// Open: the drawer floats above the stage, and nothing about the PDF moves or rescales.
-			await toggle.click({ timeout: 10000 });
-			await drawer.waitFor({ state: 'visible', timeout: 10000 });
+			await open();
 			await previewPage.waitForTimeout(700);
 			const opened = await measurePreview(previewPage);
-			const openDrawer = await measureDrawer(previewPage);
-			assertDrawerOverlaysStage(openDrawer, baseline, label);
-			assert.deepEqual(opened.stage, baseline.stage, `${label}: stage box is unchanged by the open drawer`);
-			assert.deepEqual(opened.frame, baseline.frame, `${label}: page box is unchanged by the open drawer`);
-			assert.equal(opened.zoomLabel, baseline.zoomLabel, `${label}: fit percentage is unchanged by the open drawer`);
-			assert.equal(opened.pageNumber, baseline.pageNumber, `${label}: active page is unchanged by the open drawer`);
-			assert.deepEqual(opened.canvas, baseline.canvas, `${label}: the page canvas is not re-rendered by the open drawer`);
-			assert.deepEqual(opened.stageScroll, baseline.stageScroll, `${label}: the stage scroll box and offsets are unchanged by the open drawer`);
-			assert.equal(openDrawer.toggleExpanded, 'true', `${label}: the toggle reports the drawer open`);
+			const state = await measureRail(previewPage);
+			assert.equal(state.position, 'absolute', `${label}: the rail is positioned out of flow`);
+			assert.equal(state.railHit, true, `${label}: the rail paints above the stage`);
+			assert.ok(Math.abs(state.rail.x - state.body.x) <= 0.5, `${label}: the rail is anchored to the left edge`);
+			assert.ok(Math.abs(state.rail.height - state.body.height) <= 1, `${label}: the rail spans the stage height`);
+			assert.ok(state.rail.right < state.stage.right - 40, `${label}: the rail leaves part of the stage uncovered`);
+			assert.deepEqual(opened.stage, baseline.stage, `${label}: stage box is unchanged by the open rail`);
+			assert.deepEqual(opened.frame, baseline.frame, `${label}: page box is unchanged by the open rail`);
+			assert.equal(opened.zoomLabel, baseline.zoomLabel, `${label}: fit percentage is unchanged by the open rail`);
+			assert.equal(opened.pageNumber, baseline.pageNumber, `${label}: active page is unchanged by the open rail`);
+			assert.deepEqual(opened.canvas, baseline.canvas, `${label}: the page canvas is not re-rendered by the open rail`);
+			assert.deepEqual(opened.stageScroll, baseline.stageScroll, `${label}: the stage scroll is unchanged by the open rail`);
 
-			// Closing through the overlay moves nothing either: the page geometry is still the baseline.
-			await dialog.locator('.preview-drawer-overlay').click({ position: { x: 12, y: 12 }, timeout: 10000 });
-			await drawer.waitFor({ state: 'hidden', timeout: 10000 });
-			assert.equal(await dialog.count(), 1, `${label}: the overlay click dismisses the drawer, not the dialog`);
-			assert.equal(await focusOnToggle(), true, `${label}: dismissing through the overlay returns focus to the toggle`);
-			const closedAgain = await measurePreview(previewPage);
-			const closedDrawer = await measureDrawer(previewPage);
-			assert.equal(closedDrawer.overlayActive, false, `${label}: the overlay is inactive again after dismissal`);
-			assert.deepEqual(closedAgain.stage, baseline.stage, `${label}: closing the drawer leaves the stage box untouched`);
-			assert.deepEqual(closedAgain.frame, baseline.frame, `${label}: closing the drawer leaves the page box untouched`);
-			assert.deepEqual(closedAgain.stageScroll, baseline.stageScroll, `${label}: closing the drawer leaves the stage scroll untouched`);
-			assert.equal(closedAgain.zoomLabel, baseline.zoomLabel, `${label}: closing the drawer leaves the fit percentage untouched`);
-			assert.deepEqual(closedAgain.canvas, baseline.canvas, `${label}: closing the drawer does not re-render the canvas`);
-			await toggle.click({ timeout: 10000 });
-			await drawer.waitFor({ state: 'visible', timeout: 10000 });
-			assert.equal(await drawer.isVisible(), true, `${label}: the drawer reopens over the same untouched page`);
-
-			// Repeated rotations without reopening: the drawer stays open and the page stays visible.
+			// Repeated rotations without reopening: the rail stays open.
 			const beforeFirstRotate = await previewSignature(previewPage);
 			await dialog.locator('.rotate-page button').click({ timeout: 10000 });
 			await waitForPreviewStable(previewPage, 30000, beforeFirstRotate);
-			assert.equal(await drawer.isVisible(), true, `${label}: Rotate 90° keeps the drawer open`);
-			assert.equal(await focusInDrawer(), true, `${label}: focus stays on the drawer action after Rotate 90°`);
+			assert.equal(await rail.isVisible(), true, `${label}: Rotate 90° keeps the rail open`);
 			const rotated = await measurePreview(previewPage);
 			assert.ok(
 				Math.abs(rotated.frame.width / rotated.frame.height - A4_LANDSCAPE_RATIO) <= 0.05,
-				`${label}: Rotate 90° turns the page to landscape behind the open drawer`,
+				`${label}: Rotate 90° turns the page to landscape behind the open rail`,
 			);
-			const rotatedDrawer = await measureDrawer(previewPage);
-			assert.equal(rotatedDrawer.drawerHidden, false, `${label}: the drawer is still open after rotation`);
-			assert.ok(
-				rotatedDrawer.visiblePageWidth >= 60,
-				`${label}: the rotated page stays visible beside the open drawer (${rotatedDrawer.visiblePageWidth.toFixed(1)}px)`,
-			);
-			const beforeSecondRotate = await previewSignature(previewPage);
-			await dialog.locator('.rotate-page button').click({ timeout: 10000 });
-			await waitForPreviewStable(previewPage, 30000, beforeSecondRotate);
-			assert.equal(await drawer.isVisible(), true, `${label}: a second Rotate 90° needs no reopen and keeps the drawer open`);
+			// Four quarter turns bring the portrait page back.
+			for (let turn = 0; turn < 3; turn += 1) await rotatePageAndSettle(previewPage);
+			assert.equal(await rail.isVisible(), true, `${label}: further rotations need no reopen`);
 			const restored = await measurePreview(previewPage);
 			assert.ok(
 				Math.abs(restored.frame.width / restored.frame.height - A4_PORTRAIT_RATIO) <= 0.03,
-				`${label}: two rotations restore the portrait page`,
+				`${label}: four rotations restore the portrait page`,
 			);
 
-			// Fit page and Download PDF also keep the drawer open, with focus still on the action.
-			await dialog.locator('.fit-page').click({ timeout: 10000 });
-			await waitForPreviewStable(previewPage);
-			assert.equal(await drawer.isVisible(), true, `${label}: Fit page keeps the drawer open`);
-			assert.equal(await focusInDrawer(), true, `${label}: focus stays in the drawer after Fit page`);
 			const downloadPromise = previewPage.waitForEvent('download', { timeout: 30000 });
 			await dialog.locator('.preview-download button').click({ timeout: 10000 });
-			const download = await downloadPromise;
-			assert.match(download.suggestedFilename(), /\.pdf$/, `${label}: Download PDF still downloads the document`);
-			assert.equal(await drawer.isVisible(), true, `${label}: Download PDF keeps the drawer open`);
+			assert.match((await downloadPromise).suggestedFilename(), /\.pdf$/, `${label}: Download PDF still downloads the document`);
+			assert.equal(await rail.isVisible(), true, `${label}: Download PDF keeps the rail open`);
 
-			// Open in new tab opens the same blob and also keeps the drawer open.
 			const popupPromise = previewPage.waitForEvent('popup', { timeout: 15000 }).catch(() => null);
 			await dialog.locator('.open-tab a').click({ timeout: 10000 });
 			const popup = await popupPromise;
 			if (popup) await popup.close().catch(() => {});
-			assert.equal(await drawer.isVisible(), true, `${label}: Open in new tab keeps the drawer open`);
+			assert.equal(await rail.isVisible(), true, `${label}: Open in new tab keeps the rail open`);
 
-			// Clicking inside the drawer does not dismiss it; clicking the overlay outside does, restoring focus.
-			await drawer.click({ position: { x: 4, y: 4 }, timeout: 10000 });
-			assert.equal(await drawer.isVisible(), true, `${label}: a click inside the drawer keeps it open`);
-			await dialog.locator('.preview-drawer-overlay').click({ position: { x: 12, y: 12 }, timeout: 10000 });
-			await drawer.waitFor({ state: 'hidden', timeout: 10000 });
-			assert.equal(await dialog.count(), 1, `${label}: the overlay click dismisses the drawer, not the dialog`);
-			assert.equal(await toggle.getAttribute('aria-expanded'), 'false', `${label}: the toggle reports the closed drawer`);
-			assert.equal(await focusOnToggle(), true, `${label}: dismissing through the overlay returns focus to the toggle`);
-			const dismissed = await measureDrawer(previewPage);
-			assert.equal(dismissed.overlayActive, false, `${label}: the overlay is inactive again after dismissal`);
-
-			// The toggle still closes the open drawer; Escape keeps doing the same on the next cycle.
+			await rail.click({ position: { x: 4, y: 4 }, timeout: 10000 });
+			assert.equal(await rail.isVisible(), true, `${label}: a click inside the rail keeps it open`);
 			await toggle.click({ timeout: 10000 });
-			await drawer.waitFor({ state: 'visible', timeout: 10000 });
-			assert.equal(await drawer.isVisible(), true, `${label}: the drawer reopens over the same untouched page`);
+			await rail.waitFor({ state: 'hidden', timeout: 10000 });
+			assert.equal(await dialog.count(), 1, `${label}: the toggle dismisses the rail, not the dialog`);
+
+			// Escape from a focused thumbnail closes the rail first; the next press closes the dialog.
+			await open();
+			await rail.locator('.rail-thumb').first().click({ timeout: 10000 });
 			await previewPage.keyboard.press('Escape');
-			await drawer.waitFor({ state: 'hidden', timeout: 10000 });
-			assert.equal(await dialog.count(), 1, `${label}: Escape dismisses the drawer before the dialog`);
-			assert.equal(await focusOnToggle(), true, `${label}: Escape returns focus to the toggle`);
+			await rail.waitFor({ state: 'hidden', timeout: 10000 });
+			assert.equal(await dialog.count(), 1, `${label}: Escape dismisses the rail before the dialog`);
 		}
+
+		await previewPage.keyboard.press('Escape');
+		await previewPage.locator('dialog.preview-dialog[open]').waitFor({ state: 'hidden', timeout: 5000 });
 	});
 });
 
@@ -2586,7 +2313,7 @@ const COLLECTION_UNASSIGNED_HINT =
 
 /** The endpoint's original Spanish diagnostic for a collection without a template assignment (S2). */
 function unassignedApiMessage(collection) {
-	return `La colección "${collection}" no tiene ninguna plantilla de PDF Studio asignada. Un administrador debe elegir una plantilla en la configuración de la colección (Plantilla PDF) antes de poder renderizar o descargar algo.`;
+	return `La colección "${collection}" no tiene ninguna plantilla de PDF Studio legible asignada. Un administrador debe asignar una plantilla legible en la configuración de la colección (Plantilla PDF) o revisar los permisos de pdf_templates antes de poder renderizar o descargar algo.`;
 }
 
 /** The native Directus boolean control of one collection settings field (a role=checkbox button). */
@@ -2607,6 +2334,32 @@ async function setNativeCheckbox(targetPage, fieldName, pressed) {
 		{ name: fieldName, value: wanted },
 		{ timeout: 5000 },
 	);
+}
+
+const TEMPLATE_FIELD = '[data-field="pdf_studio_template"]';
+
+/** The template picker of the collection settings: chosen name and the button that opens the drawer. */
+function templatePicker(targetPage) {
+	const field = targetPage.locator(TEMPLATE_FIELD);
+
+	return {
+		name: field.locator('.chosen-name strong'),
+		button: field.locator('.chosen button').first(),
+		drawer: targetPage.locator('#dialog-outlet .cards'),
+	};
+}
+
+async function waitForChosenTemplate(targetPage, name) {
+	await targetPage.waitForFunction(
+		(expected) => document.querySelector('[data-field="pdf_studio_template"] .chosen-name strong')?.textContent?.trim() === expected,
+		name,
+		{ timeout: 10000 },
+	);
+}
+
+/** The picker is settled: its list has loaded, so a disabled button is the field being disabled. */
+async function waitForPickerLoaded(targetPage) {
+	await targetPage.locator(`${TEMPLATE_FIELD} .collection-template[aria-busy="false"]`).waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /** Opens the native Directus field label menu through the field label and returns its items (S1). */
@@ -2643,12 +2396,11 @@ test('S2: directus_collections.pdf_studio_enabled defaults to boolean false and 
 		await page.goto(`${E2E_URL}/admin/settings/data-model/pdf_themes`);
 		await ensureStudioReady(page);
 		const checkbox = nativeCheckbox(page, 'pdf_studio_enabled');
-		const selectorInput = page.locator('[data-field="pdf_studio_template"] .v-select input').first();
 		await checkbox.waitFor({ state: 'visible', timeout: 20000 });
-		await selectorInput.waitFor({ state: 'attached', timeout: 20000 });
+		await waitForPickerLoaded(page);
 
 		assert.equal(await checkbox.getAttribute('aria-pressed'), 'false', 'S2: PDF Studio renders off without an administrator enabling it');
-		assert.equal(await selectorInput.isDisabled(), true, 'S2: the template selector is disabled while PDF Studio is off');
+		assert.equal(await templatePicker(page).button.isDisabled(), true, 'S2: the template selector is disabled while PDF Studio is off');
 	} finally {
 		if (changed) await setCollectionEnabled(api, 'pdf_themes', true);
 	}
@@ -2665,11 +2417,7 @@ test('S1: the native PDF Template label menu copies the raw id, pastes another t
 	const label = field.locator('button.field-name');
 	await label.waitFor({ state: 'visible', timeout: 20000 });
 	assert.equal((await label.innerText()).trim(), 'Plantilla PDF', 'S1: the template field shows the native Directus label');
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.short.name,
-		{ timeout: 10000 },
-	);
+	await waitForChosenTemplate(page, previewTemplates.short.name);
 
 	const menuItems = await openFieldMenu(page, 'pdf_studio_template');
 	const menuTexts = (await menuItems.allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim());
@@ -2695,13 +2443,9 @@ test('S1: the native PDF Template label menu copies the raw id, pastes another t
 	await page.evaluate((value) => navigator.clipboard.writeText(value), String(previewTemplates.pages.id));
 	const pasteItems = await openFieldMenu(page, 'pdf_studio_template');
 	await pasteItems.filter({ hasText: PASTE_ITEM }).first().click({ timeout: 5000 });
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.pages.name,
-		{ timeout: 10000 },
-	);
+	await waitForChosenTemplate(page, previewTemplates.pages.name);
 	assert.equal(
-		await field.locator('.v-select input').first().inputValue(),
+		(await templatePicker(page).name.innerText()).trim(),
 		previewTemplates.pages.name,
 		'S1: Paste Raw Value selects the template whose raw id was on the clipboard',
 	);
@@ -2722,13 +2466,9 @@ test('S1: the native PDF Template label menu copies the raw id, pastes another t
 	await page.keyboard.type(String(previewTemplates.short.id));
 	await rawCard.locator('.v-card-actions button').filter({ hasText: RAW_CONFIRM }).first().click({ timeout: 5000 });
 	await rawCard.waitFor({ state: 'hidden', timeout: 10000 });
-	await page.waitForFunction(
-		(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-		previewTemplates.short.name,
-		{ timeout: 10000 },
-	);
+	await waitForChosenTemplate(page, previewTemplates.short.name);
 	assert.equal(
-		await field.locator('.v-select input').first().inputValue(),
+		(await templatePicker(page).name.innerText()).trim(),
 		previewTemplates.short.name,
 		'S1: confirming the edited raw id selects that template by name',
 	);
@@ -2742,13 +2482,11 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 		await page.goto(`${E2E_URL}/admin/settings/data-model/pdf_audit_records`);
 		await ensureStudioReady(page);
 		const enabledCheckbox = nativeCheckbox(page, 'pdf_studio_enabled');
-		const selectorInput = page.locator('[data-field="pdf_studio_template"] .v-select input').first();
-		const waitForAssignedName = () =>
-			page.waitForFunction(
-				(name) => document.querySelector('[data-field="pdf_studio_template"] .v-select input')?.value === name,
-				previewTemplates.short.name,
-				{ timeout: 10000 },
-			);
+		const picker = templatePicker(page);
+		const waitForAssignedName = async () => {
+			await waitForPickerLoaded(page);
+			await waitForChosenTemplate(page, previewTemplates.short.name);
+		};
 		const saveOnce = async () => {
 			const requestPromise = page.waitForRequest((request) => request.method() === 'PATCH' && request.url().includes('/collections/pdf_audit_records'));
 			const responsePromise = page.waitForResponse(
@@ -2766,10 +2504,11 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 
 		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'false', 'S2: a collection saved off renders the toggle off');
 		assert.equal(await getCollectionTemplate(api, 'pdf_audit_records'), previewTemplates.short.id, 'S2: being off keeps the saved assignment');
-		assert.equal(await selectorInput.inputValue(), previewTemplates.short.name, 'S2: the disabled selector still shows the preserved assignment');
-		assert.equal(await selectorInput.isDisabled(), true, 'S2: the selector is disabled while PDF Studio is off');
-		await page.locator('[data-field="pdf_studio_template"] .v-select .input').first().click({ force: true, timeout: 2000 }).catch(() => {});
-		assert.equal(await page.locator('.v-menu-popper.active').count(), 0, 'S2: the disabled selector opens no template menu');
+		assert.equal((await picker.name.innerText()).trim(), previewTemplates.short.name, 'S2: the disabled selector still shows the preserved assignment');
+		assert.equal(await picker.button.isDisabled(), true, 'S2: the selector is disabled while PDF Studio is off');
+		await picker.button.click({ force: true, timeout: 2000 }).catch(() => {});
+		await page.waitForTimeout(500);
+		assert.equal(await picker.drawer.count(), 0, 'S2: the disabled selector opens no template picker');
 
 		await setNativeCheckbox(page, 'pdf_studio_enabled', true);
 		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'true', 'S2: the native checkbox turns on');
@@ -2785,11 +2524,11 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 		// The checkbox can render its default before the collection form has loaded.
 		await waitForAssignedName();
 		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'true', 'S2: reload keeps PDF Studio enabled');
-		assert.equal(await selectorInput.isDisabled(), false, 'S2: the selector is enabled once PDF Studio is on');
-		await page.locator('[data-field="pdf_studio_template"] .v-select .input').first().click();
-		await page.locator('.v-menu-popper.active .v-menu-content').first().waitFor({ state: 'visible', timeout: 10000 });
+		assert.equal(await picker.button.isDisabled(), false, 'S2: the selector is enabled once PDF Studio is on');
+		await picker.button.click();
+		await picker.drawer.waitFor({ state: 'visible', timeout: 10000 });
 		await page.keyboard.press('Escape');
-		await page.locator('.v-menu-popper.active').first().waitFor({ state: 'hidden', timeout: 5000 });
+		await picker.drawer.waitFor({ state: 'hidden', timeout: 5000 });
 
 		await setNativeCheckbox(page, 'pdf_studio_enabled', false);
 		const disabledPatch = await saveOnce();
@@ -2802,8 +2541,8 @@ test('S2: PDF Studio off disables the template selector without clearing the ass
 		await enabledCheckbox.waitFor({ state: 'visible', timeout: 20000 });
 		await waitForAssignedName();
 		assert.equal(await enabledCheckbox.getAttribute('aria-pressed'), 'false', 'S2: reload keeps PDF Studio off');
-		assert.equal(await selectorInput.isDisabled(), true, 'S2: the selector is disabled again after reload');
-		assert.equal(await selectorInput.inputValue(), previewTemplates.short.name, 'S2: reload still shows the preserved assignment');
+		assert.equal(await picker.button.isDisabled(), true, 'S2: the selector is disabled again after reload');
+		assert.equal((await picker.name.innerText()).trim(), previewTemplates.short.name, 'S2: reload still shows the preserved assignment');
 	} finally {
 		await setCollectionEnabled(api, 'pdf_audit_records', true);
 		await setCollectionTemplate(api, 'pdf_audit_records', previewTemplates.short.id);

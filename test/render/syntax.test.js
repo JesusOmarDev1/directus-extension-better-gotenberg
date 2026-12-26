@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compileTemplate, validateTemplate, TemplateError, TEMPLATE_SYNTAX } from '../../src/render/index.ts';
+import { compileTemplate, validateTemplate, TemplateError, TEMPLATE_SYNTAX, renderCompiledTemplate, renderTemplate } from '../../src/render/index.ts';
 
 const padded = (padTo) => `{{#each $lines padTo=${padTo}}}[{{blank}}]{{/each}}`;
 
@@ -22,4 +22,12 @@ test('S1: padTo above 1000 fails at compile time', () => {
 			},
 		);
 	}
+});
+
+test('S29: compiled nodes stay reusable and renderTemplate is preserved', () => {
+	const nodes = compileTemplate('{{ $x }}');
+	assert.throws(() => renderCompiledTemplate(nodes, {}), (error) => error.code === 'PDF_STUDIO_TEMPLATE_VALUE');
+	assert.equal(renderCompiledTemplate(nodes, { x: 5 }), '5');
+	assert.equal(renderCompiledTemplate(nodes, { x: 6 }), '6');
+	assert.equal(renderTemplate('{{ $x }}', { x: 7 }), '7');
 });
