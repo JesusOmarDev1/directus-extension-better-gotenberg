@@ -59,8 +59,8 @@ logo is configured per template, never globally.
 
 ## Time zone and language of formatted values (per template)
 
-The [format helpers](template-syntax.md#format-helpers) write in the template's `pdf_language`
-(`en-US` when empty) and convert `timestamp` values to `pdf_timezone`.
+The [format helpers](template-syntax.md#format-helpers) write in the request's `?lang=`, else the
+template's `pdf_language` (`en-US` when empty) and convert `timestamp` values to `pdf_timezone`.
 
 | Field | Effect |
 | --- | --- |
@@ -78,7 +78,7 @@ the engine request.
 | --- | --- |
 | `pdf_tagged` | Sends `nativeTaggedPdf=true`: headings, lists and tables are tagged for screen readers. |
 | `pdf_bookmarks` | Sends `nativeBookmarks=true`: an outline built from `h1`–`h6`. Implies tagging. |
-| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers. A language tag such as `es-MX`, or empty. |
+| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers; a `?lang=` request overrides both. A language tag such as `es-MX`, or empty. |
 
 - The language is stored in the PDF only when the PDF is tagged. A tagged PDF with no language
   says `en-US`.

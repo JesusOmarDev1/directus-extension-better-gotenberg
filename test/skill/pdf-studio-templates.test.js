@@ -6,6 +6,7 @@ import { composeDocument } from '../../src/generate/document.ts';
 import { createRecordRenderer } from '../../src/generate/record.ts';
 import { loadTemplate } from '../../src/generate/template.ts';
 import { applyTranslations } from '../../src/generate/translations.ts';
+import { renderTemplate } from '../../src/render/index.ts';
 import { PDF_STUDIO_CODES } from '../../src/shared/errors.ts';
 
 /**
@@ -42,9 +43,12 @@ const FULL_RECORD = {
 	created_at: '2026-03-05T00:00:00.000Z',
 	rate: '0.16',
 	customer: { name: 'Alicia', email: 'alicia@example.com', address: { city: 'Puebla' } },
+	currency: 'USD',
+	status: 'paid',
+	translations: [{ languages_code: 'en-US' }, { languages_code: 'es-MX' }],
 	lines: [
-		{ product: 'Keyboard', quantity: 2, active: true, taxes: [{ rate: 16 }] },
-		{ product: 'Mouse', quantity: 1, active: false, taxes: [] },
+		{ product: 'Keyboard', quantity: 2, active: true, taxes: [{ rate: 16 }], term: 'Fall', course: { code: 'A-1' } },
+		{ product: 'Mouse', quantity: 1, active: false, taxes: [], term: 'Spring', course: null },
 	],
 	tags: ['urgent', 'export'],
 	labels: [{ labels_id: { name: 'fragile' } }],
@@ -58,6 +62,8 @@ const SPARSE_RECORD = {
 	total: null,
 	photo: null,
 	color: null,
+	currency: null,
+	status: null,
 	issued_at_text: null,
 	issued_on: null,
 	created_at: null,
@@ -68,6 +74,11 @@ const SPARSE_RECORD = {
 	labels: [],
 	meta: null,
 };
+
+/** The active row is picked as a run would pick it. */
+const TRANSLATIONS = [{ path: ['translations'], field: 'languages_code', collection: 'languages', key: 'code' }];
+
+applyTranslations([FULL_RECORD], TRANSLATIONS, ['en-US']);
 
 /** A 1x1 PNG, so `{{logo}}` renders something. */
 const PNG = Uint8Array.from(Buffer.from(
@@ -178,6 +189,23 @@ for (const block of blocks) {
 		for (const record of records) await compose(kind, block.source, record);
 	});
 }
+
+test('the fixed-label recipe follows the active translation row, with its fallbacks', () => {
+	const { source } = blocks.find((block) => block.source.includes('languages_code =='));
+	const label = (wanted) => {
+		const record = { translations: [{ languages_code: 'en-US' }, { languages_code: 'es-MX' }] };
+
+		applyTranslations([record], TRANSLATIONS, wanted);
+
+		return renderTemplate(source, record);
+	};
+
+	assert.equal(label(['es-MX']), '<h2>Agenda</h2>');
+	assert.equal(label(['es']), '<h2>Agenda</h2>');
+	assert.equal(label(['fr', 'es-MX']), '<h2>Agenda</h2>');
+	assert.equal(label(['en-US']), '<h2>Schedule</h2>');
+	assert.throws(() => label(['fr']));
+});
 
 test('every error code the skill names exists', () => {
 	const named = markdownFiles().flatMap((url) => read(url).match(/PDF_STUDIO_[A-Z_]+/g) ?? []);

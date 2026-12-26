@@ -17,11 +17,13 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 - Use only fields you verified in the schema or the user stated. Never invent a field.
 - Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; `label` and `badge` for choice fields; arithmetic in parentheses and the totals `sum`, `avg`, `min`, `max`, `count`; loop `where(…)` and `sort(…)`; no other helpers or filters.
 - Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
-- A Directus Translations field: `{{ $translations.name }}` prints the active language (`?lang=`, else `pdf_language`); `{{#each $translations}}` prints all. Fixed template text is not translated.
+- A Directus Translations field: `{{ $translations.name }}` prints the active language (`?lang=`, else `pdf_language`); `{{#each $translations}}` prints all. Fixed template text is not translated; see [fixed labels per language](references/syntax.md#fixed-labels-per-language).
 - Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
 - No remote resources, scripts or SVG. Record and fixed Files images only through `{{image}}`.
 - Guard every nullable relation or JSON parent with `{{#if}}`.
 - Always set a theme.
+- A `@page` margin box does not inherit the theme's font: set `font-family` and `font-size` inside it.
+- No logo or company details given: ask. Never invent a company.
 - Write to Directus only after an explicit OK. Write only `pdf_templates`. Never write `pdf_settings`, delete anything, or create or alter collections or fields.
 - Never ask for or print tokens or passwords.
 - Never claim a template works unless it was previewed.
@@ -30,7 +32,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 
 | Situation | Action |
 | --- | --- |
-| Directus MCP available | Read the schema with `schema` (default tools include `schema` and `items`; with `?tool_mode=registry` only `search`, `execute`, `schema`, and `items` runs through `search` then `execute`) |
+| Directus MCP available | Read the schema with `schema` ([argument shapes and gaps](references/print-css.md#directus-mcp)) |
 | No MCP | Ask for the collection name, each field's name and type, each relation and its kind, and the related collection's fields |
 | Date, currency, percent or number formatting | Use a format helper; set `pdf_language` and, for timestamps, `pdf_timezone` |
 | Needed value has no field (such as a total) | Say so; offer a field the user creates |
@@ -44,7 +46,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 3. Write the template from verified fields only, mapping types as in [syntax](references/syntax.md#field-types). Page setup and styling: [print CSS](references/print-css.md).
 4. Show the output (below). To save through MCP, state the exact record and values and wait for OK; then use `items` with `collection: "pdf_templates"`: `action: "read"` first, then `"create"` with `data`, or `"update"` with `keys` and `data`. Get the theme id from `pdf_themes`.
 5. Tell the user an administrator enables and assigns it: Settings → Data Model → collection → Collection Configuration → Enable PDF Studio, and PDF Template. Do not edit system collections.
-6. Verify. After assignment, the user opens `GET /pdf-studio/preview/:collection/:id` while signed in (HTML, no Gotenberg), then previews or downloads the PDF in Studio (needs Gotenberg). A template that prints translated fields offers a language selector in the preview dialog and the sidebar. Check the watermark, header overlap, page breaks and fonts in the PDF: the HTML preview does not show them. Try a record with empty values and empty lists. On failure, use the returned code with [errors](references/errors.md).
+6. Verify, only after the administrator has assigned it. With a token you already hold, fetch `GET /pdf-studio/document/:collection/:id` (`Authorization: Bearer <token>`, `?lang=es-MX` for another language; needs Gotenberg); otherwise the user previews or downloads it in Studio. `GET /pdf-studio/preview/:collection/:id` gives HTML without Gotenberg. LOOK at every page of the PDF (open or rasterize it): page numbers, watermark, header overlap, page breaks, image sizes and fonts are not visible in the HTML. Try a record with empty values and empty lists, and each language. On failure, use the returned code with [errors](references/errors.md).
 
 ## Output Contract
 

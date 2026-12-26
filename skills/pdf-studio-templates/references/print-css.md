@@ -14,7 +14,7 @@
 | `logo` | Id of a PNG or JPEG in Directus Files, at most 512 KiB; then place `{{logo}}` |
 | `pdf_tagged` | Tagged PDF for screen readers |
 | `pdf_bookmarks` | Outline from `h1`–`h6`; implies tagging |
-| `pdf_language` | Tag such as `es-MX` or `en-US`, or empty; also the language of the format helpers |
+| `pdf_language` | Tag such as `es-MX` or `en-US`, or empty; the default language of the document and format helpers (`?lang=` overrides it) |
 | `pdf_timezone` | IANA zone such as `America/Mexico_City` for timestamps in `date`/`datetime`; empty = UTC |
 
 Use real headings, `thead`/`th` and `lang`-appropriate text for accessibility. Tagging is not a PDF/UA certification.
@@ -43,7 +43,17 @@ tr { break-inside: avoid; }
 <div class="new-page"><h2>Terms</h2></div>
 ```
 
-To keep a table's last row with its total, put both in a final `tbody` with `break-inside: avoid`.
+### Totals or signature alone on a page
+
+Put the block in one `break-inside: avoid` wrapper together with what explains it (closing remarks, a short summary, or a reference line), so a page that receives it still makes sense. Nothing can select the last printed row of a loop, so check the pages of a short and a long record.
+
+```html body
+<div class="keep">
+<p>Order {{ $number }}{{#if $total}} · Total {{number $total 2}}{{/if}}</p>
+{{#if $notes}}<p>{{ $notes }}</p>{{/if}}
+<p class="signature">Signature: ______________</p>
+</div>
+```
 
 ## Header and footer
 
@@ -60,9 +70,11 @@ Use a margin box of `@page` in the **template CSS**, never a marker or the foote
 ```css css
 @page {
   margin: 20mm;
-  @bottom-center { content: "Page " counter(page) " of " counter(pages); }
+  @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: Arial, sans-serif; font-size: 9px; }
 }
 ```
+
+A margin box does not inherit the body font, so without `font-family` it prints in a serif fallback: set family and size in each box, matching the body.
 
 Limits: no record values inside margin boxes; the HTML preview does not show them; in a merged PDF each record restarts at page 1 with its own total.
 
@@ -88,12 +100,19 @@ table.frame > * > tr > td { border: 0; padding: 0; }
 
 A theme is reusable CSS; template CSS loads after it, so use template CSS for exceptions. A theme cannot define `@page`.
 
-Seeded presets (if the installation kept them): Professional, Modern, Corporate, Welcoming, Playful, Editorial, Executive, Technical, Software. They style plain HTML elements and offer the classes `.pdf-note`, `.pdf-status`, `.pdf-total`. Their variables include `--pdf-accent` and `--pdf-font-family`. Choose from the themes that actually exist; do not edit a shared theme unasked.
+Seeded presets (if the installation kept them): Professional, Modern, Corporate, Welcoming, Playful, Editorial, Executive, Technical, Software. They style plain HTML elements: headings (some upper- or lower-case them), `strong`, `th`, striped even `tbody` rows, full-width tables, and `img` (`max-width: 100%; height: auto`, most with a border or rounded corners). Read the chosen theme's `css` in `pdf_themes` and override in template CSS what the design does not want and offer the classes `.pdf-note`, `.pdf-status`, `.pdf-total`. Their variables include `--pdf-accent` and `--pdf-font-family`. Choose from the themes that actually exist; do not edit a shared theme unasked.
 
 ```css theme
 :root { --pdf-accent: #1f3a5f; }
 h1 { color: var(--pdf-accent); }
 ```
+
+## Directus MCP
+
+- MCP must be enabled in the project's settings.
+- Default mode: call `schema` with `{"keys":["orders"]}` and `items` with `{"action":"read","collection":"pdf_themes"}`.
+- With `?tool_mode=registry`: `search` with `{"query":"…"}` or `{"names":["items"]}` (never both), then `execute` with `{"name":"items","input":{…}}`; `schema` stays direct.
+- `schema` gives dropdown values without labels or colors and may not show how a translations field is related. Read those with `fields` and `relations` (`{"action":"read","collection":"…","field":"…"}`), if the connected user may use them.
 
 ## Fonts
 
