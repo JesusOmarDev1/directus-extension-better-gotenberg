@@ -199,7 +199,7 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | boolean | Prints `true`/`false`; prefer `{{#if}}` with your own words |
 | decimal, float | Raw with `{{ }}`; format with `money`, `number` or `percent` |
 | date, dateTime, timestamp | Raw stored/API value with `{{ }}`; format with `date` or `datetime` |
-| dropdown | Prints the stored value, not the label |
+| dropdown, radio, checkboxes | `{{ }}` prints the stored value; `{{label}}` or `{{badge}}` print the choice text |
 | JSON object / array, CSV | Dotted path / `{{#each}}` |
 | many-to-one | `{{#if $rel}}{{ $rel.field }}{{/if}}` |
 | one-to-many | `{{#each $rel}}{{ @item.field }}{{/each}}` |
@@ -242,4 +242,5 @@ only the row of the active language: `{{ $translations.name }}`,
 - Match: exact code, then same base language, then `pdf_language`. No match is
   `PDF_STUDIO_FIELD_UNAVAILABLE`.
 - `{{#each $translations}}`, `count($translations)` and `$translations.0.name` see every row.
+- In Studio, the preview dialog and the collection sidebar offer a language selector (default "Template language") when the assigned template prints translated fields.
 - Fixed text of the template is not translated.

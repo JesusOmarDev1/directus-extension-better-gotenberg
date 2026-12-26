@@ -19,7 +19,9 @@
 
 Use real headings, `thead`/`th` and `lang`-appropriate text for accessibility. Tagging is not a PDF/UA certification.
 
-With a password field, a merged PDF of several records is refused, and a template that prints the field prints the password.
+With a password field, the value must be non-blank text or a number; single PDFs and ZIP entries are encrypted, the Studio preview is not, and a merged PDF of several records is refused. A template that prints the field prints the password.
+
+The PDF's title is the download filename without `.pdf`; no template field sets it.
 
 ## Page setup
 

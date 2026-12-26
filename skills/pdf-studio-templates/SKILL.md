@@ -30,7 +30,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 
 | Situation | Action |
 | --- | --- |
-| Directus MCP available | Read the schema with `schema` (in registry mode the root tools are `search`, `execute`, `schema`; otherwise also `items`, `collections`, `fields`, `relations`, `files`) |
+| Directus MCP available | Read the schema with `schema` (default tools include `schema` and `items`; with `?tool_mode=registry` only `search`, `execute`, `schema`, and `items` runs through `search` then `execute`) |
 | No MCP | Ask for the collection name, each field's name and type, each relation and its kind, and the related collection's fields |
 | Date, currency, percent or number formatting | Use a format helper; set `pdf_language` and, for timestamps, `pdf_timezone` |
 | Needed value has no field (such as a total) | Say so; offer a field the user creates |
@@ -42,9 +42,9 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 1. Discover fields of the target collection, including related collections. MCP runs with the connected user's permissions, which may exceed those of whoever generates the PDF: that person needs read access to every field used.
 2. Agree on layout: sections, header/footer, page size, theme.
 3. Write the template from verified fields only, mapping types as in [syntax](references/syntax.md#field-types). Page setup and styling: [print CSS](references/print-css.md).
-4. Show the output (below). To save through MCP, state the exact record and values and wait for OK; then use `items` on `pdf_templates`, reading existing templates first. Get the theme id from `pdf_themes`.
+4. Show the output (below). To save through MCP, state the exact record and values and wait for OK; then use `items` with `collection: "pdf_templates"`: `action: "read"` first, then `"create"` with `data`, or `"update"` with `keys` and `data`. Get the theme id from `pdf_themes`.
 5. Tell the user an administrator enables and assigns it: Settings → Data Model → collection → Collection Configuration → Enable PDF Studio, and PDF Template. Do not edit system collections.
-6. Verify. After assignment, the user opens `GET /pdf-studio/preview/:collection/:id` while signed in (HTML, no Gotenberg), then previews or downloads the PDF in Studio (needs Gotenberg). Check the watermark, header overlap, page breaks and fonts in the PDF: the HTML preview does not show them. Try a record with empty values and empty lists. On failure, use the returned code with [errors](references/errors.md).
+6. Verify. After assignment, the user opens `GET /pdf-studio/preview/:collection/:id` while signed in (HTML, no Gotenberg), then previews or downloads the PDF in Studio (needs Gotenberg). A template that prints translated fields offers a language selector in the preview dialog and the sidebar. Check the watermark, header overlap, page breaks and fonts in the PDF: the HTML preview does not show them. Try a record with empty values and empty lists. On failure, use the returned code with [errors](references/errors.md).
 
 ## Output Contract
 
