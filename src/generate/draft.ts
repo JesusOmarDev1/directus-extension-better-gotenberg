@@ -111,8 +111,10 @@ export async function previewDraft(draft: Draft, id: string, page: number, depen
 
 	return withConversionSlot(dependencies.signal, () =>
 		rasterizePage(bytes, page, { signal: dependencies.signal }).catch((error: unknown) => {
-			// Corrupt or encrypted bytes from the engine.
-			throw engineFailed(`The PDF could not be read: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}.`);
+			if (dependencies.signal?.aborted) throw error;
+
+			// Corrupt or encrypted bytes from the engine, or a page too complex to draw in time.
+			throw engineFailed(`The page could not be drawn: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}.`);
 		}),
 	);
 }

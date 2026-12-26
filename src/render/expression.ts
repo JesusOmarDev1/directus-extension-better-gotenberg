@@ -307,7 +307,7 @@ function evaluate(
 			// In a filter there is no total around: the caller resolves the row.
 			if (row === null) return read(resolve({ scope: 'row', segments: expression.segments }));
 
-			return read(readRow(row.value, expression.segments, (why) => fail(`field not available${why}`)));
+			return read(readRow(row.value, expression.segments, () => fail('field not available')));
 		}
 
 		case 'negate': {
@@ -340,16 +340,12 @@ function evaluate(
 	}
 }
 
-export const THROUGH_LIST = 'a path cannot go through a list';
-
-function readRow(row: unknown, segments: string[], unavailable: (why: string) => TemplateError): unknown {
+function readRow(row: unknown, segments: string[], unavailable: () => TemplateError): unknown {
 	let value = row;
 
 	for (const segment of segments) {
 		value = memberOf(value, segment);
-		if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) {
-			throw unavailable(Array.isArray(value) && !/^\d+$/.test(segment) ? `: ${THROUGH_LIST}` : '');
-		}
+		if (value === null || typeof value !== 'object' || !Object.hasOwn(value, segment)) throw unavailable();
 
 		value = (value as Record<string, unknown>)[segment];
 	}
@@ -367,7 +363,7 @@ function total(node: Aggregate, resolve: Resolve, position: TemplatePosition): R
 
 	if (where !== null) {
 		rows = rows.filter(({ value, index }) => {
-			const unavailable = (why: string) => new TemplateError(TEMPLATE_VALUE, `field not available${why} in row ${index}`, position);
+			const unavailable = () => new TemplateError(TEMPLATE_VALUE, `field not available in row ${index}`, position);
 			const read = (path: ValuePath) => (path.scope === 'row' ? readRow(value, path.segments, unavailable) : resolve(path));
 
 			return evaluateCondition(where, read, position);

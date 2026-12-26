@@ -140,10 +140,10 @@ test('S6: structural mistakes are rejected before any record is read', () => {
 	}
 });
 
-test('S7: an unknown marker in a condition is named by its whole marker', () => {
+test('S6: a rejected condition reports its marker without author text', () => {
 	assert.throws(
 		() => validateTemplate('<p>\n{{#if $secret == oops}}x{{/if}}'),
-		(error) => error.line === 2 && error.column === 1 && error.message === 'unknown marker "#if $secret == oops"',
+		(error) => error.line === 2 && error.column === 1 && !/secret|oops/.test(error.message),
 	);
 });
 

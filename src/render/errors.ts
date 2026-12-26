@@ -14,9 +14,9 @@ export type TemplatePosition = { line: number; column: number };
 /**
  * A renderer diagnostic.
  *
- * The message is deliberately neutral: it never echoes stored HTML or a value. It gives
- * the marker position and, where it applies, the source block number, both as numbers.
- * The one author text repeated is an unknown marker itself, quoted and cut.
+ * The message is deliberately neutral: it never echoes author template text, stored
+ * HTML or a field path. Only the marker position and, where it applies, the source
+ * block number are exposed, both as numbers.
  */
 export class TemplateError extends PdfStudioError {
 	readonly line: number | null = null;

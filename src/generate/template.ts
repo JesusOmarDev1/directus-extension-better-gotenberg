@@ -165,11 +165,16 @@ function assertRenderable(
 
 			const { line, column, message: detail } = error;
 
-			throw templateInvalid((locale) => {
+			const invalid = templateInvalid((locale) => {
 				const position = line == null ? '' : t(locale, 'template.position', { line, column: column ?? 0 });
 
 				return t(locale, 'template.unrenderable', { id, field: where, detail, position });
 			});
+
+			// The MCP tools quote their caller's draft at this position.
+			invalid.cause = error;
+
+			throw invalid;
 		}
 
 		throw error;

@@ -34,10 +34,30 @@ async function draftOf(args: Record<string, unknown>, { data }: McpContext) {
 	return { draft: { ...args, theme } as unknown as Draft, chosen };
 }
 
-function problemsAnswer(problems: unknown[], context: McpContext) {
+/** The most characters of a marker an answer quotes. */
+const MAX_QUOTE = 60;
+
+/**
+ * The marker at a position of the draft, quoted. The renderer's own messages never repeat
+ * template text, because people who only generate PDFs read them; here it is the caller's draft.
+ */
+function markerAt(body: string, line: number, column: number): string {
+	const rest = body.split('\n').slice(line - 1).join('\n').slice(column - 1);
+	const end = rest.indexOf('}}');
+	const marker = end === -1 ? rest : rest.slice(0, end + 2);
+	const quoted = JSON.stringify(marker.length > MAX_QUOTE ? `${marker.slice(0, MAX_QUOTE)}…` : marker);
+
+	return `, at ${quoted}${/^\{\{\s*(?:count|sum|avg|min|max)\b/.test(marker) ? TOTAL_FORMS : ''}`;
+}
+
+const TOTAL_FORMS = '. Totals: {{count $list}}, {{count($list where(…))}}, {{sum($list, field)}}; the path cannot go through a second list';
+
+function problemsAnswer(problems: unknown[], context: McpContext, body: string) {
 	const lines = problems.map((problem) => {
 		const cause = (problem as { cause?: { line?: unknown; column?: unknown } }).cause;
-		const at = typeof cause?.line === 'number' ? ` (body line ${cause.line}, column ${cause.column})` : '';
+		const at = typeof cause?.line === 'number'
+			? ` (body line ${cause.line}, column ${cause.column}${markerAt(body, cause.line, Number(cause.column))})`
+			: '';
 
 		return `- ${context.describeError(problem)}${at}`;
 	});
@@ -60,7 +80,7 @@ export const validateTemplateTool: McpTool = {
 		const unknown = (await context.data.describeFields(draft.collection)) === null ? [requestInvalid('request.invalid.mcp_collection')] : [];
 		const problems = [...unknown, ...(await checkDraft(draft, record, context))];
 
-		if (problems.length > 0) return problemsAnswer(problems, context);
+		if (problems.length > 0) return problemsAnswer(problems, context, draft.body);
 
 		return textAnswer(record === null
 			? `OK for syntax, theme and CSS (${chosen}). Fields were NOT checked: there is no record of that collection you can read.`
@@ -98,7 +118,7 @@ export const previewTemplate: McpTool = {
 			const problems = await checkDraft(draft, record, context);
 
 			// The check stops before the engine, so an engine failure is not among them.
-			return problemsAnswer(problems.length > 0 ? problems : [error], context);
+			return problemsAnswer(problems.length > 0 ? problems : [error], context, draft.body);
 		}
 
 		if (preview.png === null) throw requestInvalid('request.invalid.mcp_page', { pages: preview.pages });

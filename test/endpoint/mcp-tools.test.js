@@ -356,9 +356,22 @@ test('S7: validate_template reports code, message and position, body and CSS bot
 
 	assert.match(missing.text, /PDF_STUDIO_FIELD_UNAVAILABLE.*line 2/s);
 	// A hidden field and one that does not exist answer alike.
-	assert.equal(missing.text, typo.text);
+	assert.equal(missing.text.replace('$margin', '$typo'), typo.text);
 	assert.match((await tool('validate_template', draft('{{ $customer.iban }}'))).text, /PDF_STUDIO_FIELD_UNAVAILABLE/);
 	assert.match((await tool('validate_template', draft('x', { theme: 99 }))).text, /PDF_STUDIO_THEME_UNAVAILABLE/);
+});
+
+test('S7: a problem quotes the marker of the draft it is about, bounded, and the forms of a total', async () => {
+	const { text } = await tool('validate_template', draft('<p>\n{{count $lines where(qty > 1)}}</p>'));
+
+	assert.match(text, /line 2, column 1, at "\{\{count \$lines where\(qty > 1\)\}\}"/);
+	assert.ok(text.includes('{{count($list where(…))}}') && text.includes('cannot go through a second list'), text);
+
+	const long = await tool('validate_template', draft(`{{ <b>\n${'x'.repeat(500)} }}`));
+
+	assert.match(long.text, /at "\{\{ <b>\\nx+…"/);
+	assert.ok(long.text.length < 400, long.text);
+	assert.doesNotMatch(long.text, /Totals:/);
 });
 
 test('S7: a draft cannot reach remote resources, local files or other people\'s files', async () => {

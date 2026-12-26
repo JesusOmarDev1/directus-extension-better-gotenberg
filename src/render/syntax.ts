@@ -147,8 +147,6 @@ export function parseTemplate(source: string): TemplateNode[] {
 	const nodes: TemplateNode[] = [];
 	const stack: Frame[] = [];
 	let blockCount = 0;
-	// The marker being read, for the error that names it.
-	let reading = '';
 	let current = nodes;
 	let cursor = 0;
 	let textStart = 0;
@@ -374,18 +372,18 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (text === ITEM || text.startsWith(`${ITEM}.`)) {
 			requireItem(position);
 
-			return { scope: 'item', segments: readSegments(text.slice(ITEM.length), true, () => unknownMarker(reading, position)) };
+			return { scope: 'item', segments: readSegments(text.slice(ITEM.length), true, position) };
 		}
 
 		if (text.startsWith('$')) {
-			const segments = readSegments(text.slice(1), false, () => unknownMarker(reading, position));
+			const segments = readSegments(text.slice(1), false, position);
 
 			if (segments.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'field marker without a name', position);
 
 			return { scope: 'root', segments };
 		}
 
-		throw unknownMarker(reading, position);
+		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	};
 
 	const requireOutsideStyle = (what: string, position: TemplatePosition): void => {
@@ -438,8 +436,6 @@ export function parseTemplate(source: string): TemplateNode[] {
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
 		const position = positionAt(offset);
-
-		reading = marker;
 
 		if (marker === '') throw new TemplateError(TEMPLATE_SYNTAX, 'empty marker', position);
 
@@ -521,11 +517,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			return;
 		}
 
-		if (call?.[2] !== undefined) {
-			const total = /^(?:sum|avg|min|max)$/.test(call[1]) ? `; write it as {{${call[1]}($list, field)}}` : '';
-
-			throw new TemplateError(TEMPLATE_SYNTAX, `unknown helper${total}`, position);
-		}
+		if (call?.[2] !== undefined) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown helper', position);
 
 		current.push({
 			kind: 'value',
@@ -675,31 +667,18 @@ function readSortKeys(source: string, position: TemplatePosition): SortKey[] {
 	});
 }
 
-/** The most characters of a marker a diagnostic repeats. */
-const MAX_ECHO = 60;
-
-/** Quoted and cut, so author text cannot add lines, markup or size to a message. */
-function unknownMarker(marker: string, position: TemplatePosition): TemplateError {
-	const cut = marker.length > MAX_ECHO ? `${marker.slice(0, MAX_ECHO)}…` : marker;
-	const named = JSON.stringify(cut).replaceAll('<', '\\u003c');
-	// A total with a filter needs its parentheses.
-	const hint = /^count\s+[\s\S]*\bwhere\s*\(/.test(marker) ? '; write it as {{count($list where(…))}}' : '';
-
-	return new TemplateError(TEMPLATE_SYNTAX, `unknown marker ${named}${hint}`, position);
-}
-
-function readSegments(rest: string, dotted: boolean, unknown: () => TemplateError): string[] {
+function readSegments(rest: string, dotted: boolean, position: TemplatePosition): string[] {
 	if (rest === '') return [];
 
 	if (dotted) {
-		if (!rest.startsWith('.')) throw unknown();
+		if (!rest.startsWith('.')) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 		rest = rest.slice(1);
 	}
 
 	const segments = rest.split('.');
 
 	for (const segment of segments) {
-		if (!SEGMENT.test(segment)) throw unknown();
+		if (!SEGMENT.test(segment)) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	}
 
 	return segments;

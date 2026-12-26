@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('../..', import.meta.url));
+/** One empty page; PDFium rebuilds the missing cross-reference table. */
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
 const cli = join(root, 'node_modules', '@directus', 'extensions-sdk', 'cli.js');
 
 test('S8: the built API bundle loads without unresolved relative requires', async () => {
@@ -34,6 +36,15 @@ test('S8: the built API bundle loads without unresolved relative requires', asyn
 		const loaded = await import(pathToFileURL(output).href);
 		assert.equal(loaded.default?.id, 'pdf-studio', 'the endpoint entry registers without a module load error');
 		assert.equal(typeof loaded.default?.handler, 'function', 'the endpoint keeps its handler');
+
+		// A preview draws in a worker thread that runs the built chunk itself, with the wasm beside it.
+		const chunks = join(directory, 'api-chunks');
+		const chunk = (await readdir(chunks)).find((name) => name.startsWith('raster-'));
+		const { rasterizePage } = await import(pathToFileURL(join(chunks, chunk)).href);
+		const drawn = await rasterizePage(new TextEncoder().encode(PDF), 1);
+
+		assert.equal(drawn.pages, 1);
+		assert.equal(drawn.png.subarray(1, 4).toString(), 'PNG');
 
 		const notices = await readFile(join(directory, 'THIRD-PARTY-NOTICES.md'), 'utf8');
 

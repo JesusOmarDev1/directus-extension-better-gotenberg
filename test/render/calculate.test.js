@@ -211,13 +211,3 @@ test('S9: the calculations of the syntax page render as published', () => {
 		'MX$21.00;MX$0.30;', '120.50', 'large', 'MX$21.30', '2', '2.5 0.1 10.5', '39.5',
 	]);
 });
-
-test('S7: a total that reads through a list says so', () => {
-	const record = { lines: [{ qty: 1, taxes: [{ amount: 2 }] }] };
-	const list = 'field not available: a path cannot go through a list';
-
-	unusable('{{sum($lines, taxes.amount)}}', record, `${list} in row 1`);
-	unusable('{{count $lines.taxes}}', record, list);
-	unusable('{{sum($lines, taxes)}}', { lines: [{ qty: 1 }] }, 'field not available in row 1');
-	assert.equal(render('{{#each $lines}}{{sum(@item.taxes, amount)}}{{/each}}', record), '2');
-});
