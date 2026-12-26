@@ -896,3 +896,22 @@ test('S9: two concurrent initializations on one database both finish ready and s
 	assert.equal(directus.state.items.pdf_themes.length, THEME_SEEDS.length);
 	assert.equal(directus.state.items.pdf_settings.length, 1);
 });
+
+test('S3: an existing pdf_settings gains the MCP switch, off, with no data change', async () => {
+	resetReadiness();
+
+	const state = installedState();
+
+	delete state.collections.pdf_settings.fields.mcp_enabled;
+	state.items.pdf_settings = [{ id: 1, gotenberg_url: 'http://gotenberg:3000' }];
+
+	const before = structuredClone(state.items.pdf_settings);
+	const directus = fakeDirectus(state);
+	const writes = [];
+
+	await runInitialization(directus.port({ writes }));
+
+	assert.deepEqual(writes.map((write) => `${write.kind}:${write.collection}.${write.field}`), ['createField:pdf_settings.mcp_enabled']);
+	assert.equal(directus.state.collections.pdf_settings.fields.mcp_enabled.type, 'boolean');
+	assert.deepEqual(directus.state.items.pdf_settings, before);
+});

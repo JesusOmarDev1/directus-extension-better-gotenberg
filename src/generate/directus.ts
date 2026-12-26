@@ -2,7 +2,7 @@ import { narrowedPasses, unreadablePasses } from '../shared/passes.ts';
 import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { Choice, FieldChoices, TemplateReads } from '../render/index.ts';
-import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow, TranslationField } from './types.ts';
+import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, TemplateListing, ThemeRow, TranslationField } from './types.ts';
 
 /**
  * The only module that turns a host context into a `DataPort`.
@@ -189,6 +189,49 @@ export function createDataPort(context: DataContext): DataPort {
 				optimize_passes: narrowedPasses(record.optimize_passes),
 				// Narrowing turns an unreadable value into null, so that fact is kept beside it.
 				...(unreadablePasses(record.optimize_passes) && { unreadable_passes: true as const }),
+				...(record.mcp_enabled === true && { mcp_enabled: true as const }),
+			};
+		},
+
+		async listTemplates(): Promise<TemplateListing> {
+			// An absent identity would read as the system user (S7).
+			if (context.accountability === null || context.accountability === undefined) return { templates: [], themes: [] };
+
+			// `null` when the requester may not read the collection at all.
+			const readAll = async (collection: string): Promise<Record<string, unknown>[] | null> => {
+				try {
+					return (await (await items(collection)).readByQuery({ fields: ['*'], limit: -1 })) as Record<string, unknown>[];
+				} catch (error) {
+					if (!isForbidden(error)) throw error;
+
+					return null;
+				}
+			};
+			const [templates, themes, collections] = await Promise.all([
+				readAll(TEMPLATES),
+				readAll(THEMES),
+				readAll('directus_collections'),
+			]);
+			const named = (themes ?? []).map((row) => ({ id: row.id as number, name: text(row.name) }));
+			const assigned = collections?.map((row) => ({ name: String(row.collection), template: collectionTemplateId(row) }));
+
+			return {
+				templates: (templates ?? []).map((row) => {
+					const theme = row.theme as number | null | undefined;
+
+					return {
+						id: row.id as number,
+						name: text(row.name),
+						language: text(row.pdf_language),
+						theme: theme === null || theme === undefined
+							? null
+							: { id: theme, name: named.find(({ id }) => id === theme)?.name ?? null },
+						...(assigned && {
+							collections: assigned.filter(({ template }) => template === Number(row.id)).map(({ name }) => name),
+						}),
+					};
+				}),
+				themes: named,
 			};
 		},
 

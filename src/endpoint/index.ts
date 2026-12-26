@@ -1,6 +1,7 @@
 import { PdfStudioError } from '../shared/errors.ts';
 import { defineEndpoint } from '@directus/extensions-sdk';
 
+import { mountMcp } from './mcp/route.ts';
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
 import { createAccountableDataPort } from '../generate/accountable.ts';
@@ -30,7 +31,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * already resolved for the request. No content role needs a permission over
  * `directus_flows` (L7, L8).
  *
- * Four routes, one response shape each:
+ * Five routes, one response shape each:
  *
  * | Route                                  | Answer                                        |
  * | -------------------------------------- | --------------------------------------------- |
@@ -38,6 +39,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
  * | `GET /languages/:collection`            | `application/json`, the selector's languages.  |
+ * | `POST /mcp`                             | `application/json`, the MCP server.            |
  *
  * `?template=<id>` may only repeat the template assigned to the record's collection in
  * its configuration, and only as one integer id; a repeated, structured or non-integer
@@ -65,6 +67,8 @@ export type EndpointContext = {
 	database: unknown;
 	getSchema(options?: { bypassCache?: boolean }): Promise<unknown>;
 	logger?: unknown;
+	/** The host environment; `PUBLIC_URL` is read for the MCP origin check. */
+	env?: Record<string, unknown>;
 };
 
 /** Ports a test may replace; production builds them from the host. */
@@ -126,6 +130,14 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			accountability,
 		);
 	};
+
+	mountMcp(router, {
+		requesterFor,
+		dataFor,
+		publicUrl: context.env?.PUBLIC_URL,
+		log,
+		fail: (response, error, locale) => fail(response, error, locale, log),
+	});
 
 	router.get('/preview/:collection/:id', async (request: Request & RequestLike, response: Response) => {
 		const requester = requesterFor(request);

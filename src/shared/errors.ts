@@ -53,6 +53,8 @@ export const ERROR_CODES = {
 	PDF_STUDIO_ENGINE_BUSY: { status: 503, kind: 'busy', retry: true, copyMessage: true },
 	PDF_STUDIO_TEMPLATE_SYNTAX: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },
 	PDF_STUDIO_TEMPLATE_VALUE: { status: 500, kind: 'template', target: 'template', retry: false, copyMessage: false },
+	PDF_STUDIO_MCP_OFF: { status: 403, kind: 'other', retry: false, copyMessage: true },
+	PDF_STUDIO_MCP_REFUSED: { status: 403, kind: 'other', retry: false, copyMessage: true },
 	PDF_STUDIO_INTERNAL_ERROR: { status: 500, kind: 'other', retry: true, copyMessage: true },
 } as const satisfies Record<string, ErrorCodeRecord>;
 

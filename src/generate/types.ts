@@ -58,6 +58,21 @@ export type SettingsRow = {
 	optimize_passes?: OptimizePasses | string[] | null;
 	/** Set when the stored passes could not be read, so every pass runs (S19). */
 	unreadable_passes?: true;
+	/** The MCP server switch; absent means off (S3). */
+	mcp_enabled?: true;
+};
+
+/** What the requester can read of the templates and themes (S9). */
+export type TemplateListing = {
+	templates: {
+		id: string | number;
+		name: string | null;
+		language: string | null;
+		theme: { id: string | number; name: string | null } | null;
+		/** Collections assigned to it; absent when the requester cannot read collection configuration. */
+		collections?: string[];
+	}[];
+	themes: { id: string | number; name: string | null }[];
 };
 
 /** A Directus translations field a template reads through, as the schema describes it. */
@@ -118,6 +133,8 @@ export type ImageSize = { width: number | null; height: number | null };
  */
 export type DataPort = {
 	readSettings(): Promise<SettingsRow | null>;
+	/** Always under the requester's accountability; what is forbidden is absent. */
+	listTemplates(): Promise<TemplateListing>;
 	/**
 	 * The collection's explicit template assignment, read as administrator-owned
 	 * configuration: the assigned id is returned, never the rest of the metadata.

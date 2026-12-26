@@ -260,6 +260,34 @@ body are those of a normal answer, and the stored value is never sent. Cross-ori
 read the header only if Directus lists it in `CORS_EXPOSED_HEADERS`. See
 [troubleshooting](troubleshooting.md#the-studio-warns-about-the-optimization-passes).
 
+## MCP server
+
+`POST /pdf-studio/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that
+helps an AI assistant author templates. It only reads: it never creates or changes anything. To
+save a template, the assistant uses Directus's own MCP server after you say OK.
+
+It is off by default. An administrator turns on **MCP server** in **PDF Studio Settings**; no
+restart is needed.
+
+- **URL:** `<PUBLIC_URL>/pdf-studio/mcp`, Streamable HTTP.
+- **Authentication:** the access token of a Directus user, only as `Authorization: Bearer <token>`.
+  Session cookies, `?access_token=` and the public role are refused.
+- **Permissions:** every answer is what that user may read.
+
+```sh
+claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mcp \
+  --header "Authorization: Bearer $DIRECTUS_TOKEN"
+```
+
+| Tool | Answers |
+| --- | --- |
+| `list_templates` | The templates and themes you can read: id, name, language, theme, and the collections that use each template when you can read `directus_collections` (app users can). |
+
+The server is stateless: no session and no stream, and each answer is plain JSON. It speaks the
+protocol revisions 2025-03-26 to 2026-07-28. `GET` and `DELETE` answer 405. The body limit is
+Directus's `MAX_PAYLOAD_SIZE`. A request with an `Origin` header is accepted only when it is the
+origin of `PUBLIC_URL`, which protects against DNS rebinding.
+
 ## Filenames
 
 A single-record PDF keeps the readable record suffix (`{prefix}{title}.pdf`, falling back through
@@ -280,7 +308,7 @@ Failures answer JSON in the Directus error shape:
 | --- | --- |
 | 400 | `PDF_STUDIO_REQUEST_INVALID` |
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` (no accountability at all; see below for anonymous requests) |
-| 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
+| 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE`, `PDF_STUDIO_MCP_OFF`, `PDF_STUDIO_MCP_REFUSED` |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
 | 422 | `PDF_STUDIO_PASSWORD_EMPTY` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |

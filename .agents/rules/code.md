@@ -80,6 +80,12 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the rule stated be
 does the exact decimals of template conditions and calculations. They are runtime
 `dependencies` so that the API build bundles them into `dist/api.js`.
 
+`@modelcontextprotocol/server` (pinned, Apache-2.0; brings `zod`, MIT) is the official MCP SDK
+behind `POST /pdf-studio/mcp`: it follows the protocol revisions clients use, which a hand-written
+handler would have to track. The API build loads it on first use from `dist/api-chunks/`, with
+`zod` in its own chunk so that no chunk imports `api.js` back (an extension reload re-imports only
+`api.js`).
+
 - **No new runtime dependency without a stated reason** in the commit message or pull request, and **a bundle-size check** of the built `dist/api.js` before and after.
 - **Prefer writing the small thing.** The catalog, the ZIP writer and the error class are
   in-repo because the alternative was a package for a few dozen lines.

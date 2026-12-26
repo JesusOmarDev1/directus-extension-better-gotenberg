@@ -126,6 +126,7 @@ function fakeRouter() {
 
 	return {
 		routes,
+		all() {},
 		get(path, handler) {
 			routes.set(path, handler);
 		},

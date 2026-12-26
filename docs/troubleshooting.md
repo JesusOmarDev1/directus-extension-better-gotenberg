@@ -81,6 +81,8 @@ this language contract.
 | `PDF_STUDIO_NO_RECORDS` | 400 | The generation pipeline received no record ids. Not reachable through the endpoint, which refuses an empty selection as `PDF_STUDIO_REQUEST_INVALID`. | Select at least one record. |
 | `PDF_STUDIO_REQUEST_INVALID` | 400 | The request itself is unusable: no collection in the path, no id, an `output` value other than `zip` or `merged` (or `preview` on the one-record route), a merged selection of several records of a password-protected template, a malformed or repeated `template` value (refused before any read), or a well-formed `template` value that does not match the collection's assigned template (compared only after the assigned template is authorized). | Use `/pdf-studio/preview/:collection/:id` or `/pdf-studio/document/:collection?id=…`, with `output=zip` or `output=merged` (ZIP for protected templates); omit `template` or repeat the assigned id. |
 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` | 401 | The request carries no accountability at all. An anonymous request normally has the public accountability instead, and answers `PDF_STUDIO_INVALID_CONFIGURATION` (500) unless the Public policy can read the assigned template. | Send an authenticated request: the endpoint never falls back to a system read. |
+| `PDF_STUDIO_MCP_OFF` | 403 | The [MCP server](usage.md#mcp-server) is off. Nothing else was read or run. | An administrator turns on **MCP server** in **PDF Studio Settings**. |
+| `PDF_STUDIO_MCP_REFUSED` | 403 | The MCP request came from a web origin other than `PUBLIC_URL`'s, or the token was not in the `Authorization: Bearer` header (for example a session cookie). | Configure the client to send the token as a bearer header. A browser client must be served from the `PUBLIC_URL` origin. |
 | `PDF_STUDIO_THEME_IN_USE` | 409 (theme deletion) | A theme selected for deletion is referenced by a template. | See below. |
 | `PDF_STUDIO_INTERNAL_ERROR` | 500 | An unexpected failure. The message is deliberately generic, because the real one may quote a connection string or a field value. | Read the API log: the code and the server-side error are logged there. |
 
@@ -93,6 +95,23 @@ codes as 500.
 The theme deletion hook is separate from the PDF endpoints. Its `PDF_STUDIO_THEME_IN_USE` (409)
 means the selection includes a referenced theme. The whole selection is refused. Reassign
 any references before deleting. See [theme references](permissions.md#theme-references-and-deletion). While initialization has not completed, a theme delete is refused with `PDF_STUDIO_NOT_READY` (503) instead.
+
+## The MCP client cannot connect
+
+Refusals of `POST /pdf-studio/mcp` come in this order:
+
+| Answer | Cause |
+| --- | --- |
+| 405, `Allow: POST` | Any other method. Expected when a client probes with `GET`. |
+| 403 `PDF_STUDIO_MCP_REFUSED` | A foreign `Origin`, or no bearer header (see the codes above). |
+| 503 `PDF_STUDIO_NOT_READY` | Initialization did not complete. |
+| 401 `PDF_STUDIO_UNIDENTIFIED_REQUEST` | No user: no token, or the public role. A wrong or expired token is Directus's own 401. |
+| 403 `PDF_STUDIO_MCP_OFF` | The switch is off. |
+| 400 `PDF_STUDIO_REQUEST_INVALID` | The body is not sent as `Content-Type: application/json`. |
+| 400 `INVALID_PAYLOAD` | Directus refused the body before PDF Studio: malformed JSON, or over `MAX_PAYLOAD_SIZE`. |
+| 400 JSON-RPC error `-32600` or `-32700` | Valid JSON that is not a JSON-RPC message. |
+
+A failed tool call answers inside the MCP result (`isError`) with a `PDF_STUDIO_*` code and message.
 
 ## The template logo fails
 

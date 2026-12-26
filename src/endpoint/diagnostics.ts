@@ -38,3 +38,13 @@ export function notReadyForRequester(): PdfStudioError {
 export function unidentifiedRequest(): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_UNIDENTIFIED_REQUEST', wording('request.unidentified'));
 }
+
+/** The MCP switch in `pdf_settings` is off (S3). */
+export function mcpOff(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_MCP_OFF', wording('mcp.off'));
+}
+
+/** The MCP route refuses a request a web page could have made on someone's behalf. */
+export function mcpRefused(key: 'mcp.origin' | 'mcp.bearer'): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_MCP_REFUSED', wording(key));
+}

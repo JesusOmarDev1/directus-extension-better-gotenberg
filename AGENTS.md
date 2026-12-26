@@ -88,7 +88,7 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
 | --- | --- |
 | `src/render/` | The template syntax engine. Marker parsing and HTML escaping; no I/O. |
 | `src/generate/` | The shared pipeline: template and theme loading, document composition, Gotenberg calls, ZIP and merge, naming, diagnostics. |
-| `src/endpoint/` | `GET /pdf-studio/preview/…`, `/document/…` and `/languages/…`. |
+| `src/endpoint/` | `GET /pdf-studio/preview/…`, `/document/…` and `/languages/…`; `POST /pdf-studio/mcp` (the read-only MCP server). |
 | `src/interface/` | The optional alias presentation interface: **Preview** and **Download PDF**; the template comes from the collection configuration. |
 | `src/layout/` | The collection sidebar layout: merged-PDF and ZIP downloads using the collection's assigned template. |
 | `src/hook/` | Startup initialization, readiness gate, theme-deletion guard. |
