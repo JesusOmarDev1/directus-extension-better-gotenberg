@@ -1,0 +1,123 @@
+import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
+import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
+import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
+import { loadTemplate, loadTheme } from './template.ts';
+import type { CompiledTemplate } from '../render/index.ts';
+import type { ComposedDocument } from './document.ts';
+import type { LoadedTemplate } from './template.ts';
+import type { DataPort, RecordRow } from './types.ts';
+
+/**
+ * Rendering one record with its template, for both the PDF run and the preview.
+ *
+ * The preview reads no settings and never calls the engine: it must work for a
+ * collection an editor may look at, whether or not Gotenberg is reachable.
+ */
+
+/**
+ * Compiles a template once and returns the renderer of one record: its body, header
+ * and footer, with a missing field reported against that record.
+ *
+ * `shellsFirst` renders header and footer before the body, which decides the failure
+ * a record with several broken parts reports: the preview has always answered with
+ * the shell's, the PDF run with the body's.
+ */
+export function createRecordRenderer(
+	template: LoadedTemplate,
+	options: { shellsFirst?: boolean } = {},
+): (record: RecordRow, id: string) => { renderedHtml: string; headerHtml: string | null; footerHtml: string | null } {
+	const body = compileTemplate(template.html);
+	const header = template.headerHtml === null ? null : compileTemplate(template.headerHtml);
+	const footer = template.footerHtml === null ? null : compileTemplate(template.footerHtml);
+	const logo = template.logo?.dataUri ?? null;
+
+	return (record, id) => {
+		const render = (nodes: CompiledTemplate): string => {
+			try {
+				return renderCompiledTemplate(nodes, record, { logo });
+			} catch (error) {
+				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
+			}
+		};
+		// A header or footer is optional and never blocks a run when it is empty (S10).
+		const shells = () => ({
+			headerHtml: header === null ? null : render(header),
+			footerHtml: footer === null ? null : render(footer),
+		});
+
+		if (options.shellsFirst === true) {
+			const first = shells();
+
+			return { renderedHtml: render(body), ...first };
+		}
+
+		return { renderedHtml: render(body), ...shells() };
+	};
+}
+
+/** Renders one existing record as a complete, self-contained HTML document. */
+export async function previewHtml(
+	request: { collection: string; id: string; templateId?: string | null },
+	data: DataPort,
+): Promise<string> {
+	const { collection, id } = request;
+	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const theme = await loadTheme(data, template.theme);
+	const rows = await data.readRecords(collection, [id]);
+	const record = rows[0];
+
+	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
+
+	const composed = composeDocument({
+		...createRecordRenderer(template, { shellsFirst: true })(record, id),
+		templateCss: template.css,
+		themeCss: theme?.css ?? null,
+		language: template.language,
+	});
+
+	return previewPageSheet(composed, template.css);
+}
+
+/**
+ * Sizes the preview to the real print page (S40).
+ *
+ * A browser document is responsive by default, but the PDF is not: it is whatever the
+ * `@page` rule names (A4 portrait and 12mm by default). The preview therefore wraps the
+ * flowed content in one `.pdf-studio-page` sheet with the page's own width, minimum
+ * height and padding, centered on a neutral viewer canvas like a paper viewer would.
+ * The fixed header/footer shells stay outside the sheet: their print geometry lives in
+ * `global.css`, which the browser cannot reproduce in a flowed preview anyway.
+ */
+function previewPageSheet(document: ComposedDocument, templateCss: string | null): string {
+	const sheet = pageSheetFromCss(templateCss);
+	const content = inlineStylesheets(document);
+	const style = `<style data-asset="preview-sheet.css">\n${pageSheetCss(sheet).replace(/<\/style/gi, '<\\/style')}\n</style>`;
+
+	// The composed document opens `<body>` and flows header/footer/content; the sheet wraps
+	// the flow, and the viewer rules style the html/body around it.
+	const opened = content.replace('<body>', () => `<body>\n${style}\n<div class="pdf-studio-page">`);
+	const closed = opened.replace('</body>', () => `</div>\n</body>`);
+
+	return closed;
+}
+
+/**
+ * Turns the composed document's stylesheet links into inline `style` elements.
+ *
+ * Composition addresses its stylesheets by the names the converter serves them under,
+ * which a browser cannot resolve: the preview would lose every style. The stylesheets
+ * are the ones composition already validated, and `</style` is escaped so a stylesheet
+ * cannot end the element early.
+ */
+function inlineStylesheets(document: ComposedDocument): string {
+	let html = document.html;
+
+	for (const asset of document.assets) {
+		const link = `<link rel="stylesheet" href="${asset.name}">`;
+		const style = `<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`;
+
+		html = html.replace(link, () => style);
+	}
+
+	return html;
+}

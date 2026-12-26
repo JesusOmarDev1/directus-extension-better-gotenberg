@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from '../../src/generate/gotenberg.ts';
 import { createHttpPort } from '../../src/generate/http.ts';
 import { loadFonts } from '../../src/generate/fonts.ts';
-import { encoder, fakeFontTree, fakeHttp, filenames, partText, pdfBytes } from './support.js';
+import { encoder, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, inLocale } from './support.js';
 
 const PARTS = {
 	html: '<!DOCTYPE html>\n<html>\n<head>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n',
@@ -83,8 +83,8 @@ test('S14: the engine URL diagnostics follow the requester locale', () => {
 
 	for (const { invalid, english, spanish } of cases) {
 		const plain = thrown(() => resolveBaseUrl(invalid));
-		const mexican = thrown(() => resolveBaseUrl(invalid, 'es-MX'));
-		const unknown = thrown(() => resolveBaseUrl(invalid, 'fr-FR'));
+		const mexican = inLocale(thrown(() => resolveBaseUrl(invalid)), 'es-MX');
+		const unknown = inLocale(thrown(() => resolveBaseUrl(invalid)), 'fr-FR');
 
 		assert.equal(plain.code, 'PDF_STUDIO_INVALID_CONFIGURATION', String(invalid));
 		assert.match(plain.message, english, String(invalid));
@@ -100,8 +100,8 @@ test('S14: an engine failure follows the requester locale and keeps the engine d
 	const respond = () => answer;
 
 	const english = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1' }));
-	const spanish = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1', locale: 'es-MX' }));
-	const unknown = await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1', locale: 'zh-CN' }));
+	const spanish = inLocale(await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1' })), 'es-MX');
+	const unknown = inLocale(await rejection(() => convert(fakeHttp(respond).http, { label: 'record 1' })), 'zh-CN');
 
 	assert.equal(english.code, 'PDF_STUDIO_ENGINE_FAILED');
 	assert.match(english.message, /^Gotenberg rejected record 1: status 422\. invalid form data\. \(trace id: trace-abc123\)$/);
@@ -118,7 +118,7 @@ test('S14: a timed out conversion is reported in the requester locale', async ()
 	const { http } = fakeHttp(() => Object.assign(new Error('The operation was aborted'), { name: 'TimeoutError' }));
 
 	const english = await rejection(() => convert(http, { timeoutMs: 45000, label: 'record 1' }));
-	const spanish = await rejection(() => convert(http, { timeoutMs: 45000, label: 'record 1', locale: 'es-MX' }));
+	const spanish = inLocale(await rejection(() => convert(http, { timeoutMs: 45000, label: 'record 1' })), 'es-MX');
 
 	assert.equal(english.code, 'PDF_STUDIO_ENGINE_TIMEOUT');
 	assert.match(english.message, /^Gotenberg did not answer within 45 seconds while converting record 1\./);
@@ -489,11 +489,11 @@ test('S30: a 429 or 503 answer is a distinct retryable failure that quotes nothi
 
 	for (const status of [429, 503]) {
 		const answer = () => ({ status, ok: false, traceId: 'trace-busy', bytes: new Uint8Array(), message: 'queue full at /srv/engine' });
-		const merge = (locale) => mergePdfs({ http: fakeHttp(answer).http, baseUrl, timeoutMs: 1000, files: [{ name: '0001.pdf', bytes: pdfBytes('a') }], locale });
+		const merge = () => mergePdfs({ http: fakeHttp(answer).http, baseUrl, timeoutMs: 1000, files: [{ name: '0001.pdf', bytes: pdfBytes('a') }] });
 
-		for (const run of [(locale) => convert(fakeHttp(answer).http, { baseUrl, locale }), merge]) {
+		for (const run of [() => convert(fakeHttp(answer).http, { baseUrl }), merge]) {
 			const english = await rejection(() => run());
-			const spanish = await rejection(() => run('es-MX'));
+			const spanish = inLocale(await rejection(() => run()), 'es-MX');
 
 			assert.equal(english.code, 'PDF_STUDIO_ENGINE_BUSY', String(status));
 			assert.equal(english.message, 'The PDF generator is busy or the document took too long. No file was generated. Try again in a moment.');

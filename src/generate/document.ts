@@ -194,8 +194,6 @@ export type SharedDocumentStyles = {
 	fonts?: readonly FontFile[] | null;
 	/** A validated language tag for `<html lang>`; absent leaves the shell as it was (S29). */
 	language?: string | null;
-	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
-	locale?: string | null;
 };
 
 export type DocumentBody = {
@@ -240,7 +238,7 @@ export function createDocumentComposer(styles: SharedDocumentStyles): DocumentCo
 		// same set.
 		const names = new Set([...assets.map((asset) => asset.name), ...fonts.map((font) => font.name)]);
 		const validateReference: ReferenceValidator = (raw, where) =>
-			resolveReference(raw, names, where, styles.locale);
+			resolveReference(raw, names, where);
 
 		prepared = { assets, fonts, validateReference };
 
@@ -319,29 +317,29 @@ function asStylesheet(value: string | null | undefined): string | null {
 }
 
 /** Classifies one reference: local, embedded, remote or missing. */
-function resolveReference(raw: string, names: ReadonlySet<string>, where: string, locale?: string | null): void {
+function resolveReference(raw: string, names: ReadonlySet<string>, where: string): void {
 	const reference = raw.trim();
 
 	if (reference === '' || reference.startsWith('#')) return;
 
 	if (/^data:/i.test(reference)) {
-		assertEmbeddedImage(reference, locale);
+		assertEmbeddedImage(reference);
 
 		return;
 	}
 
-	if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('//')) throw remoteResource(where, locale);
+	if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('//')) throw remoteResource(where);
 
 	const name = reference.replace(/^\.\//, '').replace(/^\/+/, '');
 
-	if (!names.has(name)) throw assetMissing(name, where, locale);
+	if (!names.has(name)) throw assetMissing(name, where);
 }
 
 /** A `data:` image is bytes on the server, so its payload is validated before sending. */
-function assertEmbeddedImage(uri: string, locale?: string | null): void {
+function assertEmbeddedImage(uri: string): void {
 	const comma = uri.indexOf(',');
 
-	if (comma < 0) throw assetInvalid('the data: URI has no payload.', locale);
+	if (comma < 0) throw assetInvalid('the data: URI has no payload.');
 
 	const meta = uri.slice('data:'.length, comma);
 	const payload = uri.slice(comma + 1).replace(/\s+/g, '');
@@ -349,14 +347,14 @@ function assertEmbeddedImage(uri: string, locale?: string | null): void {
 	const mediaType = (rawType ?? '').trim().toLowerCase();
 	const encoded = parameters.some((parameter) => parameter.trim().toLowerCase() === 'base64');
 
-	if (!encoded) throw assetInvalid('a data: image must be base64 encoded.', locale);
+	if (!encoded) throw assetInvalid('a data: image must be base64 encoded.');
 
 	if (!ALLOWED_IMAGE_TYPES.has(mediaType)) {
-		throw assetInvalid(`the type "${mediaType === '' ? 'unknown' : mediaType}" is not allowed.`, locale);
+		throw assetInvalid(`the type "${mediaType === '' ? 'unknown' : mediaType}" is not allowed.`);
 	}
 
 	if (payload === '' || payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
-		throw assetInvalid('its base64 payload is empty or malformed.', locale);
+		throw assetInvalid('its base64 payload is empty or malformed.');
 	}
 
 	let decoded: string;
@@ -364,8 +362,8 @@ function assertEmbeddedImage(uri: string, locale?: string | null): void {
 	try {
 		decoded = atob(payload);
 	} catch {
-		throw assetInvalid('its base64 payload cannot be decoded.', locale);
+		throw assetInvalid('its base64 payload cannot be decoded.');
 	}
 
-	if (decoded === '') throw assetInvalid('its base64 payload is empty.', locale);
+	if (decoded === '') throw assetInvalid('its base64 payload is empty.');
 }

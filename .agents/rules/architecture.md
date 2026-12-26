@@ -131,11 +131,11 @@ Diagnostics are the product surface a user reads, so they are part of the contra
 1. A **stable `PDF_STUDIO_*` code** from a factory in [`src/shared/errors.ts`](../../src/shared/errors.ts)
    — a plain `PdfStudioError` subclass, not `@directus/errors`, because that import would become an
    external runtime dependency.
-2. A **status mapping** in `STATUS_BY_CODE` in [`src/endpoint/handler.ts`](../../src/endpoint/handler.ts).
-   A missing entry silently falls back to 500, so add the entry even when 500 is right; the
-   table is the contract, not the fallback.
+2. A **record** in `ERROR_CODES` in [`src/shared/errors.ts`](../../src/shared/errors.ts): status,
+   Studio kind, admin target, retry and whether its message may be copied. The endpoint and the
+   Studio derive from it.
 3. **Both locale messages**, when the text is requester-facing — a key in `enUS` and the same key
-   in `esMX`, added through the `t()` call site, not a literal in the message factory.
+   in `esMX`, added through the `wording()` call site, not a literal in the message factory.
 4. A **row in [`docs/troubleshooting.md`](../../docs/troubleshooting.md)** with the endpoint status,
    the meaning and what to do.
 

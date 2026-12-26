@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { generate } from '../../src/generate/pipeline.ts';
 import { fontConflict } from '../../src/generate/diagnostics.ts';
 import { MAX_BATCH_PDF_BYTES, MAX_BATCH_PDF_MIB, MAX_CONCURRENT_CONVERSIONS } from '../../src/shared/limits.ts';
-import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings } from './support.js';
+import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, filenames, partText, pdfBytes, settings, inLocale } from './support.js';
 
 const TEMPLATE = { id: 7, collection: 'invoices', html: '<h1>{{ $title }}</h1>', css: 'h1{}', theme: 3 };
 const THEME = { 3: { id: 3, name: 'Test', css: '' } };
@@ -488,8 +488,8 @@ test('S14: a missing collection is reported in the requester locale', async () =
 	const { data, http } = deps();
 
 	const english = await rejection(() => generate({ collection: '  ', ids: ['r1'] }, { data, http }));
-	const spanish = await rejection(() => generate({ collection: '  ', ids: ['r1'], locale: 'es-MX' }, { data, http }));
-	const unknown = await rejection(() => generate({ collection: '  ', ids: ['r1'], locale: 'pt-BR' }, { data, http }));
+	const spanish = inLocale(await rejection(() => generate({ collection: '  ', ids: ['r1'] }, { data, http })), 'es-MX');
+	const unknown = inLocale(await rejection(() => generate({ collection: '  ', ids: ['r1'] }, { data, http })), 'pt-BR');
 
 	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
 	assert.match(english.message, /No collection was given: generation needs the collection the selected records belong to\./);
@@ -505,8 +505,8 @@ test('S14: a font name conflict is reported in the requester locale', () => {
 	const first = 'fonts/lato/regular.ttf';
 	const second = 'fonts/poppins/regular.ttf';
 	const english = fontConflict('regular.ttf', first, second);
-	const spanish = fontConflict('regular.ttf', first, second, 'es-MX');
-	const unknown = fontConflict('regular.ttf', first, second, 'ja-JP');
+	const spanish = inLocale(fontConflict('regular.ttf', first, second), 'es-MX');
+	const unknown = inLocale(fontConflict('regular.ttf', first, second), 'ja-JP');
 
 	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
 	assert.match(english.message, /^Two font files are named "regular\.ttf": fonts\/lato\/regular\.ttf and fonts\/poppins\/regular\.ttf\./);
@@ -523,8 +523,8 @@ test('S14: a missing pdf_settings row is reported in the requester locale', asyn
 	const http = fakeHttp().http;
 
 	const english = await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http }));
-	const spanish = await rejection(() => generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http }));
-	const unknown = await rejection(() => generate({ collection: 'invoices', ids: ['r1'], locale: 'fr-FR' }, { data, http }));
+	const spanish = inLocale(await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http })), 'es-MX');
+	const unknown = inLocale(await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http })), 'fr-FR');
 
 	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
 	assert.equal(
@@ -548,9 +548,9 @@ test('S14: a font conflict found during generation follows the requester locale'
 	const english = await rejection(() =>
 		generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts: conflicting() }),
 	);
-	const spanish = await rejection(() =>
-		generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http, fonts: conflicting() }),
-	);
+	const spanish = inLocale(await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'] }, { data, http, fonts: conflicting() }),
+	), 'es-MX');
 
 	assert.equal(english.code, 'PDF_STUDIO_FONT_CONFLICT');
 	assert.match(english.message, /^Two font files are named "regular\.ttf": fonts\/lato\/regular\.ttf and fonts\/poppins\/regular\.ttf\./);
@@ -572,12 +572,12 @@ test('S14: an engine failure follows the requester locale and quotes the engine 
 	});
 
 	const english = await rejection(() => generate({ collection: 'invoices', ids: ['r1'] }, { data, http: transport.http }));
-	const spanish = await rejection(() =>
-		generate({ collection: 'invoices', ids: ['r1'], locale: 'es-MX' }, { data, http: transport.http }),
-	);
-	const unknown = await rejection(() =>
-		generate({ collection: 'invoices', ids: ['r1'], locale: 'sv-SE' }, { data, http: transport.http }),
-	);
+	const spanish = inLocale(await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'] }, { data, http: transport.http }),
+	), 'es-MX');
+	const unknown = inLocale(await rejection(() =>
+		generate({ collection: 'invoices', ids: ['r1'] }, { data, http: transport.http }),
+	), 'sv-SE');
 
 	assert.equal(english.code, 'PDF_STUDIO_ENGINE_FAILED');
 	assert.match(english.message, /^Gotenberg rejected record r1: status 500\. chromium crashed\. \(trace id: trace-9\)$/);
@@ -802,9 +802,9 @@ test('S1: a multi-record run refuses more than 128 MiB of converted PDFs with a 
 			config: { records },
 			transport: fakeHttp(() => ({ bytes: sizedPdf(half) })),
 		});
-		const error = await rejection(() =>
-			generate({ collection: 'invoices', ids: ['r1', 'r2'], ...(locale === undefined ? {} : { locale }) }, { data, http }),
-		);
+		const error = inLocale(await rejection(() =>
+			generate({ collection: 'invoices', ids: ['r1', 'r2'] }, { data, http }),
+		), locale);
 
 		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE');
 		assert.match(error.message, new RegExp(`${MAX_BATCH_PDF_MIB} MiB`));
@@ -1048,12 +1048,12 @@ test('S1: the 128 MiB multi-record PDF budget is inclusive, localized, enforced 
 		[undefined, 'zip', english],
 	]) {
 		const over = harness({ records }, () => ({ bytes: bytesPdf(half + 1) }));
-		const error = await rejection(() =>
+		const error = inLocale(await rejection(() =>
 			generate(
-				{ collection: 'invoices', ids: ['r1', 'r2'], output, ...(locale === undefined ? {} : { locale }) },
+				{ collection: 'invoices', ids: ['r1', 'r2'], output },
 				{ data: over.data, http: over.http },
 			),
-		);
+		), locale);
 
 		assert.equal(error.code, 'PDF_STUDIO_BATCH_TOO_LARGE', String(output));
 		assert.equal(error.message, expected, 'the localized batch-size diagnostic is exact');

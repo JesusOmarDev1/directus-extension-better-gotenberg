@@ -10,11 +10,11 @@ export function createSlots(maxActive: number, maxQueued: number, cause: string)
 	let active = 0;
 	const waiting: (() => void)[] = [];
 
-	return async function withSlot<T>(locale: string | null | undefined, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+	return async function withSlot<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
 		if (signal?.aborted) throw abortError();
 
 		if (active >= maxActive) {
-			if (waiting.length >= maxQueued) throw engineBusy(cause, locale);
+			if (waiting.length >= maxQueued) throw engineBusy(cause);
 
 			// The finishing run hands its slot over, so `active` does not change.
 			await new Promise<void>((resolve, reject) => {

@@ -1,4 +1,4 @@
-import { OPTIMIZE_PASSES } from '../passes.ts';
+import { OPTIMIZE_PASSES, SEEDED_PASSES } from '../passes.ts';
 import { LANGUAGE_TAG_PATTERN, parsePdfSettings } from '../validation.ts';
 import { assertPresetSeeds } from './preset-css.ts';
 import type { DesiredField, DesiredRelation, DesiredSchema, SeedRow, ThemeSeed, TranslationSeed } from './types.ts';
@@ -1175,7 +1175,7 @@ export const SETTINGS_SEED: SeedRow = {
 	timeout_seconds: 30,
 	color_mode: 'color',
 	optimize: true,
-	optimize_passes: ['object_streams', 'dedup', 'compress_streams'],
+	optimize_passes: [...SEEDED_PASSES],
 };
 
 parsePdfSettings(SETTINGS_SEED);

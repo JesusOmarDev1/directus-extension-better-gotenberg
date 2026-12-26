@@ -1,20 +1,19 @@
-import { activePasses } from '../shared/passes.ts';
-import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
+import { optimizeStage } from '../shared/passes.ts';
 import { invalidConfiguration } from '../shared/errors.ts';
 import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS, MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS } from '../shared/limits.ts';
-import { t } from '../shared/i18n/index.ts';
+import { wording } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
-import { batchTooLarge, batchTooLargePdf, fieldUnavailable, noRecords, recordUnreadable } from './diagnostics.ts';
+import { batchTooLarge, batchTooLargePdf, noRecords, recordUnreadable } from './diagnostics.ts';
 import { createDocumentComposer } from './document.ts';
 import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
 import { abortError, createSlots } from './slots.ts';
+import { createRecordRenderer } from './record.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
 import type { FsPort } from './fonts.ts';
-import type { CompiledTemplate } from '../render/index.ts';
 import type { DataPort, GenerateResult, RecordRow } from './types.ts';
 import type { HttpPort } from './gotenberg.ts';
 
@@ -39,8 +38,6 @@ export type GenerateRequest = {
 	output?: 'zip' | 'merged' | string | null;
 	/** The operator's filename suffix override. */
 	filenameSuffix?: string | null;
-	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
-	locale?: string | null;
 };
 
 export type GenerateDependencies = {
@@ -65,18 +62,17 @@ export type FontsDependencies = {
 const withConversionSlot = createSlots(MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS, 'conversion queue full');
 
 export async function generate(request: GenerateRequest, dependencies: GenerateDependencies): Promise<GenerateResult> {
-	const locale = request.locale;
 	const collection = request.collection.trim();
 
-	if (collection === '') throw invalidConfiguration(t(locale, 'collection.absent'));
+	if (collection === '') throw invalidConfiguration(wording('collection.absent'));
 
 	const ids = uniqueIds(request.ids);
 
-	if (ids.length === 0) throw noRecords(locale);
+	if (ids.length === 0) throw noRecords();
 
 	const row = await dependencies.data.readSettings();
 
-	if (row === null) throw invalidConfiguration(t(locale, 'settings.row_missing'));
+	if (row === null) throw invalidConfiguration(wording('settings.row_missing'));
 
 	// The row is untyped at the boundary, so it is parsed before a single value is used
 	// (S12); a malformed setting is reported by field instead of reaching the engine.
@@ -84,23 +80,23 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const batchLimit = settings.batch_size ?? MAX_BATCH_RECORDS;
 
 	if (ids.length > batchLimit) {
-		throw batchTooLarge(ids.length, batchLimit, locale);
+		throw batchTooLarge(ids.length, batchLimit);
 	}
 
-	const baseUrl = resolveBaseUrl(settings.gotenberg_url, locale);
+	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
 	// The engine stages the validated settings ask for (S34). Default settings ask for
 	// none, so every request stays exactly what it was before the settings existed.
 	const settingsStages = qualityStages(settings);
 	const conversionStages = settingsStages.length === 0 ? undefined : JSON.stringify(settingsStages);
 
-	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId, locale });
-	const theme = await loadTheme(dependencies.data, template.theme, locale);
+	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
+	const theme = await loadTheme(dependencies.data, template.theme);
 
 	const rows = await dependencies.data.readRecords(collection, ids);
 	const missing = ids.filter((id, index) => rows[index] === null || rows[index] === undefined);
 
-	if (missing.length > 0) throw recordUnreadable(ids.length, missing, locale);
+	if (missing.length > 0) throw recordUnreadable(ids.length, missing);
 
 	const records = rows.map((row) => row as RecordRow);
 
@@ -108,35 +104,15 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// the same parts, and the directory is not scanned again per record.
 	const fonts = dependencies.fonts === undefined || dependencies.fonts === null
 		? []
-		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root, locale });
+		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root });
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
-	const compiled: { body: CompiledTemplate; header: CompiledTemplate | null; footer: CompiledTemplate | null } = {
-		body: compileTemplate(template.html),
-		header: template.headerHtml === null ? null : compileTemplate(template.headerHtml),
-		footer: template.footerHtml === null ? null : compileTemplate(template.footerHtml),
-	};
-
-	const logo = template.logo?.dataUri ?? null;
-
+	const renderRecord = createRecordRenderer(template);
 	const rendered = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
-		const render = (nodes: CompiledTemplate): string => {
-			try {
-				return renderCompiledTemplate(nodes, record, { logo });
-			} catch (error) {
-				throw fieldUnavailable(recordIdentifier, error instanceof Error ? error : new Error(String(error)), locale);
-			}
-		};
 
-		return {
-			label: `record ${recordIdentifier}`,
-			renderedHtml: render(compiled.body),
-			// A header or footer is optional and never blocks a run when it is empty (S10).
-			headerHtml: compiled.header === null ? null : render(compiled.header),
-			footerHtml: compiled.footer === null ? null : render(compiled.footer),
-		};
+		return { label: `record ${recordIdentifier}`, ...renderRecord(record, recordIdentifier) };
 	});
 
 	const themeCss = theme?.css ?? null;
@@ -150,7 +126,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			...rendered.flatMap((part) => [part.renderedHtml, part.headerHtml, part.footerHtml]),
 		]),
 		language: template.language,
-		locale,
 	});
 
 	const documents = rendered.map(({ label, ...body }, index) => ({
@@ -175,7 +150,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				tagged: template.tagged,
 				bookmarks: template.bookmarks,
 				label: document.label,
-				locale,
 				signal,
 			});
 
@@ -191,13 +165,12 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			if (multiRecord) {
 				accumulatedPdfBytes += bytes.byteLength;
 
-				if (accumulatedPdfBytes > MAX_BATCH_PDF_BYTES) throw batchTooLargePdf(locale);
+				if (accumulatedPdfBytes > MAX_BATCH_PDF_BYTES) throw batchTooLargePdf();
 			}
 
 			return bytes;
 		},
 		dependencies.signal,
-		locale,
 	);
 	const files: { name: string; bytes: Uint8Array }[] = documents.map((document, index) => ({
 		name: document.name,
@@ -226,7 +199,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			files,
 			// The merge stage first, then the same settings stages (S34).
 			stages: JSON.stringify([{ op: 'merge' }, ...settingsStages]),
-			locale,
 			signal: dependencies.signal,
 		});
 
@@ -250,8 +222,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
  * The engine stages the validated settings ask for (S34).
  *
  * Only what the settings name is sent: `convert-colors` for a `color_mode` other than
- * "color", and `optimize` for `optimize: true`, with its five passes read through
- * `activePasses`. A default row yields an empty list, so the engine request carries no
+ * "color", and `optimize` for `optimize: true`, with the passes `shared/passes.ts`
+ * reads from the row. A default row yields an empty list, so the engine request carries no
  * stage field at all.
  */
 function qualityStages(settings: PdfSettings): EngineStage[] {
@@ -259,18 +231,7 @@ function qualityStages(settings: PdfSettings): EngineStage[] {
 
 	if (settings.color_mode && settings.color_mode !== 'color') stages.push({ op: 'convert-colors', target: settings.color_mode });
 
-	if (settings.optimize === true) {
-		const passes = new Set(activePasses(settings.optimize_passes));
-
-		stages.push({
-			op: 'optimize',
-			objectStreams: passes.has('object_streams'),
-			dedup: passes.has('dedup'),
-			recompressImages: passes.has('recompress_images'),
-			compressStreams: passes.has('compress_streams'),
-			subsetFonts: passes.has('subset_fonts'),
-		});
-	}
+	if (settings.optimize === true) stages.push(optimizeStage(settings.optimize_passes));
 
 	return stages;
 }
@@ -299,7 +260,6 @@ async function convertDocuments<T>(
 	documents: readonly T[],
 	convert: (document: T, signal: AbortSignal) => Promise<Uint8Array>,
 	signal?: AbortSignal,
-	locale?: string | null,
 ): Promise<Uint8Array[]> {
 	const results = new Array<Uint8Array>(documents.length);
 	const state: { failed: boolean; error: unknown } = { failed: false, error: undefined };
@@ -320,7 +280,7 @@ async function convertDocuments<T>(
 			if (index >= documents.length) return;
 
 			try {
-				results[index] = await withConversionSlot(locale, cancellation.signal, () =>
+				results[index] = await withConversionSlot(cancellation.signal, () =>
 					convert(documents[index] as T, cancellation.signal));
 			} catch (error) {
 				if (!state.failed) {

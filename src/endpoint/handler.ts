@@ -1,13 +1,9 @@
-import { composeDocument, pageSheetCss, pageSheetFromCss } from '../generate/document.ts';
-import { fieldUnavailable, recordUnreadable } from '../generate/diagnostics.ts';
 import { generate, uniqueIds } from '../generate/pipeline.ts';
-import { loadTemplate, loadTheme } from '../generate/template.ts';
-import { renderTemplate } from '../render/index.ts';
-import { PdfStudioError, notReady } from '../shared/errors.ts';
+import { previewHtml } from '../generate/record.ts';
+import { ERROR_CODES, PDF_STUDIO_CODES, PdfStudioError, notReady } from '../shared/errors.ts';
 import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid, type InvalidRequestKey } from './diagnostics.ts';
-import type { ComposedDocument } from '../generate/document.ts';
 import type { GenerateDependencies } from '../generate/pipeline.ts';
 import type { DataPort, GenerateResult } from '../generate/types.ts';
 
@@ -67,7 +63,7 @@ export function assertReady(requester: Requester = {}): void {
 	requester.report?.(detail);
 
 	// The same code either way, so the status is unchanged: only the wording differs.
-	throw requester.admin === true ? notReady(detail) : notReadyForRequester(requester.locale);
+	throw requester.admin === true ? notReady(detail) : notReadyForRequester();
 }
 
 export type PreviewRequest = {
@@ -94,56 +90,10 @@ export async function previewRecord(
 ): Promise<PreviewResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'request.invalid.preview_collection', requester.locale);
-	const id = required(request.id, 'request.invalid.preview_id', requester.locale);
+	const collection = required(request.collection, 'request.invalid.preview_collection');
+	const id = required(request.id, 'request.invalid.preview_id');
 
-	const template = await loadTemplate(data, {
-		collection,
-		templateId: request.templateId ?? null,
-		locale: requester.locale,
-	});
-	const theme = await loadTheme(data, template.theme, requester.locale);
-	const rows = await data.readRecords(collection, [id]);
-	const record = rows[0];
-
-	if (record === null || record === undefined) throw recordUnreadable(1, [id], requester.locale);
-
-	// The preview renders the body inside a page-sized sheet (S40): the header/footer
-	// shells are print-only fixed geometry the flowed sheet cannot reproduce, so the
-	// preview composes body markup only. Their field markers still render (and a broken
-	// header still fails the run), or a record that satisfies the body would ship a PDF
-	// with a header the preview hid.
-	let rendered: string;
-	let header: string | null;
-	let footer: string | null;
-
-	// The header/footer markers must still render: a record that satisfies the body but
-	// breaks a header must fail the preview the same way the PDF run would (S40).
-	const logo = template.logo?.dataUri ?? null;
-
-	try {
-		header = template.headerHtml === null ? null : renderTemplate(template.headerHtml, record, { logo });
-		footer = template.footerHtml === null ? null : renderTemplate(template.footerHtml, record, { logo });
-		rendered = renderTemplate(template.html, record, { logo });
-	} catch (error) {
-		throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)), requester.locale);
-	}
-
-	// The shells are print-only fixed geometry; the flowed sheet composes the body only.
-	void header;
-	void footer;
-
-	const composed = composeDocument({
-		renderedHtml: rendered,
-		headerHtml: header,
-		footerHtml: footer,
-		templateCss: template.css,
-		themeCss: theme?.css ?? null,
-		language: template.language,
-		locale: requester.locale,
-	});
-
-	return { html: previewPageSheet(composed, template.css) };
+	return { html: await previewHtml({ collection, id, templateId: request.templateId }, data) };
 }
 
 export type DocumentRequest = {
@@ -182,25 +132,24 @@ export async function streamDocument(
 ): Promise<GenerateResult> {
 	assertReady(requester);
 
-	const collection = required(request.collection, 'request.invalid.document_collection', requester.locale);
+	const collection = required(request.collection, 'request.invalid.document_collection');
 	const ids = request.literalId === true ? literalSelection(request.ids) : parseSelection(request.ids);
 
-	if (ids.length === 0) throw requestInvalid('request.invalid.document_ids', requester.locale);
+	if (ids.length === 0) throw requestInvalid('request.invalid.document_ids');
 
 	return generate(
 		{
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
-			output: parseOutput(request.output, requester.locale),
+			output: parseOutput(request.output),
 			filenameSuffix: null,
-			locale: requester.locale,
 		},
 		dependencies,
 	);
 }
 
-function parseOutput(value: unknown, locale?: string | null): 'zip' | 'merged' | null {
+function parseOutput(value: unknown): 'zip' | 'merged' | null {
 	if (value === null || value === undefined) return null;
 
 	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -208,7 +157,7 @@ function parseOutput(value: unknown, locale?: string | null): 'zip' | 'merged' |
 	if (text === '') return null;
 	if (text === 'zip' || text === 'merged') return text;
 
-	throw requestInvalid('request.invalid.output', locale);
+	throw requestInvalid('request.invalid.output');
 }
 
 /** The `:id` path segment is one literal id; commas inside it stay part of the id. */
@@ -270,42 +219,20 @@ export type Failure = {
  * error's text may quote a connection string or a field value, so it never leaves
  * the process.
  */
-export const STATUS_BY_CODE: Record<PdfStudioErrorCode, number> = {
-	PDF_STUDIO_NOT_READY: 503,
-	PDF_STUDIO_REQUEST_INVALID: 400,
-	PDF_STUDIO_UNIDENTIFIED_REQUEST: 401,
-	PDF_STUDIO_NO_RECORDS: 400,
-	PDF_STUDIO_BATCH_TOO_LARGE: 413,
-	PDF_STUDIO_RECORD_UNREADABLE: 403,
-	PDF_STUDIO_THEME_UNAVAILABLE: 403,
-	PDF_STUDIO_TEMPLATE_INVALID: 500,
-	PDF_STUDIO_FIELD_UNAVAILABLE: 500,
-	PDF_STUDIO_REMOTE_RESOURCE: 500,
-	PDF_STUDIO_ASSET_MISSING: 500,
-	PDF_STUDIO_ASSET_INVALID: 500,
-	PDF_STUDIO_FONT_CONFLICT: 500,
-	PDF_STUDIO_THEME_IN_USE: 409,
-	PDF_STUDIO_INVALID_CONFIGURATION: 500,
-	PDF_STUDIO_SETTINGS_INVALID: 500,
-	PDF_STUDIO_PAYLOAD_INVALID: 500,
-	PDF_STUDIO_ENGINE_FAILED: 502,
-	PDF_STUDIO_ENGINE_TIMEOUT: 504,
-	PDF_STUDIO_ENGINE_BUSY: 503,
-	PDF_STUDIO_TEMPLATE_SYNTAX: 500,
-	PDF_STUDIO_TEMPLATE_VALUE: 500,
-	PDF_STUDIO_INTERNAL_ERROR: 500,
-};
+export const STATUS_BY_CODE = Object.fromEntries(
+	PDF_STUDIO_CODES.map((code) => [code, ERROR_CODES[code].status]),
+) as Record<PdfStudioErrorCode, number>;
 
 const INTERNAL_CODE = 'PDF_STUDIO_INTERNAL_ERROR';
 const INTERNAL_MESSAGE = 'PDF Studio could not complete the request. Check the Directus log for the details.';
 
-export function describeFailure(error: unknown): Failure {
+export function describeFailure(error: unknown, locale?: string | null): Failure {
 	if (error instanceof PdfStudioError) {
 		return {
-			status: STATUS_BY_CODE[error.code],
+			status: ERROR_CODES[error.code].status,
 			body: {
 				errors: [{
-					message: error.message,
+					message: error.messageFor(locale),
 					extensions: { code: error.code, ...(error.records && { records: error.records }) },
 				}],
 			},
@@ -339,54 +266,10 @@ function encodeRfc5987(value: string): string {
 }
 
 /** A required, trimmed request value. */
-function required(value: unknown, key: InvalidRequestKey, locale?: string | null): string {
+function required(value: unknown, key: InvalidRequestKey): string {
 	const text = typeof value === 'string' ? value.trim() : '';
 
-	if (text === '') throw requestInvalid(key, locale);
+	if (text === '') throw requestInvalid(key);
 
 	return text;
-}
-
-/**
- * Sizes the preview to the real print page (S40).
- *
- * A browser document is responsive by default, but the PDF is not: it is whatever the
- * `@page` rule names (A4 portrait and 12mm by default). The preview therefore wraps the
- * flowed content in one `.pdf-studio-page` sheet with the page's own width, minimum
- * height and padding, centered on a neutral viewer canvas like a paper viewer would.
- * The fixed header/footer shells stay outside the sheet: their print geometry lives in
- * `global.css`, which the browser cannot reproduce in a flowed preview anyway.
- */
-function previewPageSheet(document: ComposedDocument, templateCss: string | null): string {
-	const sheet = pageSheetFromCss(templateCss);
-	const content = inlineStylesheets(document);
-	const style = `<style data-asset="preview-sheet.css">\n${pageSheetCss(sheet).replace(/<\/style/gi, '<\\/style')}\n</style>`;
-
-	// The composed document opens `<body>` and flows header/footer/content; the sheet wraps
-	// the flow, and the viewer rules style the html/body around it.
-	const opened = content.replace('<body>', () => `<body>\n${style}\n<div class="pdf-studio-page">`);
-	const closed = opened.replace('</body>', () => `</div>\n</body>`);
-
-	return closed;
-}
-
-/**
- * Turns the composed document's stylesheet links into inline `style` elements.
- *
- * Composition addresses its stylesheets by the names the converter serves them under,
- * which a browser cannot resolve: the preview would lose every style. The stylesheets
- * are the ones composition already validated, and `</style` is escaped so a stylesheet
- * cannot end the element early.
- */
-function inlineStylesheets(document: ComposedDocument): string {
-	let html = document.html;
-
-	for (const asset of document.assets) {
-		const link = `<link rel="stylesheet" href="${asset.name}">`;
-		const style = `<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`;
-
-		html = html.replace(link, () => style);
-	}
-
-	return html;
 }

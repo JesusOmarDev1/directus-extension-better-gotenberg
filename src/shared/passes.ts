@@ -1,7 +1,25 @@
-/** The engine's five lossless optimizer passes, as `pdf_settings.optimize_passes` names them. */
-export const OPTIMIZE_PASSES = ['object_streams', 'dedup', 'recompress_images', 'compress_streams', 'subset_fonts'] as const;
+/**
+ * The optimizer's five lossless passes: the name `pdf_settings.optimize_passes` stores and
+ * the key the engine stage (and the settings panel) uses, in the order both are written.
+ */
+export const PASSES = [
+	{ column: 'object_streams', field: 'objectStreams' },
+	{ column: 'dedup', field: 'dedup' },
+	{ column: 'recompress_images', field: 'recompressImages' },
+	{ column: 'compress_streams', field: 'compressStreams' },
+	{ column: 'subset_fonts', field: 'subsetFonts' },
+] as const;
 
-export type OptimizePass = (typeof OPTIMIZE_PASSES)[number];
+export type OptimizePass = (typeof PASSES)[number]['column'];
+export type PassField = (typeof PASSES)[number]['field'];
+
+/** The earlier stored shape: a flag per pass, where an absent pass means true. */
+export type OptimizePasses = { [K in OptimizePass]?: boolean | null };
+
+export const OPTIMIZE_PASSES: readonly OptimizePass[] = PASSES.map(({ column }) => column);
+
+/** The passes a new installation's settings row turns on. */
+export const SEEDED_PASSES: readonly OptimizePass[] = ['object_streams', 'dedup', 'compress_streams'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -48,4 +66,21 @@ export function migratedPasses(stored: unknown): OptimizePass[] | null {
 	);
 
 	return lossless ? activePasses(value) : null;
+}
+
+/** The engine's `optimize` stage for a stored value. */
+export function optimizeStage(stored: unknown): { op: 'optimize' } & Record<PassField, boolean> {
+	const active = new Set(activePasses(stored));
+	const flags = Object.fromEntries(PASSES.map(({ column, field }) => [field, active.has(column)])) as Record<PassField, boolean>;
+
+	return { op: 'optimize', ...flags };
+}
+
+/** A stored pass object narrowed to the five columns, or null when the value is not an object. */
+export function narrowedPasses(value: unknown): OptimizePasses | null {
+	if (!isRecord(value)) return null;
+
+	return Object.fromEntries(
+		OPTIMIZE_PASSES.map((column) => [column, typeof value[column] === 'boolean' ? value[column] : null]),
+	);
 }

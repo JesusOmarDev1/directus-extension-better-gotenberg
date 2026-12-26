@@ -14,6 +14,7 @@ import {
 	fakeHttp,
 	logoAsset,
 	partText,
+	inLocale,
 } from './support.js';
 
 const LOGO_ID = 'b0f7f8a4-7d4e-4a2e-8a2e-1f7b3c2d4e5f';
@@ -147,15 +148,15 @@ test('S2: an unreadable logo is a localized configuration diagnostic in both loc
 	assert.doesNotMatch(english.message, new RegExp(LOGO_ID), 'the assigned file id is not echoed');
 
 	const spanishData = templateData({ ...TEMPLATE, logo: LOGO_ID });
-	const spanish = await rejection(() => loadTemplate(spanishData, { collection: 'invoices', locale: 'es-MX' }));
+	const spanish = inLocale(await rejection(() => loadTemplate(spanishData, { collection: 'invoices' })), 'es-MX');
 
 	assert.equal(spanish.code, english.code, 'the code never changes with the locale');
 	assert.match(spanish.message, /El logo asignado en pdf_templates\.logo no se encontró o no es legible/);
 	assert.doesNotMatch(spanish.message, /was not found or is not readable/);
 
-	const unknown = await rejection(() =>
-		loadTemplate(templateData({ ...TEMPLATE, logo: LOGO_ID }), { collection: 'invoices', locale: 'fr-FR' }),
-	);
+	const unknown = inLocale(await rejection(() =>
+		loadTemplate(templateData({ ...TEMPLATE, logo: LOGO_ID }), { collection: 'invoices' }),
+	), 'fr-FR');
 
 	assert.equal(unknown.message, english.message, 'an unsupported locale falls back to en-US');
 });
@@ -200,12 +201,12 @@ test('S2: the 512 KiB logo bound is enforced at the boundary and in the validati
 	assert.equal(tooLargePort.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
 	assert.match(tooLargePort.message, /larger than 512 KiB/);
 
-	const spanish = await rejection(() =>
+	const spanish = inLocale(await rejection(() =>
 		loadTemplate(
 			templateData({ ...TEMPLATE, logo: LOGO_ID }, { logos: { [LOGO_ID]: { state: 'too-large' } } }),
-			{ collection: 'invoices', locale: 'es-MX' },
+			{ collection: 'invoices' },
 		),
-	);
+	), 'es-MX');
 
 	assert.equal(spanish.code, tooLargePort.code);
 	assert.match(spanish.message, /supera los 512 KiB/);
@@ -258,12 +259,12 @@ test('S2: unsupported types and signature mismatches are refused with localized 
 				{ collection: 'invoices' },
 			),
 		);
-		const spanishError = await rejection(() =>
+		const spanishError = inLocale(await rejection(() =>
 			loadTemplate(
 				templateData({ ...TEMPLATE, logo: LOGO_ID }, { logos: { [LOGO_ID]: asset } }),
-				{ collection: 'invoices', locale: 'es-MX' },
+				{ collection: 'invoices' },
 			),
-		);
+		), 'es-MX');
 
 		assert.equal(englishError.code, 'PDF_STUDIO_INVALID_CONFIGURATION', label);
 		assert.match(englishError.message, english, label);
@@ -363,7 +364,7 @@ test('S2: a failing logo is reported in the requester locale during generation',
 	);
 
 	const english = await rejection(() => run());
-	const spanish = await rejection(() => run({ locale: 'es-MX' }));
+	const spanish = inLocale(await rejection(() => run()), 'es-MX');
 
 	assert.equal(english.code, 'PDF_STUDIO_INVALID_CONFIGURATION');
 	assert.match(english.message, /not a usable PNG or JPEG image/);

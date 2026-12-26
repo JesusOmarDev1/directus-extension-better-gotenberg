@@ -1,3 +1,4 @@
+import { errorCodeRecord, type FailureTarget } from './errors.ts';
 import { apiFailureStatus, extractApiErrorBody } from './http/errors.ts';
 import { t, type MessageKey } from './i18n/index.ts';
 
@@ -31,27 +32,7 @@ export async function readApiFailure(cause: unknown): Promise<ApiFailure> {
 	};
 }
 
-type Kind = 'configuration' | 'timeout' | 'engine' | 'busy' | 'template' | 'access' | 'other';
-type Target = 'collection' | 'template' | 'settings' | 'policies';
-
-const BY_CODE: Record<string, { kind: Kind; target?: Target }> = {
-	PDF_STUDIO_INVALID_CONFIGURATION: { kind: 'configuration', target: 'collection' },
-	PDF_STUDIO_SETTINGS_INVALID: { kind: 'configuration', target: 'settings' },
-	PDF_STUDIO_ENGINE_TIMEOUT: { kind: 'timeout', target: 'settings' },
-	PDF_STUDIO_ENGINE_FAILED: { kind: 'engine', target: 'settings' },
-	PDF_STUDIO_ENGINE_BUSY: { kind: 'busy' },
-	PDF_STUDIO_TEMPLATE_INVALID: { kind: 'template', target: 'template' },
-	PDF_STUDIO_TEMPLATE_SYNTAX: { kind: 'template', target: 'template' },
-	PDF_STUDIO_TEMPLATE_VALUE: { kind: 'template', target: 'template' },
-	PDF_STUDIO_FIELD_UNAVAILABLE: { kind: 'template', target: 'template' },
-	PDF_STUDIO_THEME_UNAVAILABLE: { kind: 'template', target: 'template' },
-	PDF_STUDIO_REMOTE_RESOURCE: { kind: 'template', target: 'template' },
-	PDF_STUDIO_ASSET_MISSING: { kind: 'template', target: 'template' },
-	PDF_STUDIO_ASSET_INVALID: { kind: 'template', target: 'template' },
-	PDF_STUDIO_RECORD_UNREADABLE: { kind: 'access', target: 'policies' },
-};
-
-const LINK_LABELS: Record<Target, MessageKey> = {
+const LINK_LABELS: Record<FailureTarget, MessageKey> = {
 	collection: 'failure.configure_collection',
 	template: 'failure.open_template',
 	settings: 'failure.open_settings',
@@ -78,9 +59,10 @@ export function failurePlan(input: {
 	templateId: unknown;
 	selected: readonly string[];
 }): FailurePlan {
-	const { kind, target } = BY_CODE[input.failure.code ?? ''] ?? { kind: 'other' as Kind, target: undefined };
+	// No code (a network failure) or an unknown one: trying again may help.
+	const { kind, target, retry } = errorCodeRecord(input.failure.code) ?? { kind: 'other' as const, target: undefined, retry: true };
 	const template = String(input.templateId ?? '');
-	const paths: Record<Target, string | null> = {
+	const paths: Record<FailureTarget, string | null> = {
 		collection: collectionConfigurationPath(input.collection),
 		template: template === '' ? null : `/content/pdf_templates/${encodeURIComponent(template)}`,
 		settings: '/content/pdf_settings',
@@ -92,27 +74,11 @@ export function failurePlan(input: {
 	return {
 		titleKey: `failure.${kind}.title`,
 		textKey: `failure.${kind}.${input.admin ? 'admin' : 'staff'}`,
-		// The same selection meets the same batch limit again (S25).
-		retry: input.failure.code !== 'PDF_STUDIO_BATCH_TOO_LARGE' && (kind === 'timeout' || kind === 'engine' || kind === 'busy' || kind === 'other'),
+		retry,
 		links: path && target ? [{ label: LINK_LABELS[target], to: path }] : [],
 		remaining: kind === 'access' && rest.length < input.selected.length ? rest : [],
 	};
 }
-
-/**
- * The codes whose message is safe to hand on. The others may quote a setting value, an
- * engine or renderer text, or a server path, so their message stays out of the copy.
- */
-const COPYABLE_MESSAGES = new Set([
-	'PDF_STUDIO_RECORD_UNREADABLE',
-	'PDF_STUDIO_THEME_UNAVAILABLE',
-	'PDF_STUDIO_TEMPLATE_INVALID',
-	'PDF_STUDIO_BATCH_TOO_LARGE',
-	'PDF_STUDIO_ENGINE_TIMEOUT',
-	'PDF_STUDIO_ENGINE_BUSY',
-	'PDF_STUDIO_REQUEST_INVALID',
-	'PDF_STUDIO_INTERNAL_ERROR',
-]);
 
 export function failureReport(input: {
 	locale: string;
@@ -129,7 +95,7 @@ export function failureReport(input: {
 
 	return [
 		`PDF Studio${code ? ` · ${code}` : ''}${failure.status === null ? '' : ` (${failure.status})`}`,
-		COPYABLE_MESSAGES.has(code) ? failure.message : null,
+		errorCodeRecord(failure.code)?.copyMessage ? failure.message : null,
 		trace ? `${t(locale, 'failure.report.trace')}: ${trace}` : null,
 		`${t(locale, 'failure.report.collection')}: ${input.collection}`,
 		`${t(locale, 'failure.report.records')}: ${records.join(', ')}`,

@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES, resolveLocale, t } from './translate.ts';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, resolveLocale, t, wording } from './translate.ts';
 import { enUS, esMX } from './messages.ts';
 import type { MessageKey } from './messages.ts';
 import type { Locale, MessageParams } from './translate.ts';
@@ -12,5 +12,5 @@ import type { Locale, MessageParams } from './translate.ts';
  * step without duplicating the messages.
  */
 
-export { DEFAULT_LOCALE, SUPPORTED_LOCALES, enUS, esMX, resolveLocale, t };
+export { DEFAULT_LOCALE, SUPPORTED_LOCALES, enUS, esMX, resolveLocale, t, wording };
 export type { Locale, MessageKey, MessageParams };

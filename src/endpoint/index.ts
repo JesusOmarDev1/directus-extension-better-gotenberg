@@ -1,3 +1,4 @@
+import { PdfStudioError } from '../shared/errors.ts';
 import { defineEndpoint } from '@directus/extensions-sdk';
 
 import { createHttpPort } from '../generate/http.ts';
@@ -114,10 +115,10 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	 * key, which `createAccountableDataPort` reads as system configuration; the assignment read
 	 * returns only the assigned template id; see `../generate/accountable.ts`.
 	 */
-	const dataFor = (request: RequestLike, locale?: string | null): DataPort => {
+	const dataFor = (request: RequestLike): DataPort => {
 		const accountability = request.accountability;
 
-		if (accountability === null || accountability === undefined) throw unidentifiedRequest(locale);
+		if (accountability === null || accountability === undefined) throw unidentifiedRequest();
 
 		return createAccountableDataPort(
 			{ services: context.services, database: context.database, getSchema: (options) => context.getSchema(options) },
@@ -126,9 +127,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	};
 
 	router.get('/preview/:collection/:id', async (request: Request & RequestLike, response: Response) => {
-		try {
-			const requester = requesterFor(request);
+		const requester = requesterFor(request);
 
+		try {
 			// The gate comes first: an unready schema answers before any read (S3).
 			assertReady(requester);
 
@@ -136,9 +137,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 				{
 					collection: text(request.params?.collection),
 					id: text(request.params?.id),
-					templateId: templateQuery(request.query, requester.locale),
+					templateId: templateQuery(request.query),
 				},
-				dataFor(request, requester.locale),
+				dataFor(request),
 				requester,
 			);
 
@@ -152,7 +153,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			response.setHeader('Cache-Control', 'no-store');
 			response.end(result.html);
 		} catch (error) {
-			fail(response, error, log);
+			fail(response, error, requester.locale, log);
 		}
 	});
 
@@ -160,18 +161,18 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		const controller = new AbortController();
 		const stopWatching = watchDisconnect(request, response, () => controller.abort());
 
-		try {
-			const requester = requesterFor(request);
+		const requester = requesterFor(request);
 
+		try {
 			assertReady(requester);
 
 			const id = text(request.params?.id);
 
-			if (!/^[1-9][0-9]*$/.test(id)) throw requestInvalid('request.invalid.template', requester.locale);
+			if (!/^[1-9][0-9]*$/.test(id)) throw requestInvalid('request.invalid.template');
 
 			const image = await renderThumbnail(
-				{ templateId: id, locale: requester.locale },
-				{ data: dataFor(request, requester.locale), http, fonts, signal: controller.signal },
+				{ templateId: id },
+				{ data: dataFor(request), http, fonts, signal: controller.signal },
 			);
 
 			if (controller.signal.aborted || isDestroyed(response)) return;
@@ -195,7 +196,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
-			fail(response, error, log);
+			fail(response, error, requester.locale, log);
 		} finally {
 			stopWatching();
 		}
@@ -205,9 +206,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		const controller = new AbortController();
 		const stopWatching = watchDisconnect(request, response, () => controller.abort());
 
-		try {
-			const requester = requesterFor(request);
+		const requester = requesterFor(request);
 
+		try {
 			assertReady(requester);
 
 			if (isDestroyed(response)) return;
@@ -217,10 +218,10 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					collection: text(request.params?.collection),
 					ids: request.params?.id,
 					literalId: true,
-					templateId: templateQuery(request.query, requester.locale),
+					templateId: templateQuery(request.query),
 					output: request.query?.output,
 				},
-				{ data: dataFor(request, requester.locale), http, fonts, signal: controller.signal },
+				{ data: dataFor(request), http, fonts, signal: controller.signal },
 				requester,
 			);
 
@@ -230,7 +231,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
-			fail(response, error, log);
+			fail(response, error, requester.locale, log);
 		} finally {
 			stopWatching();
 		}
@@ -240,9 +241,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		const controller = new AbortController();
 		const stopWatching = watchDisconnect(request, response, () => controller.abort());
 
-		try {
-			const requester = requesterFor(request);
+		const requester = requesterFor(request);
 
+		try {
 			assertReady(requester);
 
 			if (isDestroyed(response)) return;
@@ -251,10 +252,10 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 				{
 					collection: text(request.params?.collection),
 					ids: parseSelection(request.query?.id),
-					templateId: templateQuery(request.query, requester.locale),
+					templateId: templateQuery(request.query),
 					output: request.query?.output,
 				},
-				{ data: dataFor(request, requester.locale), http, fonts, signal: controller.signal },
+				{ data: dataFor(request), http, fonts, signal: controller.signal },
 				requester,
 			);
 
@@ -264,7 +265,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
-			fail(response, error, log);
+			fail(response, error, requester.locale, log);
 		} finally {
 			stopWatching();
 		}
@@ -293,10 +294,10 @@ function send(response: Response, result: GenerateResult): void {
 }
 
 /** Answers one failure as neutral JSON. Never a stack trace, never a partial body. */
-function fail(response: Response, error: unknown, log: (message: string) => void): void {
-	const failure = describeFailure(error);
+function fail(response: Response, error: unknown, locale: string | null | undefined, log: (message: string) => void): void {
+	const failure = describeFailure(error, locale);
 
-	log(`[pdf-studio] ${failure.body.errors[0]?.extensions.code ?? 'unknown'}: ${describeForLog(error)}`);
+	log(`[pdf-studio] ${failure.body.errors[0]?.extensions.code ?? 'unknown'}: ${describeForLog(error, locale)}`);
 
 	if (isDestroyed(response)) return;
 
@@ -363,7 +364,9 @@ function isDestroyed(response: Response): boolean {
 }
 
 /** The server side detail for the log; it never reaches the caller. */
-function describeForLog(error: unknown): string {
+function describeForLog(error: unknown, locale?: string | null): string {
+	if (error instanceof PdfStudioError) return `${error.name}: ${error.messageFor(locale)}`;
+
 	return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
@@ -429,7 +432,7 @@ function text(value: unknown): string {
  * before the request reaches the pipeline, so no malformed value is ever silently dropped
  * or coerced to its first element.
  */
-function templateQuery(query: Record<string, unknown> | undefined, locale?: string | null): string | null {
+function templateQuery(query: Record<string, unknown> | undefined): string | null {
 	if (query === null || query === undefined || !Object.hasOwn(query, 'template')) return null;
 
 	const raw = query.template;
@@ -442,7 +445,7 @@ function templateQuery(query: Record<string, unknown> | undefined, locale?: stri
 		if (/^[1-9][0-9]*$/.test(value)) return value;
 	}
 
-	throw requestInvalid('request.invalid.template', locale);
+	throw requestInvalid('request.invalid.template');
 }
 
 export default defineEndpoint({

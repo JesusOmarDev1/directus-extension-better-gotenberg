@@ -59,10 +59,10 @@ Optional variables and mounts are in [Installation](installation.md).
 | --- | --- |
 | `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion. |
 | `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
-| `src/generate/` | Template and theme loading, pipeline, document composition, Gotenberg, ZIP, naming. |
+| `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
 | `src/interface/`, `src/layout/`, `src/collection-template/` | Studio entries. |
-| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness. |
+| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness, the optimizer passes (`passes.ts`: names, columns, defaults, engine stage), the Studio download (`http/download.ts`) and toast (`notify.ts`). |
 
 Boundary rules are in [.agents/rules/architecture.md](../.agents/rules/architecture.md).
 
@@ -190,14 +190,16 @@ which pin the locale list.
 
 **Error code.** Touch each of these:
 
-1. `PDF_STUDIO_CODES` in `src/shared/errors.ts`.
+1. Its record in `ERROR_CODES`, `src/shared/errors.ts`: HTTP status, failure kind and
+   administrator link, retry, and whether the message may be copied. The endpoint and
+   Studio derive from it.
 2. A factory, next to its callers' other factories (`src/shared/errors.ts`,
    `src/generate/diagnostics.ts` or `src/endpoint/diagnostics.ts`).
-3. `STATUS_BY_CODE` in `src/endpoint/handler.ts`.
-4. The message key in both catalogs, `src/shared/i18n/messages.ts`.
-5. `src/shared/failure.ts`, which decides what Studio offers for the code.
-6. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
-7. Tests for the code, status and both messages.
+3. The message key in both catalogs, `src/shared/i18n/messages.ts`. The factory passes
+   `wording(key, params)` to the error, never a locale.
+   The endpoint renders it with `messageFor` in the locale of the request it answers.
+4. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
+5. The code's row in `test/shared/error-codes.test.js`, and tests for both messages.
 
 **Theme preset.** See [Adding a theme preset](../CONTRIBUTING.md#adding-a-theme-preset).
 

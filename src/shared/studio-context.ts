@@ -1,6 +1,6 @@
 import { useCollection, useStores } from '@directus/extensions-sdk';
 import { computed } from 'vue';
-import type { StoresLike } from '../interface/actions.ts';
+import type { StoresLike } from './notify.ts';
 import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from './collection-actions.ts';
 import { collectionConfigurationPath, isAdminUser } from './failure.ts';
 import type { FailureStores } from './failure.ts';

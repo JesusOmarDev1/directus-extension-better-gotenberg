@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { canOpenInTab, clampPage, computePreviewScale, endpointUrl, isReadyForRecordActions, ItemActionError, nextRotation, normalizeRotation, notifyToast, PREVIEW_FIT_MARGIN_PX, previewPageFromScroll, previewShortcut, previewStageBox, releasePageCanvas, previewZoomPercent, requestItemDocument, stepPreviewZoom, suggestedFilename } from '../../src/interface/actions.ts';
+import { canOpenInTab, clampPage, computePreviewScale, endpointUrl, isReadyForRecordActions, ItemActionError, nextRotation, normalizeRotation, PREVIEW_FIT_MARGIN_PX, previewPageFromScroll, previewShortcut, previewStageBox, releasePageCanvas, previewZoomPercent, requestItemDocument, stepPreviewZoom } from '../../src/interface/actions.ts';
+import { suggestedFilename } from '../../src/shared/http/download.ts';
+import { notifyToast } from '../../src/shared/notify.ts';
 import { parseSelection } from '../../src/endpoint/handler.ts';
 import { isPartName } from '../../src/shared/validation.ts';
 import { collectionDocumentUrl, requestCollectionDocument } from '../../src/layout/actions.ts';

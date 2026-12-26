@@ -56,3 +56,8 @@ export function t(locale: unknown, key: MessageKey, params: MessageParams = {}):
 		return value === undefined ? match : String(value);
 	});
 }
+
+/** A message whose locale is chosen by whoever reads it. */
+export function wording(key: MessageKey, params?: MessageParams): (locale?: string | null) => string {
+	return (locale) => t(locale, key, params);
+}

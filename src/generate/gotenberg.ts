@@ -1,5 +1,5 @@
 import { invalidConfiguration } from '../shared/errors.ts';
-import { t } from '../shared/i18n/index.ts';
+import { wording } from '../shared/i18n/index.ts';
 import { MAX_TIMEOUT_SECONDS } from '../shared/limits.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
 import { batchTooLargeMerged, engineBusy, engineFailed, engineTimeout } from './diagnostics.ts';
@@ -49,21 +49,21 @@ const MAX_ENGINE_MESSAGE = 200;
 const PDF_MAGIC = '%PDF-';
 
 /** The base URL from `pdf_settings`, validated and without a trailing slash. */
-export function resolveBaseUrl(raw: string | null | undefined, locale?: string | null): string {
+export function resolveBaseUrl(raw: string | null | undefined): string {
 	const value = (raw ?? '').trim();
 
-	if (value === '') throw invalidConfiguration(t(locale, 'settings.gotenberg_url_empty'));
+	if (value === '') throw invalidConfiguration(wording('settings.gotenberg_url_empty'));
 
 	let parsed: URL;
 
 	try {
 		parsed = new URL(value);
 	} catch {
-		throw invalidConfiguration(t(locale, 'settings.gotenberg_url_invalid', { value }));
+		throw invalidConfiguration(wording('settings.gotenberg_url_invalid', { value }));
 	}
 
 	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw invalidConfiguration(t(locale, 'settings.gotenberg_url_scheme', { scheme: parsed.protocol }));
+		throw invalidConfiguration(wording('settings.gotenberg_url_scheme', { scheme: parsed.protocol }));
 	}
 
 	return value.replace(/\/+$/, '');
@@ -96,8 +96,6 @@ export type ConvertInput = {
 	bookmarks?: boolean;
 	/** Named in diagnostics, for example `record 42`. */
 	label?: string;
-	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
-	locale?: string | null;
 	/** Cancels the in-flight request when the caller disconnects or the run stops. */
 	signal?: AbortSignal;
 };
@@ -142,7 +140,6 @@ export async function convertHtml(input: ConvertInput): Promise<Uint8Array> {
 		form,
 		timeoutMs: input.timeoutMs,
 		label: input.label ?? 'the document',
-		locale: input.locale,
 		signal: input.signal,
 	});
 }
@@ -157,7 +154,6 @@ export type ScreenshotInput = {
 	/** The viewport, in CSS pixels; the image is clipped to it. */
 	width: number;
 	height: number;
-	locale?: string | null;
 	signal?: AbortSignal;
 };
 
@@ -185,7 +181,6 @@ export async function screenshotHtml(input: ScreenshotInput): Promise<Uint8Array
 		form,
 		timeoutMs: input.timeoutMs,
 		label: 'the thumbnail',
-		locale: input.locale,
 		signal: input.signal,
 		accepts: isJpeg,
 	});
@@ -202,8 +197,6 @@ export type MergeInput = {
 	 * stages. Absent keeps the merge-only list, which is what the bundle always sent.
 	 */
 	stages?: string | null;
-	/** The requester's locale for diagnostics (S11); absent means `en-US`. */
-	locale?: string | null;
 	/** Cancels the in-flight merge when the caller disconnects. */
 	signal?: AbortSignal;
 };
@@ -229,9 +222,8 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		form,
 		timeoutMs: input.timeoutMs,
 		label: 'the merge',
-		locale: input.locale,
 		signal: input.signal,
-		tooLarge: () => batchTooLargeMerged(input.locale),
+		tooLarge: () => batchTooLargeMerged(),
 	});
 }
 
@@ -241,7 +233,6 @@ type PostInput = {
 	form: FormData;
 	timeoutMs: number;
 	label: string;
-	locale?: string | null;
 	signal?: AbortSignal;
 	/** Recognizes the expected answer body; a PDF unless said otherwise. */
 	accepts?: (bytes: Uint8Array) => boolean;
@@ -268,15 +259,14 @@ async function post(input: PostInput): Promise<Uint8Array> {
 		if (response.status === 429 || response.status === 503) {
 			const trace = response.traceId ? ` trace:${response.traceId}` : '';
 
-			throw engineBusy(`${response.status}${trace}`, input.locale);
+			throw engineBusy(`${response.status}${trace}`);
 		}
 
-		if (!response.ok) throw engineFailed(describeRejection(response, input.label), input.locale);
+		if (!response.ok) throw engineFailed(describeRejection(response, input.label));
 
 		if (!(input.accepts ?? isPdf)(response.bytes)) {
 			throw engineFailed(
 				`Gotenberg answered ${input.label} with status ${response.status} but the body is not a PDF.${traceSuffix(response.traceId)}`,
-				input.locale,
 			);
 		}
 
@@ -344,7 +334,7 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
 	// A timeout is the one failure the operator can fix from pdf_settings, so it never
 	// gets reported as a generic engine error. Cancellation by the caller is not a timeout.
 	if (timedOut || (!cancelled && (name === 'AbortError' || name === 'TimeoutError'))) {
-		return engineTimeout(input.timeoutMs / 1000, input.label, input.locale);
+		return engineTimeout(input.timeoutMs / 1000, input.label);
 	}
 
 	// `fetch` says only "fetch failed"; what actually went wrong is its cause.
@@ -353,11 +343,11 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
 
 	// Our own size refusal is safe to quote; it is not a transport detail.
 	if (name === RESPONSE_TOO_LARGE) {
-		return input.tooLarge?.() ?? engineFailed(`The Gotenberg request for ${input.label} failed: ${detail}.`, input.locale);
+		return input.tooLarge?.() ?? engineFailed(`The Gotenberg request for ${input.label} failed: ${detail}.`);
 	}
 
 	// A transport error may name internal hosts, so it is only logged, through the error name (S26).
-	const failure = engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived. The Directus log has the details.`, input.locale);
+	const failure = engineFailed(`The Gotenberg request for ${input.label} failed before an answer arrived. The Directus log has the details.`);
 	failure.name = `PdfStudioError [transport:${detail}]`;
 
 	return failure;

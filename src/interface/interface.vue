@@ -323,6 +323,8 @@
 <script lang="ts">
 import { useApi } from '@directus/extensions-sdk';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch, watchEffect } from 'vue';
+import { clickDownload, suggestedFilename, triggerDownload } from '../shared/http/download.ts';
+import { notifyToast } from '../shared/notify.ts';
 import {
 	clampPage,
 	computePreviewScale,
@@ -330,10 +332,8 @@ import {
 	ItemActionError,
 	nextRotation,
 	canOpenInTab,
-	clickDownload,
 	focusRail,
 	markRailToggle,
-	notifyToast,
 	PREVIEW_MAX_ZOOM,
 	PREVIEW_MIN_ZOOM,
 	previewPageFromScroll,
@@ -343,8 +343,6 @@ import {
 	releasePageCanvas,
 	requestItemDocument,
 	stepPreviewZoom,
-	suggestedFilename,
-	triggerDownload,
 } from './actions.ts';
 import './pdf-text-layer.css';
 import FailureState from '../shared/failure-state.vue';
@@ -354,7 +352,8 @@ import { findMatches, highlightMatches, readSearchPages } from './search.ts';
 import type { SearchMatch, TextItem } from './search.ts';
 import type { MessageKey } from '../shared/i18n/index.ts';
 import { useStudioContext } from '../shared/studio-context.ts';
-import type { ApiClient, ItemAction, PreviewFitMode, PreviewRotation } from './actions.ts';
+import type { ApiClient } from '../shared/http/download.ts';
+import type { ItemAction, PreviewFitMode, PreviewRotation } from './actions.ts';
 import type { PdfPageSize, PdfRenderer } from './pdf-renderer.ts';
 
 type PdfPreviewEngine = PdfRenderer;
