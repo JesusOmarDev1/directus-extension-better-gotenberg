@@ -154,7 +154,8 @@ Mar 4, 2026 · 3/4/26 · Mar 4, 2026 · March 4, 2026 · Wednesday, March 4, 202
 Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
 ```
 
-- The first argument is a field: `$path`, or `@item.path` inside a loop.
+- The first argument is a field (`$path`, or `@item.path` inside a loop) or, except for `date`
+  and `datetime`, a [calculation or a total](#calculations).
 - Helpers work where a value prints as text: body, header, footer and watermark. They are refused
   inside HTML attributes and inside `<style>`. The output is escaped like any value.
 - The language is the template's `pdf_language`, or `en-US` when it is empty or unknown.
@@ -175,6 +176,66 @@ Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
 - `datetime` on a date-only value is an error, and so are a time-only value and a day that does
   not exist, such as `2026-02-31`.
 - A plain marker such as `{{ $due }}` still prints the value as stored.
+
+### Calculations
+
+A calculation goes in parentheses, as the value a helper prints, on its own, or as an operand of
+a condition. Totals run over a list.
+
+```html
+{{money (@item.qty * @item.price) "MXN"}}
+{{number ($a + $b) 2}}
+{{ ($a - $b) }}
+{{#if ($a + $b) > 100}}large{{/if}}
+{{money sum($lines, qty * price) "MXN"}}
+{{count $lines}}
+{{avg($lines, qty)}} {{min($lines, price)}} {{max($lines, price)}}
+```
+
+The first line needs a loop. With `{ a: '80', b: '40.5', lines: [{ qty: 2, price: '10.50' }, { qty: 3, price: '0.10' }] }`
+and `en-US`, the lines print `MX$21.00` and `MX$0.30` (one per row), `120.50`, `39.5`, `large`,
+`MX$21.30`, `2` and `2.5 0.1 10.5`.
+
+**Operators.** `+`, `-`, `*`, `/`, a leading minus (`-$a`) and parentheses. `*` and `/` bind
+tighter than `+` and `-`; operators of the same level apply left to right.
+
+**Spaces are required** around `+ - * /`, because these characters can be part of a field name:
+`$unit-price` is one field, `$price - $discount` subtracts. `$a-$b` or `$a*2` are syntax errors,
+and `$a-1` names a field called `a-1`.
+
+**Operands** are `$path`, `@item.path` inside a loop, and numbers such as `12.50`. Strings,
+`true`, `false` and `null` cannot be calculated.
+
+**Totals.** `sum`, `avg`, `min` and `max` take a list and a calculation for each row;
+`count` takes a list, and may also be written `{{count $lines}}`. The list may carry a
+[filter](#filtering-and-sorting).
+
+- The list is `$path`, or `@item.path` inside a loop (`{{sum(@item.lines, qty)}}`).
+- Inside the total, a bare name (`qty`, `product.price`) is a field of the row, also when it is
+  called `sum` or `count`. `$path` still reads the record and `@item` the enclosing loop.
+- A total cannot hold another total. A total can be calculated with:
+  `(sum($lines, qty) * 2)`. As a helper value or a condition operand it needs no parentheses.
+- All rows of the list are read, as for a loop. Rows that the user's permissions filter out are
+  not in the list, so they are not totalled or counted. A hidden list is an error.
+- Over an empty list `sum` and `count` are `0`; `avg`, `min` and `max` print nothing and equal
+  `null` in a condition. Using one of those empty results in a further calculation is an error.
+
+**Numbers and rounding.**
+
+- Operands are numbers or numeric strings (digits, an optional leading `-` and decimal part).
+- `+`, `-` and `*` are exact. A division keeps 40 decimal places, and a result that involved a
+  division (`avg` included) is rounded to 20, so `(0.005 / 7 * 7)` is `0.005`.
+- Nothing else is rounded until it is printed: `money` and `number` round half away from zero.
+  Each printed row is rounded on its own, so printed rows may not add up to the printed total.
+- Without a helper the exact result prints as a plain number (`21.3`, not `21.30`).
+- A calculation as a condition operand compares as a number.
+
+**Errors.** `null`, an empty or non-numeric operand, and division by zero fail the document with
+`PDF_STUDIO_FIELD_UNAVAILABLE`; inside a total the message names the row by its position. So does
+a total over something that is not a list, and an operand or result over 1000 digits.
+
+**Limits.** Parentheses nest 20 levels at most and one calculation holds at most 100 operations.
+Calculations are refused inside `<style>` and HTML attributes.
 
 ### Values inside `<style>`
 
@@ -273,9 +334,11 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
 - Tests are read left to right and stop as soon as the result is known. A missing or unreadable
   field that is read is an error, never false; `null == null` needs the field to exist.
 - Every path in a condition is requested with the record, also one that is never reached.
-- There are no parentheses, no negation and no arithmetic.
+- Parentheses hold a [calculation](#calculations) or surround nothing: tests cannot be grouped,
+  and there is no negation. An operand may also be a calculation or a total.
 - `&gt;`, `&lt;`, `&quot;`, `&#39;` and `&amp;`, as an HTML editor may store them, are read as the
-  characters they stand for, also inside a string.
+  characters they stand for, also inside a string. `&nbsp;` is read as a space, except inside a
+  string, where it stays as written.
 
 ### Loops
 
@@ -325,6 +388,69 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   inside another loop are limited to 100000 per rendered field; above that the document fails
   with `PDF_STUDIO_FIELD_UNAVAILABLE`.
 
+### Filtering and sorting
+
+```html
+{{#each $lines where(active == true) sort(-amount, name)}}[{{ @item.name }}]{{else}}none{{/each}}
+{{#each $lines where(category == $category)}}[{{ @item.name }}]{{/each}}
+{{#each $lines where(product and product.active == true) sort(product.name)}}[{{ @item.product.name }}]{{/each}}
+{{#each $groups}}{{#each @item.lines where(category == @item.id) sort(name)}}[{{ @item.name }}]{{/each}}{{/each}}
+{{money sum($lines where(active == true), amount) "USD"}} / {{count($lines where(active == true))}}
+```
+
+With `category: 'y'`, the lines `{ name: 'b', category: 'x', amount: '9', active: true, product: { name: 'Zed', active: true } }`,
+`{ name: 'a', category: 'y', amount: '10.50', active: false, product: null }` and
+`{ name: 'c', category: 'y', amount: '9.00', active: true, product: { name: 'Ant', active: false } }`,
+and one group `{ id: 'y' }` holding the same lines, the five rows print:
+
+```text
+[b][c]
+[a][c]
+[Zed]
+[a][c]
+$18.00 / 2
+```
+
+- `where(…)` keeps the rows that pass, `sort(…)` orders them. Both are optional, in any order,
+  once each, and combine with `padTo=N`, which counts the rows that pass. `{{else}}` renders
+  when none passes.
+- They work on a copy: the record keeps its order, so one list can be looped twice with
+  different options.
+- All rows are read before filtering, and every field named in `where` or `sort` is requested
+  with the record.
+
+**`where`** takes a condition as in [Comparisons](#comparisons), with `and`, `or` and
+calculations.
+
+- A bare name (`active`, `product.name`, `unit-price`) is a field of the row. `$path` reads the
+  record. `@item` is the row of the enclosing loop, so it works only in a nested loop.
+- `true`, `false`, `null`, `and` and `or` are never field names, and neither is a number. A bare
+  name cannot start with `-`.
+- A calculation may use row fields (`where((qty * price) > 100)`) but no total.
+- A field a row does not have is an error when it is read, and so is a dotted name through a
+  `null` relation. Guard it first: `where(product and product.active == true)` stops at
+  `product` when it is empty.
+- Rows that are bare keys (a relation the user cannot read) or plain values have no fields:
+  naming one is an error.
+
+**`sort`** takes field names separated by commas; `-` in front of a name sorts it descending.
+
+- Later fields break ties; rows that still tie keep the record's order.
+- Numbers and numeric strings compare as exact decimals. Other text follows the collation of the
+  template's `pdf_language` (`en-US` when empty or unknown). ISO dates are text, so they order by
+  date when written the same way; time zones are not converted.
+- Ascending, numbers come before text and text before booleans (`false`, then `true`);
+  descending reverses this.
+- `null`, empty and blank strings are last in both directions.
+- A missing field is an error. So is a list, an object or a non-finite number as a value.
+- `$path` and `@item` cannot be sort fields, and a field whose name starts with `-` cannot be
+  named.
+
+**Totals** take the same `where` after the list, without `sort`:
+`sum($lines where(active == true), qty * price)`, `count($lines where(active == true))`.
+`{{count $lines}}` without parentheses takes no filter. A row number in an error message is the
+row's position in the unfiltered list.
+
 ### Padding a table
 
 ```html
@@ -369,7 +495,11 @@ A template is validated **before any record is read**, so a structural mistake c
 - an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value
   on its own, or two tests without `and` / `or`;
 - a marker with no field name (`{{ $ }}`);
-- `{{logo}}` or a format helper inside a `<style>` element;
+- `{{logo}}`, a format helper or a calculation inside a `<style>` element;
+- an unreadable calculation: a missing space around an operator, unbalanced or too deeply nested
+  parentheses, parentheses around only a field or a number (`($a)`; around a total, as in
+  `(count($lines))`, they are accepted), or a total without its list;
+- an unreadable or repeated `where` or `sort`, including an empty one;
 - an unknown helper name, or a helper with arguments it cannot use (such as a missing or unknown
   currency code);
 - a block that opens or closes a `<style>` element without containing all of it;
@@ -384,7 +514,7 @@ within the field that holds it.
 
 Errors that depend on the record are found only when the document is rendered, and answer
 `PDF_STUDIO_FIELD_UNAVAILABLE` (500): `#each` over something that is not a list, printing a list
-or an object, a value a format helper cannot read, and a path the record cannot supply.
+or an object, a value a format helper cannot read, a calculation that cannot be done, and a path the record cannot supply.
 
 An empty `html` field is rejected too: a template needs a body.
 

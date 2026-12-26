@@ -76,7 +76,8 @@ The workflow is RED → GREEN → PRESERVE → REFACTOR, with the rule stated be
 
 ## Dependencies
 
-`valibot` validates inputs, `parse5` parses HTML, and `css-tree` parses CSS. They are runtime
+`valibot` validates inputs, `parse5` parses HTML, `css-tree` parses CSS, and `bignumber.js` (pinned)
+does the exact decimals of template conditions and calculations. They are runtime
 `dependencies` so that the API build bundles them into `dist/api.js`.
 
 - **No new runtime dependency without a stated reason** in the commit message or pull request, and **a bundle-size check** of the built `dist/api.js` before and after.

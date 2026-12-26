@@ -1,4 +1,6 @@
-import { conditionPaths } from './conditions.ts';
+import { conditionExpressions } from './conditions.ts';
+import type { Condition } from './conditions.ts';
+import type { Expression } from './expression.ts';
 import type { TemplateNode, ValuePath } from './syntax.ts';
 
 /** What compiled templates read from a record, as path segments from its root. */
@@ -15,27 +17,64 @@ export function templateReads(templates: readonly (readonly TemplateNode[])[]): 
 
 	// `item` is the path of the enclosing loop; the parser allows `@item` only inside one.
 	const visit = (nodes: readonly TemplateNode[], item: string[]): void => {
-		const read = (path: ValuePath): string[] => {
-			const full = path.scope === 'item' ? [...item, ...path.segments] : path.segments;
+		const read = (path: ValuePath, row: string[] = []): string[] => {
+			const base = path.scope === 'item' ? item : path.scope === 'row' ? row : [];
+			const full = [...base, ...path.segments];
 
 			paths.set(full.join('.'), full);
 
 			return full;
 		};
+		const addList = (path: ValuePath): string[] => {
+			const list = read(path);
+
+			lists.set(list.join('.'), list);
+
+			return list;
+		};
+		// `row` is the list a total or a `where` is on; its bare names are fields of each row.
+		const walk = (expression: Expression, row: string[] = []): void => {
+			switch (expression.kind) {
+				case 'path':
+					read(expression.path, row);
+					break;
+				case 'row':
+					read({ scope: 'root', segments: [...row, ...expression.segments] });
+					break;
+				case 'negate':
+					walk(expression.term, row);
+					break;
+				case 'binary':
+					walk(expression.left, row);
+					walk(expression.right, row);
+					break;
+				case 'aggregate': {
+					const list = addList(expression.list);
+
+					if (expression.where !== null) test(expression.where, list);
+					if (expression.term !== null) walk(expression.term, list);
+				}
+			}
+		};
+		const test = (condition: Condition, row: string[] = []): void => {
+			for (const expression of conditionExpressions(condition)) walk(expression, row);
+		};
 
 		for (const node of nodes) {
-			if (node.kind === 'value') read(node.path);
+			if (node.kind === 'value') walk(node.expression);
 
 			if (node.kind === 'if') {
-				conditionPaths(node.condition).forEach(read);
+				test(node.condition);
 				visit(node.consequent, item);
 				visit(node.alternate ?? [], item);
 			}
 
 			if (node.kind === 'each') {
-				const list = read(node.path);
+				const list = addList(node.path);
 
-				lists.set(list.join('.'), list);
+				if (node.where !== null) test(node.where, list);
+				for (const key of node.sort ?? []) read({ scope: 'row', segments: key.segments }, list);
+
 				visit(node.body, list);
 				visit(node.blank ?? [], item);
 				visit(node.alternate ?? [], item);

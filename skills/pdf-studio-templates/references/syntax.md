@@ -40,7 +40,7 @@ Closed list; any other name is an error. Text positions only, never in attribute
 {{#if $paid}}<p>Paid</p>{{/if}}
 ```
 
-Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation, parentheses or arithmetic.
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation or grouping of tests.
 
 ## Comparisons
 
@@ -57,6 +57,21 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 - `null` equals only `null`, booleans only booleans; neither is ordered. A list or object compares only with `null`.
 - Evaluation stops early; a missing or unreadable field that is read is an error.
 
+## Calculations and totals
+
+```html body
+<ul>{{#each $lines}}<li>{{number (@item.quantity * 2) 0}}</li>{{/each}}</ul>
+<p>{{money sum($lines, quantity * 12.50) "MXN"}} · {{count $lines}} · {{ (count($lines) + 1) }}</p>
+<p>{{avg($lines, quantity)}} {{min($lines, quantity)}} {{max($lines, quantity)}}</p>
+{{#if sum($lines, quantity) > 2}}<p>Large order</p>{{/if}}
+```
+
+- `+ - * /`, leading minus and parentheses; spaces around operators are required (`$unit-price` is a field name).
+- `sum`, `avg`, `min`, `max` take a list (`$list` or `@item.list`) and a calculation where bare names are row fields; `count` takes a list.
+- Outside a total, a calculation goes in parentheses: `{{money ($total - $paid) "MXN"}}`.
+- `null`, non-numeric operands and division by zero are errors; guard nullable fields with `{{#if}}`. Empty list: `sum` and `count` give `0`, the others print nothing.
+- Exact decimals; rounding only when a helper prints (half away from zero).
+
 ## Loops
 
 `@item` is the current element and exists only in the loop body. `$field` still reads the root record. `{{else}}` renders when the list is empty.
@@ -70,7 +85,19 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 ```
 
 - The path must be a list; looping a `null` value fails, so wrap a nullable JSON list in `{{#if}}`.
-- All related items are read (a relation named `_…` stops at the host's limit, 100 by default). Order is as Directus returns it.
+- All related items are read (a relation named `_…` stops at the host's limit, 100 by default). Order is as Directus returns it, unless `sort` is given.
+
+## Filtering and sorting
+
+```html body
+<ul>{{#each $lines where(active == true) sort(-quantity, product)}}<li>{{ @item.product }}</li>{{else}}<li>Nothing active</li>{{/each}}</ul>
+<p>{{sum($lines where(active == true), quantity)}} of {{count $lines}}</p>
+```
+
+- Inside `where` and `sort` a bare name is a field of the row. In `where`, `$field` reads the record and `@item` the enclosing loop's row; `true`, `false`, `null`, `and`, `or` are not field names.
+- `where` takes comparisons with `and` / `or` and calculations, but no total. Guard a nullable relation first: `where(product and product.active == true)`.
+- `sort` takes fields, `-` for descending. Numeric strings compare as numbers, text by `pdf_language`; numbers, then text, then booleans; empty values last either way.
+- Each at most once, any order, with `padTo` (counts the rows that pass). Totals accept `where`, not `sort`.
 
 ## Many-to-many and one nested loop
 

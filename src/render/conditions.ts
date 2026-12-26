@@ -1,14 +1,19 @@
+import { toDecimal } from './decimal.ts';
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
+import { CALCULATION, calculate, parseCalculation, rowName } from './expression.ts';
+import type { Expression } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import type { ValuePath } from './syntax.ts';
 
 /**
  * The condition of an `#if` block: a path tested for presence, or comparisons joined by
- * `and` / `or`, where `and` binds tighter. There are no parentheses and no arithmetic,
- * and nothing is evaluated as code.
+ * `and` / `or`, where `and` binds tighter. Parentheses hold a calculation (see
+ * `expression.ts`), never a group of tests, and nothing is evaluated as code. The `where`
+ * of a loop or a total takes the same conditions, with bare names as fields of each row.
  */
 export type Operand =
 	| { kind: 'path'; path: ValuePath }
+	| { kind: 'calculation'; expression: Expression }
 	/** A number literal keeps its source text, so no digit is lost, and is marked as not being text. */
 	| { kind: 'literal'; value: string | boolean | null; number: boolean };
 
@@ -21,6 +26,9 @@ export type Condition =
 
 /** A Directus HTML editor may store the operators and quotes as character references. */
 const ENTITIES: Record<string, string> = { '&gt;': '>', '&lt;': '<', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
+
+/** `&nbsp;` is a space between words and stays as written inside a quoted string. */
+const STRING_OR_NBSP = /("[^"\r\n]*"|'[^'\r\n]*')|&nbsp;/g;
 
 /** A quoted string on one line, an operator, or a run of anything else. */
 const TOKEN = /\s*(?:("[^"\r\n]*"|'[^'\r\n]*')|(==|!=|>=|<=|>|<)|((?:(?!!=)[^\s"'=<>])+))/y;
@@ -41,10 +49,36 @@ export function conditionEnd(source: string, from: number): number {
 	return -1;
 }
 
-type Token = { quoted: string | null; operator: Operator | null; word: string | null };
+/** A quoted string, skipped whole, or a parenthesis. */
+const PAREN_OR_STRING = /"[^"\r\n]*"|'[^'\r\n]*'|[()"']/g;
+
+/** Where the `)` closing the `(` at `open` is, or -1. */
+export function closingParen(source: string, open: number): number {
+	const scan = new RegExp(PAREN_OR_STRING);
+	let depth = 0;
+
+	scan.lastIndex = open;
+
+	for (let match = scan.exec(source); match !== null; match = scan.exec(source)) {
+		if (match[0] === '"' || match[0] === "'") return -1;
+		if (match[0] === '(') depth += 1;
+		if (match[0] === ')' && --depth === 0) return match.index;
+	}
+
+	return -1;
+}
+
+type Token = {
+	quoted: string | null;
+	operator: Operator | null;
+	word: string | null;
+	calculation?: Expression;
+};
 
 export function decodeEntities(source: string): string {
-	return source.replace(/&(?:gt|lt|quot|#39|amp);/g, (entity) => ENTITIES[entity]);
+	return source
+		.replace(/&(?:gt|lt|quot|#39|amp);/g, (entity) => ENTITIES[entity])
+		.replace(STRING_OR_NBSP, (_match, string: string | undefined) => string ?? ' ');
 }
 
 export function parseCondition(
@@ -52,11 +86,51 @@ export function parseCondition(
 	readPath: (text: string) => ValuePath,
 	position: TemplatePosition,
 ): Condition {
+	return readCondition(decodeEntities(source), readPath, position, false);
+}
+
+/** The condition of a `where(…)`, from text whose entities are already decoded. */
+export function parseFilter(
+	source: string,
+	readPath: (text: string) => ValuePath,
+	position: TemplatePosition,
+): Condition {
+	const rowPath = (word: string): ValuePath => {
+		if (word.startsWith('$') || word === '@item' || word.startsWith('@item.')) return readPath(word);
+
+		const segments = word === 'and' || word === 'or' ? null : rowName(word);
+
+		if (segments === null) throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
+
+		return { scope: 'row', segments };
+	};
+
+	return readCondition(source, rowPath, position, true);
+}
+
+function readCondition(
+	source: string,
+	readPath: (text: string) => ValuePath,
+	position: TemplatePosition,
+	filter: boolean,
+): Condition {
 	const fail = () => new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
-	const text = decodeEntities(source).trim();
+	const text = source.trim();
 	const tokens: Token[] = [];
 
-	for (TOKEN.lastIndex = 0; TOKEN.lastIndex < text.length; ) {
+	for (let at = 0; at < text.length; at = TOKEN.lastIndex) {
+		CALCULATION.lastIndex = at;
+
+		if (CALCULATION.test(text)) {
+			// The paths of a calculation are `$` and `@item`; its bare names are row fields.
+			const { expression, end } = parseCalculation(text, at, readPath, position, filter ? 'where cannot hold a total' : null);
+
+			tokens.push({ quoted: null, operator: null, word: null, calculation: expression });
+			TOKEN.lastIndex = end;
+			continue;
+		}
+
+		TOKEN.lastIndex = at;
 		const match = TOKEN.exec(text);
 
 		if (!match) throw fail();
@@ -74,6 +148,7 @@ export function parseCondition(
 		const token = tokens[next++];
 
 		if (!token || token.operator !== null) throw fail();
+		if (token.calculation) return { kind: 'calculation', expression: token.calculation };
 		if (token.quoted !== null) return { kind: 'literal', value: token.quoted, number: false };
 
 		const word = token.word as string;
@@ -119,12 +194,16 @@ export function parseCondition(
 	return condition;
 }
 
-/** Every path a condition names, whether or not evaluation reaches it. */
-export function conditionPaths(condition: Condition): ValuePath[] {
-	if (condition.kind === 'present') return [condition.path];
-	if (condition.kind !== 'compare') return condition.terms.flatMap(conditionPaths);
+/** Everything a condition reads, whether or not evaluation reaches it. */
+export function conditionExpressions(condition: Condition): Expression[] {
+	if (condition.kind === 'present') return [{ kind: 'path', path: condition.path }];
+	if (condition.kind !== 'compare') return condition.terms.flatMap(conditionExpressions);
 
-	return [condition.left, condition.right].flatMap((side) => (side.kind === 'path' ? [side.path] : []));
+	return [condition.left, condition.right].flatMap((side): Expression[] => {
+		if (side.kind === 'calculation') return [side.expression];
+
+		return side.kind === 'path' ? [side] : [];
+	});
 }
 
 /** `and` and `or` stop at the first term that decides them, so a guard can precede a path. */
@@ -143,10 +222,12 @@ export function evaluateCondition(
 		case 'or':
 			return condition.terms.some(evaluate);
 		case 'compare': {
-			const read = (side: Operand) =>
-				side.kind === 'path'
-					? { value: resolve(side.path), number: false }
-					: { value: side.value, number: side.number };
+			const read = (side: Operand): Side => {
+				if (side.kind === 'path') return { value: resolve(side.path), number: false };
+				if (side.kind === 'literal') return { value: side.value, number: side.number };
+
+				return { value: calculate(side.expression, resolve, position), number: true };
+			};
 
 			return compare(condition.operator, read(condition.left), read(condition.right), position);
 		}
@@ -182,7 +263,7 @@ function compare(operator: Operator, left: Side, right: Side, position: Template
 	let order: number;
 
 	if (a !== null && b !== null) {
-		order = compareDecimals(a, b);
+		order = a.comparedTo(b) as number;
 	} else if (operator === '==' || operator === '!=') {
 		return (left.value === right.value) === (operator === '==');
 	} else if (typeof left.value === 'string' && typeof right.value === 'string' && !left.number && !right.number) {
@@ -205,38 +286,4 @@ function compare(operator: Operator, left: Side, right: Side, position: Template
 		case '<=':
 			return order <= 0;
 	}
-}
-
-/** Digits without leading zeros before the point or trailing zeros after it; zero is not negative. */
-type Decimal = { negative: boolean; integer: string; fraction: string };
-
-/** A number, or a string written as a plain decimal, as exact digits; `null` for anything else. */
-function toDecimal(value: unknown): Decimal | null {
-	if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') return null;
-
-	// Only a JavaScript number prints an exponent of its own; in a string it is text.
-	const match = (typeof value === 'string' ? /^(-?)(\d+)(?:\.(\d+))?$/ : /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/).exec(
-		String(value),
-	);
-
-	if (!match) return null;
-
-	const [, sign, whole, rest = '', exponent = '0'] = match;
-	const point = whole.length + Number(exponent);
-	const digits = '0'.repeat(Math.max(0, -point)) + whole + rest;
-	const split = Math.max(0, point);
-	const integer = digits.slice(0, split).padEnd(split, '0').replace(/^0+/, '');
-	const fraction = digits.slice(split).replace(/0+$/, '');
-
-	return { negative: sign === '-' && (integer !== '' || fraction !== ''), integer, fraction };
-}
-
-function compareDecimals(a: Decimal, b: Decimal): number {
-	if (a.negative !== b.negative) return a.negative ? -1 : 1;
-
-	const order = (x: string, y: string) => (x < y ? -1 : Number(x > y));
-	const magnitude =
-		Math.sign(a.integer.length - b.integer.length) || order(a.integer, b.integer) || order(a.fraction, b.fraction);
-
-	return a.negative ? -magnitude || 0 : magnitude;
 }

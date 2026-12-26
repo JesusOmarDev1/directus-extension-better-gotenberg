@@ -1,6 +1,8 @@
 import { TemplateError, TEMPLATE_SYNTAX } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
-import { conditionEnd, decodeEntities, parseCondition } from './conditions.ts';
+import { CALCULATION, parseCalculation, rowName } from './expression.ts';
+import type { Expression } from './expression.ts';
+import { closingParen, conditionEnd, decodeEntities, parseCondition, parseFilter } from './conditions.ts';
 import { isHelper, parseHelper } from './format.ts';
 import type { Format } from './format.ts';
 import type { Condition } from './conditions.ts';
@@ -12,8 +14,12 @@ import type { Condition } from './conditions.ts';
  * - `{{ @item.field }}` reads the related item of the enclosing `#each` body.
  * - `{{money $total "MXN"}}` and the other helpers of `format.ts` print a formatted value
  *   in text positions; the list is closed (S7).
+ * - `{{ ($a + $b) }}`, `{{sum($lines, qty * price)}}` and `{{count $lines}}` calculate
+ *   (see `expression.ts`), in text positions only (S9).
  * - `{{#if <condition>}}…{{else}}…{{/if}}` (see `conditions.ts`) and `{{#each <path>}}…{{else}}…{{/each}}`.
  * - Loops nest one level; inside the inner loop `@item` is the innermost element.
+ * - `where(<condition>)` and `sort(name, -other)` on a loop choose and order its rows (S10);
+ *   there, a bare name is a field of the row and `@item` is the enclosing loop's row.
  * - `{{#each <path> padTo=N}}` pairs with `{{blank}}`: the blank branch renders
  *   `N - items` times after the real rows, and never truncates a real item.
  * - `{{logo}}` is the template logo marker: it renders only in text positions, never
@@ -23,15 +29,19 @@ import type { Condition } from './conditions.ts';
  * field is read.
  */
 export type ValuePath = {
-	scope: 'root' | 'item';
+	/** `row`: a bare name inside `where`, a field of the row being tested. */
+	scope: 'root' | 'item' | 'row';
 	segments: string[];
 };
+
+export type SortKey = { segments: string[]; descending: boolean };
 
 export type TextNode = { kind: 'text'; value: string };
 
 export type ValueNode = {
 	kind: 'value';
-	path: ValuePath;
+	/** A path to print, or a calculation. */
+	expression: Expression;
 	/** Inside `<style>` (S3): CSS code, or `text` for a CSS string or comment; `null` outside. */
 	css: 'code' | 'text' | null;
 	/** The helper that formats the value, or `null` to print it as stored. */
@@ -62,6 +72,8 @@ export type EachNode = {
 	line: number;
 	column: number;
 	padTo: number | null;
+	where: Condition | null;
+	sort: SortKey[] | null;
 	body: TemplateNode[];
 	blank: TemplateNode[] | null;
 	alternate: TemplateNode[] | null;
@@ -88,6 +100,9 @@ const STYLE_CLOSE = /<\/style(?=[\s/>])/iy;
 const SEGMENT = /^[^.#/@${}=<>"'\s]+$/;
 
 const PAD_TO = /^padTo=(\d+)$/;
+
+/** A `where(` or `sort(` opening, or any other word, as the next loop option. */
+const EACH_OPTION = /\s*(?:(where|sort)\s*\(|(\S+))/y;
 
 /** The largest padding a template may request, inclusive. */
 const MAX_PAD_TO = 1000;
@@ -177,31 +192,19 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 			if (args.length === 0) throw new TemplateError(TEMPLATE_SYNTAX, 'the each block needs a path', position);
 
-			let padTo: number | null = null;
-
-			for (const option of args.slice(1)) {
-				const match = PAD_TO.exec(option);
-
-				if (!match) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown option in the each block', position);
-				if (padTo !== null) throw new TemplateError(TEMPLATE_SYNTAX, 'duplicate padTo', position);
-
-				const parsed = Number(match[1]);
-
-				if (!Number.isInteger(parsed) || parsed > MAX_PAD_TO) {
-					throw new TemplateError(TEMPLATE_SYNTAX, 'padTo cannot exceed 1000', position);
-				}
-
-				padTo = parsed;
-			}
+			// Entities are decoded only where there is a condition or a sort to read.
+			const text = /\b(?:where|sort)\s*\(/.test(spec) ? decodeEntities(spec).trim() : spec;
+			const [, list] = /^each\s+(\S+)/.exec(text) as RegExpExecArray;
+			const options = readEachOptions(text.slice(text.indexOf(list, kind.length) + list.length), position);
 
 			blockCount += 1;
 			const node: EachNode = {
 				kind: 'each',
-				path: readPath(args[0], position),
+				path: readPath(list, position),
 				block: blockCount,
 				line: position.line,
 				column: position.column,
-				padTo,
+				...options,
 				body: [],
 				blank: null,
 				alternate: null,
@@ -214,6 +217,48 @@ export function parseTemplate(source: string): TemplateNode[] {
 		}
 
 		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown block type', position);
+	};
+
+	// Read before the loop is on the stack, so `@item` in `where` is the enclosing row.
+	const readEachOptions = (text: string, position: TemplatePosition): Pick<EachNode, 'padTo' | 'where' | 'sort'> => {
+		const fail = (message: string) => new TemplateError(TEMPLATE_SYNTAX, message, position);
+		let padTo: number | null = null;
+		let where: Condition | null = null;
+		let sort: SortKey[] | null = null;
+
+		for (let at = 0; at < text.length; ) {
+			EACH_OPTION.lastIndex = at;
+			const match = EACH_OPTION.exec(text) as RegExpExecArray;
+			const [, clause, word] = match;
+
+			at = EACH_OPTION.lastIndex;
+
+			if (clause === undefined) {
+				const padding = PAD_TO.exec(word);
+
+				if (!padding) throw fail('unknown option in the each block');
+				if (padTo !== null) throw fail('duplicate padTo');
+
+				padTo = Number(padding[1]);
+
+				if (!Number.isInteger(padTo) || padTo > MAX_PAD_TO) throw fail('padTo cannot exceed 1000');
+				continue;
+			}
+
+			const end = closingParen(text, at - 1);
+
+			if (end === -1 || /\S/.test(text[end + 1] ?? '')) throw fail(`unreadable ${clause} in the each block`);
+			if ((clause === 'where' ? where : sort) !== null) throw fail(`duplicate ${clause}`);
+
+			const inner = text.slice(at, end);
+
+			at = end + 1;
+
+			if (clause === 'where') where = parseFilter(inner, (path) => readPath(path, position), position);
+			else sort = readSortKeys(inner, position);
+		}
+
+		return { padTo, where, sort };
 	};
 
 	const closeBlock = (kind: string, position: TemplatePosition): void => {
@@ -307,6 +352,10 @@ export function parseTemplate(source: string): TemplateNode[] {
 		throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
 	};
 
+	const requireOutsideStyle = (what: string, position: TemplatePosition): void => {
+		if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, `${what} is not allowed inside <style>`, position);
+	};
+
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
 		const position = positionAt(offset);
@@ -333,6 +382,20 @@ export function parseTemplate(source: string): TemplateNode[] {
 			return;
 		}
 
+		CALCULATION.lastIndex = 0;
+
+		if (CALCULATION.test(marker)) {
+			requireOutsideStyle('a calculation', position);
+
+			const text = decodeEntities(marker);
+			const { expression, end } = parseCalculation(text, 0, (path) => readPath(path, position), position);
+
+			if (end !== text.length) throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable calculation', position);
+
+			current.push({ kind: 'value', expression, css: null, format: null, line: position.line, column: position.column });
+			return;
+		}
+
 		if (marker === 'logo') {
 			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'the logo is not allowed inside <style>', position);
 
@@ -342,13 +405,23 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		const call = /^([A-Za-z_][\w-]*)(?:\s+([\s\S]*))?$/.exec(marker);
 
+		if (call?.[2] !== undefined && call[1] === 'count') {
+			requireOutsideStyle('a calculation', position);
+
+			const list = readPath(decodeEntities(call[2]).trim(), position);
+			const expression: Expression = { kind: 'aggregate', name: 'count', list, where: null, term: null };
+
+			current.push({ kind: 'value', expression, css: null, format: null, line: position.line, column: position.column });
+			return;
+		}
+
 		// A helper name on its own is an unknown marker, as before the helpers existed.
 		if (call?.[2] !== undefined && isHelper(call[1])) {
-			if (inStyle) throw new TemplateError(TEMPLATE_SYNTAX, 'a format helper is not allowed inside <style>', position);
+			requireOutsideStyle('a format helper', position);
 
-			const { value, format } = parseHelper(call[1], decodeEntities(call[2]), position);
+			const { value, format } = parseHelper(call[1], decodeEntities(call[2]), (path) => readPath(path, position), position);
 
-			current.push({ kind: 'value', path: readPath(value, position), css: null, format, line: position.line, column: position.column });
+			current.push({ kind: 'value', expression: value, css: null, format, line: position.line, column: position.column });
 			return;
 		}
 
@@ -356,7 +429,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 		current.push({
 			kind: 'value',
-			path: readPath(marker, position),
+			expression: { kind: 'path', path: readPath(marker, position) },
 			css: inStyle ? (cssText === null ? 'code' : 'text') : null,
 			format: null,
 			line: position.line,
@@ -395,10 +468,12 @@ export function parseTemplate(source: string): TemplateNode[] {
 		if (char === '{' && source[cursor + 1] === '{') {
 			flushText(cursor);
 
-			// A quoted `}}` in a condition does not end its marker.
-			const condition = /\s*#\s*if\s/y;
+			// A quoted `}}` in a condition or a `where` does not end its marker.
+			const condition = /\s*#\s*(?:if|each)\s/y;
 			condition.lastIndex = cursor + 2;
-			const close = condition.test(source) ? conditionEnd(source, cursor + 2) : source.indexOf('}}', cursor + 2);
+			const first = source.indexOf('}}', cursor + 2);
+			const quoting = condition.test(source) || /\bwhere\s*\(/.test(source.slice(cursor + 2, first));
+			const close = quoting ? conditionEnd(source, cursor + 2) : first;
 
 			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed marker', positionAt(cursor));
 
@@ -485,6 +560,19 @@ function textElementEnd(source: string, start: number): number {
 /** `<` starts a tag only when a name follows, so `2 < 3` stays text. */
 function isTagStart(char: string | undefined): boolean {
 	return char !== undefined && /[A-Za-z!/?]/.test(char);
+}
+
+/** `sort(name, -amount)`: row fields, a leading `-` for descending. */
+function readSortKeys(source: string, position: TemplatePosition): SortKey[] {
+	return source.split(',').map((part) => {
+		const key = part.trim();
+		const descending = key.startsWith('-');
+		const segments = rowName(descending ? key.slice(1) : key);
+
+		if (segments === null) throw new TemplateError(TEMPLATE_SYNTAX, 'sort needs field names', position);
+
+		return { segments, descending };
+	});
 }
 
 function readSegments(rest: string, dotted: boolean, position: TemplatePosition): string[] {
