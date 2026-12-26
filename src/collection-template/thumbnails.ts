@@ -28,12 +28,12 @@ export function createThumbnailStore(
 	onState: (id: number, state: ThumbnailState) => void,
 ) {
 	const states = new Map<number, ThumbnailState['status']>();
-	const created: string[] = [];
 	const queue: number[] = [];
 	let running = 0;
 	let drained: (() => void)[] = [];
-	/** Bumped by `release`, so an answer that arrives afterwards is dropped. */
-	let generation = 0;
+	const kept = new Map<number, string>();
+	/** Aborted by `release`, so the request stops and a late answer is dropped. */
+	const inFlight = new Map<number, AbortController>();
 
 	const set = (id: number, state: ThumbnailState): void => {
 		states.set(id, state.status);
@@ -41,19 +41,21 @@ export function createThumbnailStore(
 	};
 
 	async function fetchOne(id: number): Promise<void> {
-		const started = generation;
+		const controller = new AbortController();
+
+		inFlight.set(id, controller);
 
 		try {
-			const response = await api.get(`/pdf-studio/thumbnail/${id}`, { responseType: 'blob' });
+			const response = await api.get(`/pdf-studio/thumbnail/${id}`, { responseType: 'blob', signal: controller.signal });
 
-			if (started !== generation) return;
+			if (controller.signal.aborted) return;
 
 			const url = urls.createObjectURL(response.data as Blob);
 
-			created.push(url);
+			kept.set(id, url);
 			set(id, { status: 'ready', url });
 		} catch (error) {
-			if (started !== generation) return;
+			if (controller.signal.aborted) return;
 
 			const status = (error as { response?: { status?: number } } | null)?.response?.status;
 
@@ -93,20 +95,30 @@ export function createThumbnailStore(
 	return {
 		load,
 		retry(ids: readonly number[]): Promise<void> {
-			for (const id of ids) {
-				const status = states.get(id);
+			const failed = ids.filter((id) => states.get(id) === 'down' || states.get(id) === 'failed');
 
-				if (status === 'down' || status === 'failed') states.delete(id);
+			for (const id of failed) states.delete(id);
+
+			return load(failed);
+		},
+		/** Forgets every picture except the ready ones named in `keep`; answers the forgotten ids. */
+		release(keep: readonly number[] = []): number[] {
+			const dropped = [...states.keys()].filter((id) => !(keep.includes(id) && states.get(id) === 'ready'));
+
+			queue.length = 0;
+
+			for (const id of dropped) {
+				inFlight.get(id)?.abort();
+				inFlight.delete(id);
+				states.delete(id);
+
+				const url = kept.get(id);
+
+				if (url !== undefined) urls.revokeObjectURL(url);
+				kept.delete(id);
 			}
 
-			return load(ids);
-		},
-		release(): void {
-			generation += 1;
-			queue.length = 0;
-			states.clear();
-
-			for (const url of created.splice(0)) urls.revokeObjectURL(url);
+			return dropped;
 		},
 	};
 }

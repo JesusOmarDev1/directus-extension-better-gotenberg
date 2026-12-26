@@ -49,8 +49,11 @@ or a generator that is down, only loses its picture: it can still be chosen by n
 
 The pictures come from `GET /pdf-studio/thumbnail/:templateId`, which reads the template, theme
 and logo with the signed-in user's permissions and calls Gotenberg's HTML screenshot route. The
-image is a JPEG returned from memory; nothing is stored. One API process draws two at a time, lets
-32 wait, and gives each at most 15 seconds (less if `timeout_seconds` is lower).
+image is a JPEG; nothing is stored in Directus. The drawer asks only for the cards on screen and
+drops unfinished requests when it closes. One API process keeps the last 100 pictures in memory
+and answers with an `ETag`, so a picture is drawn again only after its template, theme, logo or
+fonts change. It draws two at a time, lets 32 wait, and gives each at most 15 seconds (less if
+`timeout_seconds` is lower).
 
 ## Template logo
 
@@ -91,7 +94,9 @@ The optional **PDF Studio actions** alias presentation field adds **Preview** an
 PDF** to a record page. Preview opens the dialog at once and renders the generated PDF inside
 it with a local PDF.js engine: every page in one continuous scroll with selectable text, a
 thumbnail rail, a floating dock with page navigation, zoom and a Page|Width fit switch, 90-degree
-rotation, text search across all pages (`Ctrl+F` / `Cmd+F`), and download and open in new tab (only for a PDF) over the same blob. The server
+rotation, text search across all pages (`Ctrl+F` / `Cmd+F`), and download and open in new tab (only for a PDF) over the same blob. Search reads up to two
+million characters from the first pages and says when the document has more. Closing the preview,
+leaving the record or changing the table selection cancels the request and the server's work. The server
 `GET /pdf-studio/preview/:collection/:id` route still renders HTML for API clients. There is no
 template picker: both actions request the record without a template query, and the endpoint's
 localized message is shown if the saved ID points to a missing or unreadable template.

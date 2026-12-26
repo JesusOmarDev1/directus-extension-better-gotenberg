@@ -204,6 +204,8 @@ export default defineComponent({
 		/** The ids the failed download sent, which is what its details and retry refer to. */
 		const failedIds = ref<string[]>([]);
 		let runRequestId = 0;
+		/** Cancels the download in flight when its context or the component goes away (S18). */
+		let runController: AbortController | null = null;
 		const advancedSettings = ref<AdvancedSettings>(advancedSettingsForm(null));
 		const advancedBaseline = ref<AdvancedSettings>(advancedSettingsForm(null));
 		const advancedLoading = ref(true);
@@ -258,6 +260,7 @@ export default defineComponent({
 			() => [visible.value, props.collection] as const,
 			() => {
 				runRequestId += 1;
+				runController?.abort();
 				busy.value = null;
 				error.value = '';
 			},
@@ -266,6 +269,7 @@ export default defineComponent({
 
 		watch(selectedIds, () => {
 			runRequestId += 1;
+			runController?.abort();
 			busy.value = null;
 			error.value = '';
 		}, { flush: 'sync' });
@@ -404,6 +408,7 @@ export default defineComponent({
 
 		onBeforeUnmount(() => {
 			runRequestId += 1;
+			runController?.abort();
 			advancedToken += 1;
 			busy.value = null;
 			sidebarObserver?.disconnect();
@@ -424,6 +429,7 @@ export default defineComponent({
 			if (!canRun(output) || !props.collection) return;
 
 			const requestId = ++runRequestId;
+			runController = new AbortController();
 			busy.value = output;
 			error.value = '';
 			failure.value = null;
@@ -435,6 +441,7 @@ export default defineComponent({
 					ids,
 					output,
 					locale,
+					signal: runController.signal,
 				});
 				if (requestId !== runRequestId) return;
 				notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename: result.filename }), 'success');

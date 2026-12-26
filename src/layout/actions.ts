@@ -95,6 +95,7 @@ export async function requestCollectionDocument(
 		ids: readonly (string | number)[];
 		output: CollectionDocumentOutput;
 		locale?: string | null;
+		signal?: AbortSignal;
 	},
 ): Promise<{ blob: Blob; filename: string }> {
 	const url = collectionDocumentUrl(input.collection, input.ids, input.output);
@@ -105,6 +106,7 @@ export async function requestCollectionDocument(
 		response = await api.get(url, {
 			responseType: 'blob',
 			headers: { 'Directus-Locale': locale },
+			...(input.signal && { signal: input.signal }),
 		});
 	} catch (cause) {
 		throw new CollectionDocumentError(apiFailureStatus(cause), await extractApiErrorMessage(cause), cause);

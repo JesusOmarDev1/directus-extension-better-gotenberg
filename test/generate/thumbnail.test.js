@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { engineBusy } from '../../src/generate/diagnostics.ts';
 import { renderThumbnail } from '../../src/generate/thumbnail.ts';
 import { compileTemplate, renderCompiledTemplate } from '../../src/render/index.ts';
 import { sampleRecord } from '../../src/generate/thumbnail.ts';
@@ -47,7 +48,7 @@ test('S31: a readable template becomes one JPEG from the screenshot route, body 
 	const port = engine();
 	const result = await renderThumbnail({ templateId: '7' }, { data: data(), http: port.http });
 
-	assert.deepEqual(result, { bytes: JPEG, contentType: 'image/jpeg' });
+	assert.deepEqual(result, { bytes: JPEG, contentType: 'image/jpeg', etag: result.etag });
 	assert.equal(port.calls[0].url, 'http://engine.internal:3000/forms/chromium/screenshot/html');
 	const form = port.calls[0].form;
 	assert.equal(form.get('format'), 'jpeg');
@@ -113,7 +114,11 @@ test('S31: at most two screenshots run at once and the queue is capped', async (
 		running -= 1;
 		return { status: 200, ok: true, traceId: null, bytes: JPEG, message: '' };
 	};
-	const runs = Array.from({ length: 40 }, () => renderThumbnail({ templateId: '7' }, { data: data(), http }).then(() => 'ok', (error) => error.code));
+	const runs = Array.from({ length: 40 }, () => renderThumbnail({ templateId: '7' }, { data: data(), http }).then(() => 'ok', (error) => {
+		// A full queue keeps its own message; it is not rewritten as an unavailable thumbnail.
+		assert.equal(error.message, engineBusy('any').message);
+		return error.code;
+	}));
 	let done = false;
 	const all = Promise.all(runs).then((results) => { done = true; return results; });
 

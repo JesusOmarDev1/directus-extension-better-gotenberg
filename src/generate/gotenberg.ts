@@ -347,7 +347,9 @@ function transportFailure(error: unknown, input: PostInput, timedOut: boolean, c
 		return engineTimeout(input.timeoutMs / 1000, input.label, input.locale);
 	}
 
-	const detail = (error instanceof Error ? error.message : String(error)).trim().slice(0, MAX_ENGINE_MESSAGE);
+	// `fetch` says only "fetch failed"; what actually went wrong is its cause.
+	const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
+	const detail = `${error instanceof Error ? error.message : String(error)}${cause}`.trim().slice(0, MAX_ENGINE_MESSAGE);
 
 	// Our own size refusal is safe to quote; it is not a transport detail.
 	if (name === RESPONSE_TOO_LARGE) {

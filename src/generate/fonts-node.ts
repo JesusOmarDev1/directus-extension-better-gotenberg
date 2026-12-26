@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { FONTS_DIRECTORY } from './fonts.ts';
@@ -26,6 +26,9 @@ export function nodeFsPort(): FsPort {
 		},
 		async read(path: string): Promise<Uint8Array> {
 			return new Uint8Array(await readFile(path));
+		},
+		async stat(path: string): Promise<{ mtimeMs: number; size: number }> {
+			return stat(path);
 		},
 	};
 }

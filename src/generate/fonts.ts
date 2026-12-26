@@ -74,7 +74,12 @@ export type FsEntry = {
 export type FsPort = {
 	list(path: string): Promise<readonly FsEntry[]>;
 	read(path: string): Promise<Uint8Array>;
+	/** Lets an unchanged file keep its cached bytes; without it every scan reads again. */
+	stat?(path: string): Promise<{ mtimeMs: number; size: number }>;
 };
+
+/** The bytes already read, per filesystem port, so one process reads a font once (S19). */
+const cache = new WeakMap<FsPort, Map<string, { stamp: string; bytes: Uint8Array }>>();
 
 /**
  * One delivered file: a multipart part and one `@font-face` rule.
@@ -133,7 +138,7 @@ export async function loadFonts(fs: FsPort, options: LoadFontsOptions = {}): Pro
 			let bytes: Uint8Array;
 
 			try {
-				bytes = await fs.read(`${directory}/${entry.name}`);
+				bytes = await readCached(fs, `${directory}/${entry.name}`);
 			} catch {
 				// A file that cannot be read is left out: a font never fails a document.
 				continue;
@@ -154,6 +159,68 @@ export async function loadFonts(fs: FsPort, options: LoadFontsOptions = {}): Pro
 	}
 
 	return fonts.sort((left, right) => compare(`${left.family}/${left.name}`, `${right.family}/${right.name}`));
+}
+
+async function readCached(fs: FsPort, path: string): Promise<Uint8Array> {
+	if (fs.stat === undefined) return fs.read(path);
+
+	const { mtimeMs, size } = await fs.stat(path);
+	const stamp = `${mtimeMs}:${size}`;
+	const files = cache.get(fs) ?? new Map<string, { stamp: string; bytes: Uint8Array }>();
+
+	cache.set(fs, files);
+
+	const known = files.get(path);
+
+	if (known?.stamp === stamp) return known.bytes;
+
+	const bytes = await fs.read(path);
+
+	files.set(path, { stamp, bytes });
+
+	return bytes;
+}
+
+/**
+ * The fonts of the families these stylesheets and documents name: by family name, by
+ * `--font-<directory>` or by file name. A match anywhere counts, so it only ever errs
+ * towards sending a family; CSS escapes, comments, case and spacing are flattened first.
+ */
+export function referencedFonts(fonts: readonly FontFile[], texts: readonly (string | null | undefined)[]): FontFile[] {
+	if (fonts.length === 0) return [];
+
+	const text = flatten(
+		stripComments(texts.join('\n'))
+			.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (_, hex: string | undefined, char: string) =>
+				hex === undefined ? char : String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff))),
+	);
+	const named = new Set(
+		fonts
+			.filter((font) => [font.familyName, `--font-${font.family}`, font.name].some((name) => text.includes(flatten(name))))
+			.map((font) => font.family),
+	);
+
+	return fonts.filter((font) => named.has(font.family));
+}
+
+/** Each closed CSS comment becomes a space. One forward scan: record values reach this text. */
+function stripComments(text: string): string {
+	let out = '';
+	let from = 0;
+
+	for (;;) {
+		const open = text.indexOf('/*', from);
+		const close = open === -1 ? -1 : text.indexOf('*/', open + 2);
+
+		if (close === -1) return out + text.slice(from);
+
+		out += `${text.slice(from, open)} `;
+		from = close + 2;
+	}
+}
+
+function flatten(value: string): string {
+	return value.replace(/\s+/g, ' ').toLowerCase();
 }
 
 /**

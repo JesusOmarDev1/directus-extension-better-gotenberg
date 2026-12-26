@@ -101,6 +101,24 @@ export function parseTemplate(source: string): TemplateNode[] {
 	let textEnd = 0;
 	// The open CSS string's quote or `/*` inside the current <style>, `null` in code.
 	let cssText: string | null = null;
+	const lineStarts = [0];
+
+	for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) lineStarts.push(at + 1);
+
+	// A binary search, so a template full of markers is still parsed in linear time (S20).
+	const positionAt = (index: number): TemplatePosition => {
+		let low = 0;
+		let high = lineStarts.length - 1;
+
+		while (low < high) {
+			const middle = (low + high + 1) >> 1;
+
+			if (lineStarts[middle] <= index) low = middle;
+			else high = middle - 1;
+		}
+
+		return { line: low + 1, column: index - lineStarts[low] + 1 };
+	};
 
 	const startsAt = (pattern: RegExp, index: number): boolean => {
 		pattern.lastIndex = index;
@@ -282,7 +300,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 	const handleMarker = (raw: string, offset: number): void => {
 		const marker = raw.trim();
-		const position = positionAt(source, offset);
+		const position = positionAt(offset);
 
 		if (marker === '') throw new TemplateError(TEMPLATE_SYNTAX, 'empty marker', position);
 
@@ -331,7 +349,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 				throw new TemplateError(
 					TEMPLATE_SYNTAX,
 					'markers are not allowed inside HTML attributes',
-					positionAt(source, cursor),
+					positionAt(cursor),
 				);
 			}
 
@@ -355,7 +373,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 			const close = source.indexOf('}}', cursor + 2);
 
-			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed marker', positionAt(source, cursor));
+			if (close === -1) throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed marker', positionAt(cursor));
 
 			handleMarker(source.slice(cursor + 2, close), cursor);
 			textStart = close + 2;
@@ -410,7 +428,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 	const unclosed = stack[stack.length - 1] as Frame | undefined;
 
 	if (unclosed) {
-		throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed block', positionAt(source, unclosed.offset));
+		throw new TemplateError(TEMPLATE_SYNTAX, 'unclosed block', positionAt(unclosed.offset));
 	}
 
 	return nodes;
@@ -457,20 +475,4 @@ function readSegments(rest: string, dotted: boolean, position: TemplatePosition)
 	}
 
 	return segments;
-}
-
-function positionAt(source: string, index: number): TemplatePosition {
-	let line = 1;
-	let column = 1;
-
-	for (let cursor = 0; cursor < index; cursor += 1) {
-		if (source[cursor] === '\n') {
-			line += 1;
-			column = 1;
-		} else {
-			column += 1;
-		}
-	}
-
-	return { line, column };
 }
