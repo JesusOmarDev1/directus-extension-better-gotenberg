@@ -54,13 +54,20 @@ export const describeCollection: McpTool = {
 async function describe(data: DataPort, collection: string, fields: FieldInfo[], language: string | undefined): Promise<string> {
 	const sections: Section[] = [{ title: 'Own fields', prefix: '$', path: [], fields }];
 	const notes: string[] = [];
+	// Each description costs one permission check per field, and relations repeat collections.
+	const described = new Map<string, Promise<FieldInfo[] | null>>();
+	const describeFields = (name: string) => {
+		if (!described.has(name)) described.set(name, data.describeFields(name));
+
+		return described.get(name)!;
+	};
 
 	for (const field of fields) {
 		const { name, relation } = field;
 
 		if (!relation || relation.kind === 'any' || relation.collection.startsWith('directus_')) continue;
 
-		const related = await data.describeFields(relation.collection);
+		const related = await describeFields(relation.collection);
 
 		if (related === null) {
 			notes.push(`${name}: related fields are not readable by you.`);
@@ -85,7 +92,7 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 		// Many-to-many: the fields of the other side are read through the junction.
 		if (junction?.relation?.kind === 'one' && junction.relation.collection !== 'directus_files') {
 			const other = junction.relation.collection;
-			const theirs = other.startsWith('directus_') ? null : await data.describeFields(other);
+			const theirs = other.startsWith('directus_') ? null : await describeFields(other);
 
 			if (theirs !== null) {
 				rows = [
@@ -104,7 +111,7 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 	const readable = new Set<string>();
 
 	for (const { relation } of sections.slice(1).flatMap((section) => section.fields)) {
-		if (relation && relation.kind !== 'any' && (await data.describeFields(relation.collection)) !== null) readable.add(relation.collection);
+		if (relation && relation.kind !== 'any' && (await describeFields(relation.collection)) !== null) readable.add(relation.collection);
 	}
 
 	const blocks = sections.map((section, index) => {
@@ -141,14 +148,18 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 		'Guard a to-one relation with {{#if}} as shown. Amounts are shown with number: use {{money field "CODE"}} ' +
 		'only when you know the currency is always that code.';
 
-	for (const [index, block] of [...blocks, ...notes].entries()) {
-		if (index > 0 && answer.length + block.length > MAX_CHARS) {
-			answer += `\n\n(cut: ${sections.slice(index).map(({ title }) => title).join('; ')}. Call describe_collection on each related collection.)`;
-			break;
-		}
+	const cutSections: string[] = [];
 
-		answer += `\n\n${block}`;
+	// The notes are short and always kept; a section that does not fit is named instead.
+	answer += [blocks[0]!, ...notes].map((block) => `\n\n${block}`).join('');
+
+	for (const [index, block] of blocks.entries()) {
+		if (index === 0) continue;
+		if (answer.length + block.length > MAX_CHARS) cutSections.push(sections[index]!.title);
+		else answer += `\n\n${block}`;
 	}
+
+	if (cutSections.length > 0) answer += `\n\n(cut: ${cutSections.join('; ')}. Call describe_collection on each related collection.)`;
 
 	return answer;
 }

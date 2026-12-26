@@ -489,6 +489,21 @@ test('S5: money fields never suggest a currency; an obvious currency field is of
 	}
 });
 
+test('S5: a long answer keeps its notes and names every relation it cut', async (t) => {
+	const { customers } = SCHEMA.collections;
+	const before = [FIELDS.customers, customers.fields];
+
+	t.after(() => { [FIELDS.customers, customers.fields] = before; });
+	FIELDS.customers = Object.fromEntries(Array.from({ length: 80 }, (_, index) => [`${'long_name_'.repeat(20)}${index}`, 'string']));
+	customers.fields = Object.fromEntries(Object.keys(FIELDS.customers).map((name) => [name, { type: 'string', special: [] }]));
+
+	const { text } = await tool('describe_collection', { collection: 'orders' }, { accountability: ADMIN });
+
+	assert.match(text, /Language codes: en-US, es-MX/);
+	assert.match(text, /\(cut: customer → customers \(to one\)/);
+	assert.match(text, /## lines → order_lines/, 'what still fits is kept');
+});
+
 test('S7: validate_template refuses a collection that is absent or unreadable, alike', async () => {
 	const unreadable = await tool('validate_template', { collection: 'vaults', body: 'x', theme: 3 });
 	const absent = await tool('validate_template', { collection: 'nothing', body: 'x', theme: 3 });

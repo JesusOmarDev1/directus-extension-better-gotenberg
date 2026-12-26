@@ -284,7 +284,7 @@ claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mc
 | `template_guide` | The [template skill](../skills/pdf-studio-templates/SKILL.md) by topic; without a topic, the list of topics. |
 | `describe_collection` | The fields you may read, as markers to copy: format helpers by type, choice values and colors, relations one hop deep, translations. `language` sets the choice texts. |
 | `list_templates` | The templates and themes you can read: id, name, language, theme, and the collections that use each template when you can read `directus_collections` (app users can). |
-| `validate_template` | `OK`, or each problem of an unsaved body and CSS with its code, message and position. Gotenberg is not called. |
+| `validate_template` | `OK`, or the problems of an unsaved draft (the first one in the body, and any in the CSS or theme) with their code, message and position. Gotenberg is not called. |
 | `preview_template` | One page of the real PDF of an unsaved draft with one real record, as a PNG image, and the page count. |
 
 The recommended order, which the server also gives the assistant: `template_guide`,
@@ -309,7 +309,7 @@ checked. Without any readable record, `validate_template` checks syntax, theme a
 [PDFium](https://pdfium.googlesource.com/pdfium/) inside the Directus process turns the page asked
 for (`page`, default 1, one per call) into a PNG on white, so page breaks, repeated table headers
 and `@page` margin boxes are the real ones. A page past the end answers the page count. The image
-is at 108 dpi (892 × 1262 for A4), and a larger page is scaled down to at most 1.2 megapixels and
+is at 108 dpi (892 × 1263 for A4), and a larger page is scaled down to at most 1.2 megapixels and
 1568 pixels on a side. Each page is drawn in a worker thread, so a complex drawing does not stall
 the Directus process; it is given up after 30 seconds or when the client disconnects. PDFium is
 loaded only when a preview is asked for.
