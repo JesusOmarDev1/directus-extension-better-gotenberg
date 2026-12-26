@@ -77,9 +77,8 @@ export function clickDownload(url: string, filename: string): void {
 
 	link.href = url;
 	link.download = filename;
-	document.body.appendChild(link);
+	// Never attached: the phone sidebar drawer's focus trap cancels clicks on links outside it.
 	link.click();
-	link.remove();
 }
 
 /** Downloads a Blob and releases its object URL afterwards. */

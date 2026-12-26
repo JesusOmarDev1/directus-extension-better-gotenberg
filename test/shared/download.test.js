@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 
 import { ItemActionError, requestItemDocument } from '../../src/interface/actions.ts';
-import { passesUnreadable } from '../../src/shared/http/download.ts';
+import { clickDownload, passesUnreadable } from '../../src/shared/http/download.ts';
 import { t } from '../../src/shared/i18n/index.ts';
 import { CollectionDocumentError, requestCollectionDocument } from '../../src/layout/actions.ts';
 
@@ -78,4 +78,17 @@ test('S19: the preview dialog repeats the warning, since its modal layer covers 
 	const dialog = source.slice(source.indexOf('<dialog'), source.indexOf('</dialog>'));
 
 	assert.match(dialog, /<p v-if="passesWarning" class="preview-warning" role="status">\{\{ ui\('interface\.passes_unreadable'\) \}\}<\/p>/);
+});
+
+test('a download link is clicked outside the page, so a drawer focus trap cannot cancel it', (t) => {
+	const clicks = [];
+	const attached = new Set();
+	const link = { click() { clicks.push({ href: this.href, download: this.download, attached: attached.has(this) }); }, remove() { attached.delete(this); } };
+	const previous = globalThis.document;
+	t.after(() => { globalThis.document = previous; });
+	globalThis.document = { createElement: () => link, body: { appendChild: (node) => attached.add(node) } };
+
+	clickDownload('blob:fake', 'two.pdf');
+
+	assert.deepEqual(clicks, [{ href: 'blob:fake', download: 'two.pdf', attached: false }]);
 });

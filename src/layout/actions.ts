@@ -1,4 +1,4 @@
-import { PASSES, isList } from '../shared/passes.ts';
+import { PASSES, isList, unreadablePasses } from '../shared/passes.ts';
 import type { PassField } from '../shared/passes.ts';
 import { t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
@@ -136,6 +136,7 @@ export type AdvancedSettings = {
 	colorMode: AdvancedColorMode;
 	optimize: boolean;
 	passes: AdvancedPasses;
+	unreadablePasses?: true;
 };
 
 /** What the settings row carries for the three fields: a value may be absent or malformed. */
@@ -143,6 +144,8 @@ export type AdvancedSettingsState = {
 	colorMode: AdvancedColorMode | null;
 	optimize: boolean | null;
 	passes: { [K in keyof AdvancedPasses]: boolean | null };
+	/** The stored passes are unusable (S19), so the form's ticks are not what the row holds. */
+	unreadablePasses?: true;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -201,6 +204,7 @@ export async function loadAdvancedSettings(api: CollectionApiClient): Promise<Ad
 		colorMode: COLOR_MODES.find((mode) => mode === row.color_mode) ?? null,
 		optimize: booleanOrNull(row.optimize),
 		passes: normalizePasses(row.optimize_passes),
+		...(unreadablePasses(row.optimize_passes) && { unreadablePasses: true as const }),
 	};
 }
 
@@ -223,6 +227,11 @@ type AdvancedSettingsBody = {
 	optimize_passes?: string[];
 };
 
+/** Unusable stored passes that generation would warn about: saving replaces them (S19). */
+function rewritesPasses(baseline: AdvancedSettings, form: AdvancedSettings): boolean {
+	return baseline.unreadablePasses === true && form.optimize;
+}
+
 /**
  * The patch body: only the `pdf_settings` columns whose value changed from the loaded
  * baseline (S33/S35). Columns the row omitted or left untouched are not overwritten;
@@ -234,7 +243,7 @@ function advancedSettingsBody(baseline: AdvancedSettings, settings: AdvancedSett
 	if (settings.colorMode !== baseline.colorMode) body.color_mode = settings.colorMode;
 	if (settings.optimize !== baseline.optimize) body.optimize = settings.optimize;
 
-	if (PASSES.some(({ field }) => settings.passes[field] !== baseline.passes[field])) {
+	if (rewritesPasses(baseline, settings) || PASSES.some(({ field }) => settings.passes[field] !== baseline.passes[field])) {
 		body.optimize_passes = PASSES.filter(({ field }) => settings.passes[field]).map(({ column }) => column);
 	}
 
@@ -265,12 +274,14 @@ export function advancedSettingsForm(state: AdvancedSettingsState | null): Advan
 		// Generation optimizes only on `true`, so an empty value shows as off.
 		optimize: state?.optimize ?? false,
 		passes: Object.fromEntries(PASSES.map(({ field }) => [field, state?.passes[field] ?? true])) as AdvancedPasses,
+		...(state?.unreadablePasses && { unreadablePasses: true as const }),
 	};
 }
 
 /** Whether the form differs from what the row already holds (S35). */
 export function advancedSettingsDirty(baseline: AdvancedSettings, form: AdvancedSettings): boolean {
 	if (baseline.colorMode !== form.colorMode || baseline.optimize !== form.optimize) return true;
+	if (rewritesPasses(baseline, form)) return true;
 
 	return PASSES.some(({ field }) => baseline.passes[field] !== form.passes[field]);
 }
