@@ -871,6 +871,24 @@ test('S1: an inline style on a later record is still validated after shared styl
 	assert.equal(transport.calls.length, 0, 'validation finishes before any conversion');
 });
 
+test('S28: an unusable optimize_passes never stops a generation, which runs every pass', async () => {
+	for (const optimize_passes of ['all', 3, true, [1, 2]]) {
+		const { data, http, calls } = deps({
+			config: { settings: settings({ optimize: true, optimize_passes }), records: [{ id: 'r1', title: 'Uno' }] },
+		});
+
+		await generate({ collection: 'invoices', ids: ['r1'] }, { data, http });
+
+		const stages = JSON.parse(partText(calls[0].parts.find((part) => part.name === 'stages')));
+
+		assert.deepEqual(
+			stages.find((stage) => stage.op === 'optimize'),
+			{ op: 'optimize', objectStreams: true, dedup: true, recompressImages: true, compressStreams: true, subsetFonts: true },
+			JSON.stringify(optimize_passes),
+		);
+	}
+});
+
 test('S33: a malformed quality setting is refused at the settings boundary before any read', async () => {
 	const cases = [
 		{ override: { color_mode: 'sepia' }, field: /color_mode/ },
