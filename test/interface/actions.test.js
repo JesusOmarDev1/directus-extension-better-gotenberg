@@ -528,6 +528,11 @@ test('S5/S6: the dock and the message overlays float over the stage, outside its
 	assert.match(wrap, /class="preview-dock"/, 'the dock floats over the visible stage');
 	assert.match(wrap, /class="preview-message preview-loading"/, 'the skeleton message floats over the stage');
 	assert.match(wrap, /class="preview-message preview-error"/, 'the error card floats over the stage');
+	// One page that fails to render must not block the others: scroll, wheel and keys keep working.
+	assert.match(wrap, /class="preview-message preview-error" :class="\{ 'preview-error-page': hasDocument \}"/);
+	assert.match(source, /\.preview-error \{ pointer-events: none; \}/);
+	assert.match(source, /\.preview-error > \* \{ pointer-events: auto; \}/);
+	assert.match(source, /if \(!hasDocument\.value\) return;\s*if \(action === 'prev'\)/);
 
 	assert.match(component, /\.preview-stage-wrap \{[^}]*position:\s*relative/, 'the wrapper is the non-scrolling positioning context');
 	assert.match(component, /\.preview-stage \{[^}]*overflow:\s*auto/, 'only the stage scrolls');

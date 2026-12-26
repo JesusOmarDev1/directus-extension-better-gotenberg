@@ -205,7 +205,7 @@
 						</div>
 						<p>{{ ui('interface.preview_generating') }}</p>
 					</div>
-					<div v-if="previewError" class="preview-message preview-error" role="alert">
+					<div v-if="previewError" class="preview-message preview-error" :class="{ 'preview-error-page': hasDocument }" role="alert">
 						<failure-state
 							v-if="failure"
 							:failure="failure"
@@ -1268,7 +1268,7 @@ export default defineComponent({
 				return;
 			}
 
-			if (!hasDocument.value || previewError.value) return;
+			if (!hasDocument.value) return;
 
 			if (action === 'prev') previousPage();
 			else if (action === 'next') nextPage();
@@ -1500,6 +1500,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 .preview-message p { margin: 0; color: color-mix(in srgb, var(--theme--foreground, #18202a), var(--theme--background, #fff) 15%); font-size: 0.875rem; }
 /* S16: the loader is sized from the stage, so it grows on big screens and never scrolls on small ones. */
 .preview-loading { container-type: size; }
+/* The card takes clicks; the pages around it still scroll. With a document open it sits at the top. */
+.preview-error { pointer-events: none; }
+.preview-error > * { pointer-events: auto; }
+.preview-error-page { place-content: start center; }
 /* The paper stays paper in both themes: fixed white and ink, tinted by the theme's primary. */
 .preview-skeleton { --sheet: min(100cqw, (100cqh - 2.5rem) * 0.7071, 34rem); --ink: #dde2ea; --ink-strong: color-mix(in srgb, var(--theme--primary, #6644ff) 35%, #cbd2dd); position: relative; display: flex; flex-direction: column; inline-size: var(--sheet); aspect-ratio: 210 / 297; padding: calc(var(--sheet) * 0.11); overflow: hidden; background: #fff; box-shadow: 0 2px 12px rgb(26 36 51 / 0.2); box-sizing: border-box; }
 .preview-skeleton i { display: block; flex: none; block-size: calc(var(--sheet) * 0.024); margin-block-end: calc(var(--sheet) * 0.038); border-radius: 2px; background: var(--ink); animation: preview-draw 520ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--step) * 90ms) backwards; }
