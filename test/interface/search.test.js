@@ -105,8 +105,6 @@ test('S23: the dialog wires the find bar with Directus components, keys and canc
 	assert.match(component, /<v-progress-linear indeterminate/);
 	assert.match(component, /action === 'escape' && searchOpen\.value\) \{\s*closeSearch\(\);[\s\S]*?closeRail\(\)/, 'Escape closes the find bar first');
 	assert.match(component, /stepMatch\(event\.shiftKey \? -1 : 1\)/);
-	assert.match(component, /engine\.text\(page\),\s*\(\) => token === renderToken/, 'stale extraction is ignored');
-	assert.match(component, /function resetDocumentState\(\): void \{\s*resetSearch\(\);/);
 });
 
 test('S23: the find bar strings exist in both locales', () => {

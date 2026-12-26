@@ -165,8 +165,6 @@ test('S12: the compact layout includes short landscape in JS and CSS, the rail s
 		'the JS compact query matches the CSS compact media query',
 	);
 	assert.match(compact, /\.preview-rail \{[^}]*position:\s*absolute/, 'the compact rail overlays the stage in portrait and short landscape');
-	assert.match(component, /const railOpen = ref\(false\);/, 'the rail starts closed on every open');
-	assert.match(component, /function startPreview\(\)[\s\S]*?railOpen\.value = false;/, 'opening the preview resets the rail to closed');
 	assert.match(
 		component,
 		/if \(action === 'escape'\) \{\s*if \(compactLayout\.value && railOpen\.value\) \{\s*closeRail\(\);\s*return;\s*\}\s*closeDialog\(\);/,

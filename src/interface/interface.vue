@@ -322,44 +322,31 @@
 
 <script lang="ts">
 import { useApi } from '@directus/extensions-sdk';
-import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch, watchEffect } from 'vue';
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, toRefs, useId, watch, watchEffect } from 'vue';
 import { clickDownload, suggestedFilename, triggerDownload } from '../shared/http/download.ts';
 import { notifyToast } from '../shared/notify.ts';
 import {
-	clampPage,
-	computePreviewScale,
 	isReadyForRecordActions,
 	ItemActionError,
-	nextRotation,
-	canOpenInTab,
 	focusRail,
 	markRailToggle,
 	PREVIEW_MAX_ZOOM,
 	PREVIEW_MIN_ZOOM,
-	previewPageFromScroll,
 	previewShortcut,
 	previewStageBox,
 	previewZoomPercent,
-	releasePageCanvas,
 	requestItemDocument,
-	stepPreviewZoom,
 } from './actions.ts';
 import './pdf-text-layer.css';
 import FailureState from '../shared/failure-state.vue';
 import { readApiFailure } from '../shared/failure.ts';
 import type { ApiFailure } from '../shared/failure.ts';
-import { findMatches, highlightMatches, readSearchPages } from './search.ts';
-import type { SearchMatch, TextItem } from './search.ts';
+import { createViewer, RAIL_THUMB_WIDTH } from './viewer.ts';
 import type { MessageKey } from '../shared/i18n/index.ts';
 import { useStudioContext } from '../shared/studio-context.ts';
 import type { ApiClient } from '../shared/http/download.ts';
-import type { ItemAction, PreviewFitMode, PreviewRotation } from './actions.ts';
-import type { PdfPageSize, PdfRenderer } from './pdf-renderer.ts';
+import type { ItemAction } from './actions.ts';
 
-type PdfPreviewEngine = PdfRenderer;
-
-/** The rail thumbnail width in CSS pixels; the page keeps its own aspect ratio (S3). */
-const RAIL_THUMB_WIDTH = 66;
 /** How far outside the stage a sheet may sit and still be rendered ahead of the scroll (S4). */
 const LAZY_MARGIN_PX = 400;
 /** The rail renders its thumbnails a little before they scroll into its own box (S4). */
@@ -391,48 +378,64 @@ export default defineComponent({
 		const loading = ref(false);
 		const status = ref('');
 		const error = ref('');
-		const previewUrl = ref('');
-		const openableInTab = ref(false);
-		const previewFilename = ref('');
-		const previewOpen = ref(false);
-		const previewError = ref('');
-		/** The endpoint's structured failure behind `previewError`; `null` for a local render failure. */
-		const failure = shallowRef<ApiFailure | null>(null);
 		const dialog = ref<HTMLDialogElement | null>(null);
 		const previewStage = ref<HTMLElement | null>(null);
 		const previewPages = ref<HTMLElement | null>(null);
 		const previewRail = ref<HTMLElement | null>(null);
-		const pageCount = ref(0);
-		const pageNumber = ref(1);
-		const rotation = ref<PreviewRotation>(0);
-		const fitMode = ref<PreviewFitMode>('page');
-		const zoom = ref(1);
-		const stageBox = ref({ width: 0, height: 0 });
-		const pageSizes = ref<PdfPageSize[]>([]);
-		const railOpen = ref(false);
 		const railToggle = ref<{ $el: HTMLElement } | null>(null);
 		const railId = `pdf-studio-rail-${useId().replace(/:/g, '-')}`;
+		const sheetElements = new Map<number, HTMLElement>();
+		const sheetCanvases = new Map<number, HTMLCanvasElement>();
+		const sheetTextLayers = new Map<number, HTMLElement>();
+		const thumbElements = new Map<number, HTMLElement>();
+		const thumbCanvases = new Map<number, HTMLCanvasElement>();
+		const viewer = createViewer({
+			view: {
+				showDialog() {
+					const element = dialog.value;
+					if (element && !element.open) element.showModal();
+				},
+				tick: () => nextTick(),
+				measureStage,
+				observePages,
+				disconnectObservers,
+				clearElements() {
+					sheetElements.clear();
+					sheetCanvases.clear();
+					sheetTextLayers.clear();
+					thumbElements.clear();
+					thumbCanvases.clear();
+				},
+				sheetCanvas: (page) => sheetCanvases.get(page),
+				textLayer: (page) => sheetTextLayers.get(page),
+				textLayerPages: () => sheetTextLayers.keys(),
+				thumbCanvas: (page) => thumbCanvases.get(page),
+				scrollToPage,
+				scrollToMark,
+			},
+			// S15: PDF.js and the worker source are their own lazy chunk, so a Studio session
+			// that never opens the preview neither downloads nor evaluates them.
+			loadEngine: async () => (await import('./pdf-renderer.ts')).openPdf,
+			renderFailed: () => ui('interface.preview_render_failed'),
+		}, shallowReactive);
+		const {
+			previewOpen, previewUrl, openableInTab, previewFilename, previewError, failure,
+			pageCount, pageNumber, rotation, fitMode, zoom, pageSizes, compactLayout, railOpen,
+			searchOpen, searchQuery, searchTruncated, matches, matchIndex,
+		} = toRefs(viewer.state);
+		const {
+			goToPage, previousPage, nextPage, zoomIn, zoomOut, setFitMode, rotatePage,
+			setSearchQuery, stepMatch,
+		} = viewer;
 		watchEffect(() => markRailToggle(railToggle.value?.$el, railOpen.value, railId), { flush: 'post' });
 		const findBar = ref<HTMLElement | null>(null);
-		const searchOpen = ref(false);
-		const searchQuery = ref('');
-		/** The text of every page once it has been read; `null` until then. */
-		const searchPages = shallowRef<TextItem[][] | null>(null);
-		const searchReading = ref(false);
-		const searchFailed = ref(false);
-		/** True when the document holds more text than a search keeps (S24). */
-		const searchTruncated = ref(false);
-		const matches = shallowRef<SearchMatch[]>([]);
-		const matchIndex = ref(0);
-		/** Set while the stage still has to scroll to the current match, painted or not. */
-		let revealPending = false;
 		const ready = computed(() => isReadyForRecordActions(props.collection, props.primaryKey));
 		const dialogTitle = ui('interface.dialog_preview_title');
 		/** True while the viewport uses the compact layout, matching the CSS media query (S3, S12). */
 		const compactQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
 			? window.matchMedia('(max-width: 700px), (max-height: 500px)')
 			: null;
-		const compactLayout = ref(compactQuery?.matches ?? false);
+		viewer.setCompact(compactQuery?.matches ?? false);
 		const pages = computed(() => Array.from({ length: pageCount.value }, (unused, index) => index + 1));
 		const hasDocument = computed(() => pageSizes.value.length > 0);
 		const canGoPrev = computed(() => hasDocument.value && pageNumber.value > 1);
@@ -440,13 +443,7 @@ export default defineComponent({
 		const canZoomIn = computed(() => zoom.value < PREVIEW_MAX_ZOOM);
 		const canZoomOut = computed(() => zoom.value > PREVIEW_MIN_ZOOM);
 
-		const searchState = computed((): 'reading' | 'no_text' | 'no_results' | 'failed' | 'ready' => {
-			if (searchFailed.value) return 'failed';
-			if (searchPages.value === null) return 'reading';
-			if (!searchPages.value.some((items) => items.some((item) => item.str.trim() !== ''))) return 'no_text';
-
-			return searchQuery.value.trim() !== '' && matches.value.length === 0 ? 'no_results' : 'ready';
-		});
+		const searchState = computed(() => viewer.searchStatus());
 		const searchNote = computed(() => {
 			const notes: Record<typeof searchState.value, MessageKey | null> = {
 				reading: 'interface.search_reading',
@@ -469,48 +466,8 @@ export default defineComponent({
 			return searchState.value === 'no_results' ? ui('interface.search_count_none') : '';
 		});
 
-		/** One entry per page: its own fit scale, so mixed page sizes all fit the stage (S4). */
-		const pageLayouts = computed(() => pageSizes.value.map((size) => {
-			const scale = computePreviewScale({
-				fitMode: fitMode.value,
-				pageWidth: size.width,
-				pageHeight: size.height,
-				stageWidth: stageBox.value.width,
-				stageHeight: stageBox.value.height,
-				zoom: zoom.value,
-			});
-
-			return { scale, width: size.width * scale, height: size.height * scale };
-		}));
+		const pageLayouts = computed(() => pages.value.map((page) => viewer.layout(page)));
 		const zoomPercent = computed(() => previewZoomPercent(pageLayouts.value[pageNumber.value - 1]?.scale || 1));
-
-		/** The active engine, replaced on every open and destroyed on close or unmount. */
-		let pdfEngine: PdfPreviewEngine | null = null;
-		/** One object URL per open preview, shared by the new tab and the dialog download. */
-		let previewObjectUrl: string | null = null;
-		/** Incremented on every open/close so a late open cannot resurrect a closed dialog. */
-		let previewRequestId = 0;
-		/** Incremented on every action run, record change or unmount so late outcomes are ignored. */
-		let actionRequestId = 0;
-		/** Cancels the request in flight when its preview, record or component goes away (S18). */
-		let runController: AbortController | null = null;
-		/** Incremented whenever the document is replaced or destroyed; late paints are dropped. */
-		let renderToken = 0;
-		let rotationPending = false;
-		let scrollFrame: number | null = null;
-		let stageObserver: ResizeObserver | null = null;
-		let sheetObserver: IntersectionObserver | null = null;
-		let thumbObserver: IntersectionObserver | null = null;
-		const sheetElements = new Map<number, HTMLElement>();
-		const sheetCanvases = new Map<number, HTMLCanvasElement>();
-		const sheetTextLayers = new Map<number, HTMLElement>();
-		const thumbElements = new Map<number, HTMLElement>();
-		const thumbCanvases = new Map<number, HTMLCanvasElement>();
-		/** The scale key already painted per page, so an unchanged page is never repainted. */
-		const renderedSheets = new Map<number, string>();
-		const renderedThumbs = new Map<number, string>();
-		const nearSheets = new Set<number>();
-		const nearThumbs = new Set<number>();
 
 		function elementFrom(value: unknown): HTMLElement | null {
 			return typeof HTMLElement !== 'undefined' && value instanceof HTMLElement ? value : null;
@@ -550,6 +507,11 @@ export default defineComponent({
 			else thumbCanvases.delete(page);
 		}
 
+		let scrollFrame: number | null = null;
+		let stageObserver: ResizeObserver | null = null;
+		let sheetObserver: IntersectionObserver | null = null;
+		let thumbObserver: IntersectionObserver | null = null;
+
 		/** The stage content box: client size without padding or dock reserve, and no scrollbar. */
 		function measureStage(): { width: number; height: number } {
 			const stage = previewStage.value;
@@ -572,14 +534,6 @@ export default defineComponent({
 			});
 		}
 
-		function updateStageBox(): void {
-			const next = measureStage();
-			const current = stageBox.value;
-			if (next.width === current.width && next.height === current.height) return;
-
-			stageBox.value = next;
-		}
-
 		function sheetFrameStyle(page: number): Record<string, string> {
 			const layout = pageLayouts.value[page - 1];
 			if (!layout) return { width: '0px', height: '0px' };
@@ -596,58 +550,6 @@ export default defineComponent({
 			return { width: `${RAIL_THUMB_WIDTH}px`, height: `${height}px` };
 		}
 
-		/** Paints one sheet at the current rotation and scale unless it already is (S4). */
-		async function renderSheet(page: number): Promise<void> {
-			const engine = pdfEngine;
-			const layout = pageLayouts.value[page - 1];
-			const canvas = sheetCanvases.get(page);
-			const textLayer = sheetTextLayers.get(page);
-
-			if (!engine || !layout || !(layout.scale > 0) || !canvas || !textLayer) return;
-
-			const turn = rotation.value;
-			const key = `${turn}:${layout.scale}`;
-			if (renderedSheets.get(page) === key) return;
-
-			const token = renderToken;
-			renderedSheets.set(page, key);
-
-			try {
-				await engine.render(page, turn, layout.scale, canvas, textLayer);
-			} catch {
-				if (token !== renderToken || engine !== pdfEngine) return;
-				renderedSheets.delete(page);
-				previewError.value = ui('interface.preview_render_failed');
-
-				return;
-			}
-
-			if (token !== renderToken || engine !== pdfEngine) return;
-			// The page may have scrolled out while its bitmap was being painted.
-			if (!nearSheets.has(page)) releaseSheet(page);
-			else highlightPage(page);
-		}
-
-		/** Puts the current matches on one page's text layer; a released layer has nothing to mark. */
-		function highlightPage(page: number): void {
-			const layer = sheetTextLayers.get(page);
-			const items = searchPages.value?.[page - 1];
-			if (!layer || !items) return;
-
-			const current = matches.value[matchIndex.value];
-			const mark = highlightMatches(
-				Array.from(layer.querySelectorAll<HTMLElement>('[data-text-item]')),
-				items,
-				matches.value.filter((match) => match.page === page),
-				current,
-			);
-
-			if (mark && revealPending) {
-				revealPending = false;
-				scrollToMark(mark);
-			}
-		}
-
 		/** Places a mark a third of the way down the stage, clear of the find bar and the dock. */
 		function scrollToMark(mark: HTMLElement): void {
 			const stage = previewStage.value;
@@ -662,68 +564,9 @@ export default defineComponent({
 			});
 		}
 
-		/** Highlights every painted page and brings the current match into view. */
-		function showMatch(): void {
-			const match = matches.value[matchIndex.value];
-			revealPending = Boolean(match);
-			for (const page of sheetTextLayers.keys()) highlightPage(page);
-			// Not painted yet: scroll to its page, and the paint reveals the mark.
-			if (match && revealPending) goToPage(match.page, 'auto');
-		}
-
-		function updateMatches(): void {
-			matches.value = searchPages.value ? findMatches(searchPages.value, searchQuery.value) : [];
-			matchIndex.value = 0;
-			showMatch();
-		}
-
-		function setSearchQuery(value: string | null): void {
-			searchQuery.value = value ?? '';
-			updateMatches();
-		}
-
-		function stepMatch(direction: 1 | -1): void {
-			const total = matches.value.length;
-			if (total === 0) return;
-
-			matchIndex.value = (matchIndex.value + direction + total) % total;
-			showMatch();
-		}
-
-		/** Reads every page once per document; a replaced or closed preview drops the result. */
-		async function readDocumentText(): Promise<void> {
-			const engine = pdfEngine;
-			if (!engine || searchReading.value || searchPages.value) return;
-
-			const token = renderToken;
-			searchReading.value = true;
-			searchFailed.value = false;
-
-			try {
-				const read = await readSearchPages(
-					pageCount.value,
-					(page) => engine.text(page),
-					() => token === renderToken && engine === pdfEngine,
-				);
-				if (!read) return;
-
-				searchTruncated.value = read.truncated;
-				searchPages.value = read.pages;
-				searchReading.value = false;
-				updateMatches();
-			} catch {
-				if (token !== renderToken || engine !== pdfEngine) return;
-				searchReading.value = false;
-				searchFailed.value = true;
-			}
-		}
-
 		function openSearch(): void {
-			if (!hasDocument.value) return;
+			if (!viewer.openSearch()) return;
 
-			searchOpen.value = true;
-			railOpen.value = false;
-			void readDocumentText();
 			void nextTick(() => {
 				const input = findBar.value?.querySelector('input');
 				input?.focus();
@@ -732,69 +575,17 @@ export default defineComponent({
 		}
 
 		function closeSearch(): void {
-			searchOpen.value = false;
-			searchQuery.value = '';
-			updateMatches();
+			viewer.closeSearch();
 			void nextTick(() => dialog.value?.querySelector<HTMLElement>('.find-toggle button')?.focus());
-		}
-
-		function resetSearch(): void {
-			searchOpen.value = false;
-			searchQuery.value = '';
-			searchPages.value = null;
-			searchReading.value = false;
-			searchFailed.value = false;
-			searchTruncated.value = false;
-			matches.value = [];
-			matchIndex.value = 0;
-			revealPending = false;
-		}
-
-		/** Frees an off-screen page's bitmap so a long document keeps only what is on screen (S4). */
-		function releaseSheet(page: number): void {
-			releasePageCanvas(sheetCanvases.get(page), sheetTextLayers.get(page));
-			renderedSheets.delete(page);
-		}
-
-		/** Paints one rail thumbnail; a thumbnail failure never interrupts reading the pages. */
-		async function renderThumb(page: number): Promise<void> {
-			const engine = pdfEngine;
-			const size = pageSizes.value[page - 1];
-			const canvas = thumbCanvases.get(page);
-
-			if (!engine || !size || !(size.width > 0) || !canvas) return;
-
-			const scale = RAIL_THUMB_WIDTH / size.width;
-			const turn = rotation.value;
-			const key = `${turn}:${scale}`;
-			if (renderedThumbs.get(page) === key) return;
-
-			const token = renderToken;
-			renderedThumbs.set(page, key);
-
-			try {
-				await engine.render(page, turn, scale, canvas, null);
-			} catch {
-				if (token !== renderToken || engine !== pdfEngine) return;
-				renderedThumbs.delete(page);
-			}
-		}
-
-		function refreshSheets(): void {
-			for (const page of nearSheets) void renderSheet(page);
-		}
-
-		function refreshThumbs(): void {
-			for (const page of nearThumbs) void renderThumb(page);
 		}
 
 		/** A better scale or rotation re-renders what is on screen, lazily (S4). */
 		watch(pageLayouts, () => {
-			refreshSheets();
+			viewer.refreshSheets();
 		});
 
 		watch([rotation, pageSizes], () => {
-			refreshThumbs();
+			viewer.refreshThumbs();
 		});
 
 		function pageFromEntry(target: IntersectionObserverEntry['target']): number {
@@ -810,7 +601,7 @@ export default defineComponent({
 			if (!stage) return;
 
 			if (typeof ResizeObserver !== 'undefined') {
-				stageObserver = new ResizeObserver(() => updateStageBox());
+				stageObserver = new ResizeObserver(() => viewer.updateStageBox());
 				stageObserver.observe(stage);
 			}
 
@@ -821,13 +612,7 @@ export default defineComponent({
 							const page = pageFromEntry(entry.target);
 							if (page === 0) continue;
 
-							if (entry.isIntersecting) {
-								nearSheets.add(page);
-								void renderSheet(page);
-							} else {
-								nearSheets.delete(page);
-								releaseSheet(page);
-							}
+							viewer.sheetVisible(page, entry.isIntersecting);
 						}
 					},
 					{ root: stage, rootMargin: `${LAZY_MARGIN_PX}px 0px` },
@@ -842,12 +627,7 @@ export default defineComponent({
 								const page = pageFromEntry(entry.target);
 								if (page === 0) continue;
 
-								if (entry.isIntersecting) {
-									nearThumbs.add(page);
-									void renderThumb(page);
-								} else {
-									nearThumbs.delete(page);
-								}
+								viewer.thumbVisible(page, entry.isIntersecting);
 							}
 						},
 						{ root: rail, rootMargin: `${LAZY_THUMB_MARGIN_PX}px 0px` },
@@ -855,8 +635,6 @@ export default defineComponent({
 					for (const element of thumbElements.values()) thumbObserver.observe(element);
 				}
 			}
-
-			refreshSheets();
 		}
 
 		function disconnectObservers(): void {
@@ -880,18 +658,15 @@ export default defineComponent({
 		}
 
 		/** Scrolls the stage so `page` starts at its top; the current page keeps its place. */
-		function scrollToPage(page: number, behavior: ScrollBehavior): void {
+		function scrollToPage(page: number, smooth: boolean): void {
 			const stage = previewStage.value;
 			const element = sheetElements.get(page);
 			if (!stage || !element) return;
 
+			const behavior = scrollBehavior(smooth);
 			const top = element.getBoundingClientRect().top - stage.getBoundingClientRect().top + stage.scrollTop;
 			if (typeof stage.scrollTo === 'function') stage.scrollTo({ top, behavior });
 			else stage.scrollTop = top;
-		}
-
-		function keepCurrentPageVisible(): void {
-			void nextTick(() => scrollToPage(pageNumber.value, scrollBehavior(false)));
 		}
 
 		function syncPageFromScroll(): void {
@@ -907,12 +682,11 @@ export default defineComponent({
 				pageTops.push(element.getBoundingClientRect().top - stageTop + stage.scrollTop);
 			}
 
-			const next = previewPageFromScroll({
+			viewer.scrolled({
 				pageTops,
 				scrollTop: stage.scrollTop,
 				viewportHeight: stage.clientHeight,
 			});
-			if (next !== pageNumber.value) pageNumber.value = next;
 		}
 
 		/** Coalesces scroll events into one page lookup per animation frame (S4). */
@@ -929,189 +703,6 @@ export default defineComponent({
 				scrollFrame = null;
 				syncPageFromScroll();
 			});
-		}
-
-		function goToPage(page: number, behavior: ScrollBehavior = scrollBehavior(true)): void {
-			const next = clampPage(page, pageCount.value);
-			pageNumber.value = next;
-			scrollToPage(next, behavior);
-		}
-
-		function previousPage(): void {
-			if (!hasDocument.value) return;
-			goToPage(pageNumber.value - 1);
-		}
-
-		function nextPage(): void {
-			if (!hasDocument.value) return;
-			goToPage(pageNumber.value + 1);
-		}
-
-		function applyZoom(next: number): void {
-			const clamped = Math.min(PREVIEW_MAX_ZOOM, Math.max(PREVIEW_MIN_ZOOM, next));
-			if (clamped === zoom.value) return;
-
-			zoom.value = clamped;
-			keepCurrentPageVisible();
-		}
-
-		function zoomIn(): void {
-			applyZoom(stepPreviewZoom(zoom.value, 1));
-		}
-
-		function zoomOut(): void {
-			applyZoom(stepPreviewZoom(zoom.value, -1));
-		}
-
-		function setFitMode(mode: PreviewFitMode): void {
-			if (fitMode.value === mode && zoom.value === 1) return;
-
-			fitMode.value = mode;
-			zoom.value = 1;
-			keepCurrentPageVisible();
-		}
-
-		/** Measures every page at one rotation, stopping early when the preview is replaced. */
-		async function measureSizes(
-			engine: PdfPreviewEngine,
-			turn: PreviewRotation,
-			count: number,
-			previewId: number,
-		): Promise<PdfPageSize[] | null> {
-			const sizes: PdfPageSize[] = [];
-
-			for (let page = 1; page <= count; page += 1) {
-				sizes.push(await engine.size(page, turn));
-				if (previewId !== previewRequestId) return null;
-			}
-
-			return sizes;
-		}
-
-		async function rotatePage(): Promise<void> {
-			const engine = pdfEngine;
-			if (!engine || !hasDocument.value || rotationPending) return;
-
-			const previewId = previewRequestId;
-			const turn = nextRotation(rotation.value);
-			rotationPending = true;
-
-			try {
-				const sizes = await measureSizes(engine, turn, pageCount.value, previewId);
-				if (!sizes || previewId !== previewRequestId || engine !== pdfEngine) return;
-
-				rotation.value = turn;
-				pageSizes.value = sizes;
-				renderedSheets.clear();
-				renderedThumbs.clear();
-				await nextTick();
-				refreshSheets();
-				refreshThumbs();
-				keepCurrentPageVisible();
-			} catch {
-				if (previewId !== previewRequestId) return;
-				previewError.value = ui('interface.preview_render_failed');
-			} finally {
-				rotationPending = false;
-			}
-		}
-
-		function resetDocumentState(): void {
-			resetSearch();
-			pageCount.value = 0;
-			pageNumber.value = 1;
-			rotation.value = 0;
-			fitMode.value = 'page';
-			zoom.value = 1;
-			pageSizes.value = [];
-			stageBox.value = { width: 0, height: 0 };
-			nearSheets.clear();
-			nearThumbs.clear();
-			renderedSheets.clear();
-			renderedThumbs.clear();
-			sheetElements.clear();
-			sheetCanvases.clear();
-			sheetTextLayers.clear();
-			thumbElements.clear();
-			thumbCanvases.clear();
-		}
-
-		/**
-		 * Opens the dialog at once on a skeleton (S6), before the document is requested and
-		 * before PDF.js starts, so the reader never waits on a blank screen.
-		 */
-		async function startPreview(): Promise<void> {
-			const previewId = ++previewRequestId;
-
-			await destroyPreviewEngine();
-			// A close (or a newer open) during the awaited teardown wins: never reopen here.
-			if (previewId !== previewRequestId) return;
-			releasePreviewUrl();
-			resetDocumentState();
-			previewError.value = '';
-			failure.value = null;
-			previewFilename.value = '';
-			railOpen.value = false;
-			previewOpen.value = true;
-
-			const element = dialog.value;
-			if (element && !element.open) element.showModal();
-			await nextTick();
-			if (previewId !== previewRequestId) return;
-			updateStageBox();
-		}
-
-		async function loadDocument(previewId: number, engine: PdfPreviewEngine): Promise<void> {
-			const count = Math.max(0, Math.floor(engine.pageCount));
-			if (count === 0) {
-				previewError.value = ui('interface.preview_render_failed');
-
-				return;
-			}
-
-			const sizes = await measureSizes(engine, rotation.value, count, previewId);
-			if (!sizes || previewId !== previewRequestId || engine !== pdfEngine) return;
-
-			pageSizes.value = sizes;
-			pageCount.value = count;
-			pageNumber.value = clampPage(1, count);
-			await nextTick();
-			if (previewId !== previewRequestId || engine !== pdfEngine) return;
-			updateStageBox();
-			observePages();
-		}
-
-		/** Takes the generated blob: publishes one object URL, opens PDF.js and paints the pages. */
-		async function showPreviewDocument(blob: Blob, filename: string): Promise<void> {
-			const previewId = previewRequestId;
-			if (!previewOpen.value) return;
-
-			releasePreviewUrl();
-			const objectUrl = URL.createObjectURL(blob);
-			previewObjectUrl = objectUrl;
-			previewUrl.value = objectUrl;
-			openableInTab.value = canOpenInTab(blob);
-			previewFilename.value = filename;
-			previewError.value = '';
-
-			try {
-				// S15: PDF.js and the worker source are their own lazy chunk, so a Studio session
-				// that never opens the preview neither downloads nor evaluates them.
-				const { openPdf } = await import('./pdf-renderer.ts');
-				if (previewId !== previewRequestId || !previewOpen.value) return;
-				const engine = await openPdf(blob);
-				if (previewId !== previewRequestId || !previewOpen.value) {
-					try { await engine.destroy(); } catch { /* The preview was already closed. */ }
-
-					return;
-				}
-				pdfEngine = engine;
-				renderToken += 1;
-				await loadDocument(previewId, engine);
-			} catch {
-				if (previewId !== previewRequestId) return;
-				previewError.value = ui('interface.preview_render_failed');
-			}
 		}
 
 		/** Re-requests the document from the dialog's error card (S6). */
@@ -1133,7 +724,7 @@ export default defineComponent({
 		function handleWindowResize(): void {
 			if (!previewOpen.value) return;
 
-			updateStageBox();
+			viewer.updateStageBox();
 		}
 
 		onMounted(() => {
@@ -1142,50 +733,16 @@ export default defineComponent({
 		});
 
 		onBeforeUnmount(() => {
-			previewRequestId++;
-			actionRequestId += 1;
-			runController?.abort();
 			window.removeEventListener('resize', handleWindowResize);
 			compactQuery?.removeEventListener('change', handleCompactChange);
-			previewOpen.value = false;
-			railOpen.value = false;
-			void destroyPreviewEngine();
-			releasePreviewUrl();
+			viewer.destroy();
 		});
-
-		function releasePreviewUrl(): void {
-			if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
-			previewObjectUrl = null;
-			previewUrl.value = '';
-			openableInTab.value = false;
-		}
-
-		/** Stops pending renders and destroys the active engine; safe to call repeatedly. */
-		async function destroyPreviewEngine(): Promise<void> {
-			renderToken += 1;
-			disconnectObservers();
-			const engine = pdfEngine;
-			pdfEngine = null;
-			if (!engine) return;
-			// Not awaited: teardown waits for a stalled render, which must not hold the next preview.
-			void engine.destroy().catch(() => { /* Best effort: the dialog is closing. */ });
-		}
 
 		/** Native dialog close (button, Escape or `close()`): release the renderer and blob URL. */
 		function closePreview(): void {
 			const element = dialog.value;
 			if (element?.open) element.close();
-			runController?.abort();
-			previewRequestId++;
-			previewOpen.value = false;
-			previewError.value = '';
-			failure.value = null;
-			previewFilename.value = '';
-			railOpen.value = false;
-			disconnectObservers();
-			void destroyPreviewEngine();
-			releasePreviewUrl();
-			resetDocumentState();
+			viewer.close();
 		}
 
 		function closeDialog(): void {
@@ -1198,24 +755,18 @@ export default defineComponent({
 
 		/** The narrow rail opens over the stage and closes with its toggle or Escape (S3). */
 		function toggleRail(): void {
-			if (!compactLayout.value) return;
+			if (!viewer.toggleRail()) return;
 
-			railOpen.value = !railOpen.value;
 			void nextTick(() => {
-				if (railOpen.value) refreshThumbs();
+				if (railOpen.value) viewer.refreshThumbs();
 				focusRail(railOpen.value, railToggle.value?.$el, previewRail.value);
 			});
 		}
 
 		function closeRail(): void {
-			railOpen.value = false;
+			viewer.closeRail();
 			void nextTick(() => focusRail(false, railToggle.value?.$el, previewRail.value));
 		}
-
-		/** A layout switch never leaves the narrow rail open or remembered. */
-		watch(compactLayout, () => {
-			railOpen.value = false;
-		});
 
 		/**
 		 * Preview keys (S5): arrows change page, `+`/`-` zoom and Escape closes the rail first
@@ -1276,7 +827,7 @@ export default defineComponent({
 		}
 
 		function handleCompactChange(event: MediaQueryListEvent): void {
-			compactLayout.value = event.matches;
+			viewer.setCompact(event.matches);
 		}
 
 		// A different record invalidates any in-flight action and clears its busy state so a
@@ -1284,7 +835,7 @@ export default defineComponent({
 		watch(
 			() => [props.collection, props.primaryKey] as const,
 			() => {
-				actionRequestId += 1;
+				viewer.cancelRun();
 				closePreview();
 				loading.value = false;
 				status.value = '';
@@ -1295,17 +846,15 @@ export default defineComponent({
 
 		async function run(action: ItemAction): Promise<void> {
 			if (!ready.value || !actionsAvailable.value || loading.value) return;
-			const requestId = ++actionRequestId;
-			const controller = new AbortController();
-			runController = controller;
+			const current = viewer.startRun();
 			loading.value = true;
 			error.value = '';
 			status.value = action === 'preview' ? ui('interface.preview_generating') : ui('interface.generating_pdf');
 			if (action === 'download') notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 			if (action === 'preview') {
 				// The dialog opens before the request finishes: the skeleton is the loading state (S6).
-				await startPreview();
-				if (requestId !== actionRequestId) return;
+				await viewer.open();
+				if (!current.isCurrent()) return;
 			}
 
 			try {
@@ -1315,31 +864,31 @@ export default defineComponent({
 					collection: props.collection,
 					id: String(props.primaryKey),
 					locale,
-					signal: controller.signal,
+					signal: current.signal,
 				});
-				if (requestId !== actionRequestId) return;
+				if (!current.isCurrent()) return;
 
 				if (action === 'preview') {
-					await showPreviewDocument(result.response?.data as Blob, filenameToast(result));
+					await viewer.show(result.response?.data as Blob, filenameToast(result));
 				} else {
 					const filename = filenameToast(result);
 					notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename }), 'success');
 					triggerDownload(result.response?.data as Blob, filename);;
 				}
 			} catch (cause) {
-				if (requestId !== actionRequestId) return;
+				if (!current.isCurrent()) return;
 				// A cancelled request is not a failure.
-				if (controller.signal.aborted) return;
+				if (current.signal.aborted) return;
 				error.value = messageFor(cause, action);
 				if (action === 'preview' && previewOpen.value) {
 					const read = cause instanceof ItemActionError ? await readApiFailure(cause.cause) : null;
-					if (requestId !== actionRequestId || !previewOpen.value) return;
+					if (!current.isCurrent() || !previewOpen.value) return;
 					failure.value = read;
 					previewError.value = error.value;
 				}
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
-				if (requestId === actionRequestId) {
+				if (current.isCurrent()) {
 					loading.value = false;
 					status.value = '';
 				}

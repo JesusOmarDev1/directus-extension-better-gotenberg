@@ -47,7 +47,7 @@ export type SettingsRow = {
 	/** Lossless optimization stage on the engine output (S33). */
 	optimize?: boolean | null;
 	/** The optimizer's five lossless passes; absent passes mean true (S33). */
-	optimize_passes?: OptimizePasses | null;
+	optimize_passes?: OptimizePasses | string[] | null;
 };
 
 /** One record as the request accountability sees it. */

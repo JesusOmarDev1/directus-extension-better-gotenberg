@@ -414,12 +414,11 @@ test('S6: the dialog opens with a skeleton and retries a failed preview from ins
 
 	// The dialog opens before the document response arrives, so S6's skeleton is observable.
 	const runAt = component.indexOf('async function run(');
-	const openAt = component.indexOf('await startPreview(', runAt);
+	const openAt = component.indexOf('await viewer.open()', runAt);
 	const requestAt = component.indexOf('await requestItemDocument(', runAt);
 	assert.ok(runAt > 0, 'the run entry exists');
 	assert.ok(openAt > runAt, 'the preview dialog is opened from the preview run');
 	assert.ok(requestAt > openAt, 'the dialog opens before the document is requested');
-	assert.match(component, /async function startPreview\(\)[\s\S]*?previewOpen\.value = true/);
 });
 
 test('S4: releasing an off-screen page clears its canvas bitmap, its inline size and its text layer', () => {
@@ -438,24 +437,10 @@ test('S4: releasing an off-screen page clears its canvas bitmap, its inline size
 	assert.doesNotThrow(() => releasePageCanvas(undefined, undefined));
 });
 
-test('S4: pages that leave the viewport release their bitmaps and repaint when they return', async () => {
+test('S4: the observer reports page visibility to the viewer, which releases and repaints (viewer.test.js)', async () => {
 	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
-	assert.match(
-		component,
-		/function releaseSheet\(page: number\): void \{[\s\S]*?releasePageCanvas\(sheetCanvases\.get\(page\), sheetTextLayers\.get\(page\)\);[\s\S]*?renderedSheets\.delete\(page\);/,
-		'a released page drops its painted key so it repaints on return',
-	);
-	assert.match(
-		component,
-		/else \{\s*nearSheets\.delete\(page\);\s*releaseSheet\(page\);\s*\}/,
-		'the sheet observer releases a page that left the viewport',
-	);
-	assert.match(
-		component,
-		/if \(!nearSheets\.has\(page\)\) releaseSheet\(page\);/,
-		'a render that finishes after its page left the viewport is released',
-	);
+	assert.match(component, /viewer\.sheetVisible\(page, entry\.isIntersecting\)/);
 });
 
 /**
@@ -508,22 +493,6 @@ test('S5/S6: the dock and the message overlays float over the stage, outside its
 	assert.match(component, /\.preview-stage \{[^}]*overflow:\s*auto/, 'only the stage scrolls');
 	assert.match(component, /\.preview-dock \{[^}]*position:\s*absolute/, 'the dock is positioned against that wrapper');
 	assert.doesNotMatch(component, /inset-inline-start:\s*calc\(50% \+ 3\.5rem\)/, 'the dock centers on the stage box, which already excludes the rail');
-});
-
-test('S6: closing while the previous engine is being torn down never reopens the dialog', async () => {
-	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
-	const start = component.indexOf('async function startPreview()');
-	const end = component.indexOf('async function loadDocument(', start);
-	const body = component.slice(start, end);
-	const destroyAt = body.indexOf('await destroyPreviewEngine();');
-	const modalAt = body.indexOf('showModal()');
-	const guardAt = body.indexOf('if (previewId !== previewRequestId) return;', destroyAt);
-	const openAt = body.indexOf('previewOpen.value = true');
-
-	assert.ok(destroyAt > 0 && modalAt > destroyAt, 'the dialog opens after the engine teardown');
-	assert.ok(guardAt > destroyAt, 'the preview identity is rechecked after the awaited teardown');
-	assert.ok(guardAt < openAt, 'no dialog state is touched before the recheck');
-	assert.ok(guardAt < modalAt, 'a close during the teardown cannot reopen the dialog');
 });
 
 test('S2/S3: the header holds the filename, rotate, new tab, download and close; the rail is narrow-only', async () => {
@@ -584,8 +553,6 @@ test('S51: the preview reuses the generated document blob for the dialog downloa
 	assert.match(component, /await requestItemDocument\(/, 'both Studio actions request the generated document blob');
 	assert.doesNotMatch(component, /action:\s*'preview'/, 'the item dialog no longer requests the HTML preview document');
 	assert.doesNotMatch(component, /safePreviewDocument/, 'the server HTML preview helper is not embedded in the dialog');
-	assert.match(component, /URL\.createObjectURL/, 'the blob gets one temporary object URL');
-	assert.match(component, /URL\.revokeObjectURL/, 'the temporary object URL is released');
 	assert.match(component, /:href="previewUrl"/, 'the new-tab link opens the same blob URL');
 	assert.match(component, /preview-download/, 'the dialog download reuses the preview blob');
 });
@@ -594,9 +561,7 @@ test('S51: the item preview releases its renderer on close, reopen and unmount',
 	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
 
 	assert.match(component, /@close="closePreview"/, 'the native close event cleans up');
-	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?destroy\(\)/, 'unmount destroys the active renderer');
-	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?revokeObjectURL/, 'unmount releases the preview URL');
-	assert.match(component, /renderToken/, 'stale async renders are ignored');
+	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?viewer\.destroy\(\)/, 'unmount tears the viewer down');
 });
 
 test('S51 follow-up: stale item action outcomes are ignored across context changes, unmount and newer requests', async () => {
@@ -604,7 +569,7 @@ test('S51 follow-up: stale item action outcomes are ignored across context chang
 
 	assert.match(
 		component,
-		/watch\(\s*\(\) => \[props\.collection, props\.primaryKey\][\s\S]*?actionRequestId \+= 1;[\s\S]*?closePreview\(\);[\s\S]*?loading\.value = false;/,
+		/watch\(\s*\(\) => \[props\.collection, props\.primaryKey\][\s\S]*?viewer\.cancelRun\(\);[\s\S]*?closePreview\(\);[\s\S]*?loading\.value = false;/,
 		'changing the record closes any preview, invalidates the in-flight request and clears its busy state',
 	);
 	assert.match(
@@ -612,11 +577,11 @@ test('S51 follow-up: stale item action outcomes are ignored across context chang
 		/function closePreview\(\): void \{\s*const element = dialog\.value;\s*if \(element\?\.open\) element\.close\(\);/,
 		'the close lifecycle also closes an open native dialog',
 	);
-	assert.match(component, /const requestId = \+\+actionRequestId;/, 'each run owns a request identity');
-	assert.match(component, /const result = await requestItemDocument\([\s\S]*?if \(requestId !== actionRequestId\) return;/, 'a late success is ignored');
-	assert.match(component, /catch \(cause\) \{[\s\S]*?if \(requestId !== actionRequestId\) return;[\s\S]*?error\.value = messageFor/, 'a late failure is ignored');
-	assert.match(component, /finally \{[\s\S]*?if \(requestId === actionRequestId\) \{[\s\S]*?loading\.value = false;/, 'a late finally never clears a newer request');
-	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?actionRequestId \+= 1;/, 'unmount invalidates the in-flight request');
+	assert.match(component, /const current = viewer\.startRun\(\);/, 'each run owns a request identity');
+	assert.match(component, /const result = await requestItemDocument\([\s\S]*?if \(!current\.isCurrent\(\)\) return;/, 'a late success is ignored');
+	assert.match(component, /catch \(cause\) \{[\s\S]*?if \(!current\.isCurrent\(\)\) return;[\s\S]*?error\.value = messageFor/, 'a late failure is ignored');
+	assert.match(component, /finally \{[\s\S]*?if \(current\.isCurrent\(\)\) \{[\s\S]*?loading\.value = false;/, 'a late finally never clears a newer request');
+	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?viewer\.destroy\(\)/, 'unmount invalidates the in-flight request');
 });
 
 test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout and collection selector without replacing existing entries', async () => {

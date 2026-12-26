@@ -76,8 +76,9 @@ export function optimizeStage(stored: unknown): { op: 'optimize' } & Record<Pass
 	return { op: 'optimize', ...flags };
 }
 
-/** A stored pass object narrowed to the five columns, or null when the value is not an object. */
-export function narrowedPasses(value: unknown): OptimizePasses | null {
+/** A stored pass list as it is, or an earlier object narrowed to the five columns; otherwise null. */
+export function narrowedPasses(value: unknown): OptimizePasses | string[] | null {
+	if (isList(value)) return value;
 	if (!isRecord(value)) return null;
 
 	return Object.fromEntries(
