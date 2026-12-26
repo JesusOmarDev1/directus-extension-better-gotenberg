@@ -151,7 +151,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	]);
 	assert.deepEqual(fields.pdf_settings, [
 		'id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds',
-		'color_mode', 'optimize', 'optimize_passes',
+		'color_mode', 'optimize', 'optimize_passes', 'mcp_enabled',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 
@@ -173,7 +173,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 43, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 44, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',

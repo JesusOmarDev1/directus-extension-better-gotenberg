@@ -81,10 +81,15 @@ export function recordUnreadable(total: number, missing: readonly string[]): Pdf
 
 /** The template references a field the record does not carry for this requester. */
 export function fieldUnavailable(recordId: string, cause: Error): PdfStudioError {
-	return new PdfStudioError(
+	const error = new PdfStudioError(
 		'PDF_STUDIO_FIELD_UNAVAILABLE',
 		wording('field.unavailable', { record: recordId, cause: cause.message }),
 	);
+
+	// Keeps the marker's position for a draft check; no response serializes it.
+	error.cause = cause;
+
+	return error;
 }
 
 /** A protected record whose password field is not readable; the value is never named. */

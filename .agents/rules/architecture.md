@@ -38,7 +38,8 @@ sidebar reach the endpoint over HTTP, so the behaviour cannot drift between them
   (`DataPort`, `HttpPort`, `FsPort`, the fonts source) declared next to the code that needs them.
   A new external dependency is a new port plus a fake, never a direct import.
 - **Platform adapters stay separate.** `node:fs` lives in `fonts-node.ts`, the socket lives in
-  `http.ts`, the host context is narrowed in `directus.ts`. The pipeline itself must stay free of
+  `http.ts`, PDFium and PNG encoding in `raster.ts` and `pdfium-wasm.ts` (loaded on demand), the
+  host context is narrowed in `directus.ts`. The pipeline itself must stay free of
   `node:` imports and of `@directus/*` so it can be driven entirely by fakes in tests.
 - **Schema access is per request.** `getSchema()` is resolved once per request and shared, never
   cached across requests.

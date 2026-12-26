@@ -245,3 +245,14 @@ test('S28: the sidebar reads the list and writes it back, with the new color mod
 
 	assert.deepEqual(writes, [{ color_mode: 'rgb', optimize_passes: ['dedup', 'subset_fonts'] }]);
 });
+
+test('S3: the MCP switch is a visible boolean, off by default, labelled in both locales', () => {
+	const entry = field('mcp_enabled');
+
+	assert.equal(entry.type, 'boolean');
+	assert.equal(entry.interface, 'boolean');
+	assert.equal(entry.defaultValue, false);
+	assert.notEqual(entry.hidden, true);
+	assert.deepEqual(entry.translations, [{ language: 'es-MX', translation: 'Servidor MCP' }, { language: 'en-US', translation: 'MCP server' }]);
+	assert.deepEqual(translationsOf(TRANSLATION_STRINGS, 'pdf_studio.field.settings.mcp_enabled.note').map((row) => row.language), ['es-MX', 'en-US']);
+});

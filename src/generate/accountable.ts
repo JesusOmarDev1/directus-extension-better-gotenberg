@@ -60,8 +60,11 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 		},
 		/** The privileged configuration lookup: the assigned template id only (S2). */
 		readCollectionTemplate: (collection) => system.readCollectionTemplate(collection),
+		listTemplates: () => requester.listTemplates(),
 		readTemplateById: (id) => requester.readTemplateById(id),
 		readThemeById: (id) => requester.readThemeById(id),
+		describeFields: (collection) => requester.describeFields(collection),
+		firstRecordId: (collection) => requester.firstRecordId(collection),
 		readLogoById: (id) => requester.readLogoById(id),
 		readImageById: (id, size) => requester.readImageById(id, size),
 		readChoices: (collection, paths, languages) => requester.readChoices(collection, paths, languages),

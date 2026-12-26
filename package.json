@@ -64,6 +64,8 @@
 		"typescript": "^5.7.2"
 	},
 	"dependencies": {
+		"@hyzyla/pdfium": "3.0.1",
+		"@modelcontextprotocol/server": "2.6.0",
 		"bignumber.js": "11.1.5",
 		"css-tree": "3.2.1",
 		"parse5": "8.1.1",

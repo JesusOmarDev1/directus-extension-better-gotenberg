@@ -31,6 +31,8 @@ const EXPECTED = {
 	ENGINE_BUSY: [503, 'busy', null, true, true],
 	TEMPLATE_SYNTAX: [500, 'template', '/content/pdf_templates/7', false, false],
 	TEMPLATE_VALUE: [500, 'template', '/content/pdf_templates/7', false, false],
+	MCP_OFF: [403, 'other', null, false, true],
+	MCP_REFUSED: [403, 'other', null, false, true],
 	INTERNAL_ERROR: [500, 'other', null, true, true],
 };
 

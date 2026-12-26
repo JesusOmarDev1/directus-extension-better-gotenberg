@@ -24,6 +24,7 @@ checks, same diagnostics.
 - A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
 - Color conversion and lossless optimization.
 - Preview in Studio; messages in English and Spanish.
+- An optional, read-only [MCP server](#mcp-server) for AI assistants that write templates.
 
 ## Requirements
 
@@ -38,7 +39,7 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `GET /languages/:collection` lists the languages of the Studio selector; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `GET /languages/:collection` lists the languages of the Studio selector; `POST /mcp` is the [MCP server](#mcp-server); `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
@@ -51,7 +52,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 | --- | --- | --- |
 | `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
-| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
+| `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, `mcp_enabled`, plus hidden audit fields |
 
 In **Settings → Data Model → [collection] → Collection Configuration**, open **PDF Studio actions**,
 turn on **Enable PDF Studio**, choose a readable template, and save. Studio is off by default,
@@ -225,6 +226,78 @@ Full reference: [docs/template-syntax.md](docs/template-syntax.md).
 PDF Studio templates from your collection's fields, with or without the Directus MCP server. It is
 self-contained: to install it, copy the whole folder into your agent's skills directory.
 
+## MCP server
+
+PDF Studio has its own [Model Context Protocol](https://modelcontextprotocol.io) server at
+`<PUBLIC_URL>/pdf-studio/mcp`. An assistant uses it to read the guide and your fields, check a draft
+and look at pages of its real PDF. It saves nothing: that stays with Directus's MCP server, after
+your OK. It is off until an administrator turns on **MCP server** in **PDF Studio Settings**, and
+answers with the permissions of the user whose access token it receives
+([usage](docs/usage.md#mcp-server)).
+
+Replace `cms.example.com`, and keep the token in an environment variable (here `DIRECTUS_TOKEN`),
+never in a committed file.
+
+**Claude Code** ([docs](https://code.claude.com/docs/en/mcp)); in `.mcp.json`, or run
+`claude mcp add --transport http pdf-studio <url> --header 'Authorization: Bearer ${DIRECTUS_TOKEN}'`:
+
+```json
+{
+  "mcpServers": {
+    "pdf-studio": {
+      "type": "http",
+      "url": "https://cms.example.com/pdf-studio/mcp",
+      "headers": { "Authorization": "Bearer ${DIRECTUS_TOKEN}" }
+    }
+  }
+}
+```
+
+**Cursor** ([docs](https://cursor.com/docs/mcp)); in `.cursor/mcp.json` or `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "pdf-studio": {
+      "url": "https://cms.example.com/pdf-studio/mcp",
+      "headers": { "Authorization": "Bearer ${env:DIRECTUS_TOKEN}" }
+    }
+  }
+}
+```
+
+**VS Code with Copilot**
+([docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)); in the workspace
+`.mcp.json` or `~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "pdf-studio": {
+      "type": "http",
+      "url": "https://cms.example.com/pdf-studio/mcp",
+      "headers": { "Authorization": "Bearer ${DIRECTUS_TOKEN}" },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+**Any other client** that speaks Streamable HTTP needs the URL and that one header. The key names
+and variable syntax differ between clients; a common shape is:
+
+```json
+{
+  "mcpServers": {
+    "pdf-studio": {
+      "type": "http",
+      "url": "https://cms.example.com/pdf-studio/mcp",
+      "headers": { "Authorization": "Bearer <access token>" }
+    }
+  }
+}
+```
+
 ## Themes and settings
 
 - `pdf_themes.css` is editable CSS. A saved change applies to the next generation, because the
@@ -300,3 +373,8 @@ scaffolds a new bundle entry. The Playwright suite covers native collection sett
 `PDF_STUDIO_E2E_DISPOSABLE=1`; see [the disposable host steps](docs/development.md#disposable-e2e-host). `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
 `http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
 [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Third-party code
+
+The published build includes other packages' code; their licences are in
+`dist/THIRD-PARTY-NOTICES.md`, written by the build.

@@ -13,8 +13,8 @@ import { wording, type MessageKey } from '../shared/i18n/index.ts';
 export type InvalidRequestKey = Extract<MessageKey, `request.invalid.${string}`>;
 
 /** The request itself is unusable: a missing path value or an invalid query. */
-export function requestInvalid(key: InvalidRequestKey): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording(key));
+export function requestInvalid(key: InvalidRequestKey, params?: Record<string, string | number>): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording(key, params));
 }
 
 /**
@@ -37,4 +37,14 @@ export function notReadyForRequester(): PdfStudioError {
  */
 export function unidentifiedRequest(): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_UNIDENTIFIED_REQUEST', wording('request.unidentified'));
+}
+
+/** The MCP switch in `pdf_settings` is off (S3). */
+export function mcpOff(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_MCP_OFF', wording('mcp.off'));
+}
+
+/** The MCP route refuses a request a web page could have made on someone's behalf. */
+export function mcpRefused(key: 'mcp.origin' | 'mcp.bearer'): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_MCP_REFUSED', wording(key));
 }

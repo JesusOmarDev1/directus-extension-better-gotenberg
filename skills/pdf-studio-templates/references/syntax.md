@@ -108,6 +108,7 @@ There is no default value for `null`; write both branches:
 
 - `+ - * /`, leading minus and parentheses; spaces around operators are required (`$unit-price` is a field name).
 - `sum`, `avg`, `min`, `max` take a list (`$list` or `@item.list`) and a calculation where bare names are row fields; `count` takes a list.
+- A total reads one list: inside a loop `{{sum(@item.taxes, amount)}}` works, but a row calculation cannot go through a list (`sum($lines, taxes.amount)`, `count $lines.taxes`). A total cannot contain another total, so there is no grand total over computed rows: ask for a stored total field and sum that.
 - Outside a total, a calculation goes in parentheses: `{{money ($total - $paid) "MXN"}}`.
 - `null`, non-numeric operands and division by zero are errors; guard nullable fields with `{{#if}}`. Empty list: `sum` and `count` give `0`, the others print nothing.
 - Exact decimals; rounding only when a helper prints (half away from zero). There is no rounding function, so rounded line amounts can differ by a cent from the rounded sum. If the lines must add up, ask for a field holding the rounded line amount and sum that.

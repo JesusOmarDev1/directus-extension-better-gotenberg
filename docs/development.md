@@ -58,7 +58,7 @@ Optional variables and mounts are in [Installation](installation.md).
 | Path | Role |
 | --- | --- |
 | `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion, drops the old template value when the PDF Template field is saved. |
-| `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
+| `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. `mcp/` is the MCP server: `route.ts` (access checks), `server.ts` (official SDK, loaded on first use into `dist/api-chunks/`), one module per tool in `tools/`. Drafts run through `src/generate/draft.ts`; the build inlines `skills/pdf-studio-templates/` for `template_guide` (`extension.config.js`) copies PDFium's `pdfium.wasm` and its third-party notices into `dist/api-chunks/`, and empties that folder first. A preview draws its page with `src/generate/raster.ts`, loaded on demand; it imports nothing of the bundle, so the entry stays in `api.js`. |
 | `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
 | `src/interface/`, `src/layout/` | Studio entries. The preview's viewer state (page, zoom, fit, search, rail, render and request tokens, teardown) is `interface/viewer.ts`, tested with a fake PDF engine; `interface.vue` binds it to the DOM. |
@@ -98,6 +98,7 @@ their actions.
 | `GET /pdf-studio/document/:collection/:id` | `template`, `lang`, `output` (also `preview`) | PDF |
 | `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `lang`, `output` | PDF or ZIP |
 | `GET /pdf-studio/languages/:collection` | `template` | JSON: the languages the Studio selector offers |
+| `POST /pdf-studio/mcp` | JSON-RPC body | JSON: the [MCP server](usage.md#mcp-server) |
 
 `output` is `zip` (default) or `merged`; the one-record route also takes `preview`, the
 unencrypted copy the Studio dialog shows. Document responses of a template with a password
@@ -128,7 +129,7 @@ nothing when it finds a conflict.
 | --- | --- |
 | `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), `pdf_timezone`, and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
 | `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
-| `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer |
+| `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer, MCP switch (`mcp_enabled`) |
 | `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template_ref` (the older `pdf_studio_template` column, where present, stays hidden) |
 
 The three owned collections also get `id`, audit and `sort` fields. Field labels and notes are

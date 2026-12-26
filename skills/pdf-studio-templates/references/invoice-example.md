@@ -8,8 +8,9 @@ Schema used: `orders` (`number`, `status` dropdown with choice colors, `issued_o
 `tax_amount`, `product` m2o (`sku`, `photo` file, `translations.name`), `taxes` o2m
 (`name`, `rate`, `amount`).
 
-Set `pdf_language` `es-MX`, `pdf_timezone` `America/Mexico_City`. Totals cannot sum a nested
-list, so each line stores its `tax_amount`. Fixed text stays as written in every language.
+Set `pdf_language` `es-MX`, `pdf_timezone` `America/Mexico_City`. A total over the invoice's lines cannot read the taxes list
+inside each line, and there is no total of computed totals, so each line stores its `tax_amount`.
+(Inside a line's loop, a total of its own list works: `{{sum(@item.taxes, amount)}}`.) Fixed text stays as written in every language.
 
 ```html body
 <table class="frame">

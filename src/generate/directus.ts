@@ -2,7 +2,7 @@ import { narrowedPasses, unreadablePasses } from '../shared/passes.ts';
 import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { Choice, FieldChoices, TemplateReads } from '../render/index.ts';
-import type { DataPort, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow, TranslationField } from './types.ts';
+import type { DataPort, FieldInfo, ImageSize, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, TemplateListing, ThemeRow, TranslationField } from './types.ts';
 
 /**
  * The only module that turns a host context into a `DataPort`.
@@ -189,6 +189,49 @@ export function createDataPort(context: DataContext): DataPort {
 				optimize_passes: narrowedPasses(record.optimize_passes),
 				// Narrowing turns an unreadable value into null, so that fact is kept beside it.
 				...(unreadablePasses(record.optimize_passes) && { unreadable_passes: true as const }),
+				...(record.mcp_enabled === true && { mcp_enabled: true as const }),
+			};
+		},
+
+		async listTemplates(): Promise<TemplateListing> {
+			// An absent identity would read as the system user (S7).
+			if (context.accountability === null || context.accountability === undefined) return { templates: [], themes: [] };
+
+			// `null` when the requester may not read the collection at all.
+			const readAll = async (collection: string): Promise<Record<string, unknown>[] | null> => {
+				try {
+					return (await (await items(collection)).readByQuery({ fields: ['*'], limit: -1 })) as Record<string, unknown>[];
+				} catch (error) {
+					if (!isForbidden(error)) throw error;
+
+					return null;
+				}
+			};
+			const [templates, themes, collections] = await Promise.all([
+				readAll(TEMPLATES),
+				readAll(THEMES),
+				readAll('directus_collections'),
+			]);
+			const named = (themes ?? []).map((row) => ({ id: row.id as number, name: text(row.name) }));
+			const assigned = collections?.map((row) => ({ name: String(row.collection), template: collectionTemplateId(row) }));
+
+			return {
+				templates: (templates ?? []).map((row) => {
+					const theme = row.theme as number | null | undefined;
+
+					return {
+						id: row.id as number,
+						name: text(row.name),
+						language: text(row.pdf_language),
+						theme: theme === null || theme === undefined
+							? null
+							: { id: theme, name: named.find(({ id }) => id === theme)?.name ?? null },
+						...(assigned && {
+							collections: assigned.filter(({ template }) => template === Number(row.id)).map(({ name }) => name),
+						}),
+					};
+				}),
+				themes: named,
 			};
 		},
 
@@ -237,6 +280,67 @@ export function createDataPort(context: DataContext): DataPort {
 				return await readAsset(id, MAX_LOGO_BYTES);
 			} catch {
 				return { state: 'unreadable' };
+			}
+		},
+
+		async describeFields(collection) {
+			// An absent identity would read as the system user (S7).
+			if (context.accountability === null || context.accountability === undefined) return null;
+			if (typeof services.FieldsService !== 'function') return null;
+
+			const overview = await schema();
+			const own = Object.hasOwn(overview.collections, collection) ? overview.collections[collection] : undefined;
+
+			if (own === undefined) return null;
+
+			const fields = new services.FieldsService({ knex: context.database, accountability: context.accountability, schema: overview });
+			const read = await Promise.all(Object.entries(own.fields ?? {}).map(async ([name, column]): Promise<FieldInfo | null> => {
+				try {
+					// `readOne` checks the requester's permission on this very field.
+					const field = (await fields.readOne(collection, name)) as {
+						type?: string;
+						schema?: { numeric_scale?: number | null } | null;
+						meta?: { options?: { choices?: unknown } | null; display?: unknown } | null;
+					};
+					const relation = relationOf(overview, collection, name);
+
+					return {
+						name,
+						type: field.type ?? 'unknown',
+						special: column?.special ?? [],
+						scale: field.schema?.numeric_scale ?? null,
+						choices: Array.isArray(field.meta?.options?.choices) || field.meta?.display === 'labels',
+						primary: name === own.primary,
+						...(relation && { relation }),
+					};
+				} catch (error) {
+					if (!isForbidden(error)) throw error;
+
+					return null;
+				}
+			}));
+			const readable = read.filter((field) => field !== null);
+
+			return readable.length === 0 ? null : readable;
+		},
+
+		async firstRecordId(collection) {
+			if (context.accountability === null || context.accountability === undefined) return null;
+
+			const overview = await schema();
+			const primary = Object.hasOwn(overview.collections, collection) ? overview.collections[collection]?.primary : undefined;
+
+			if (primary === undefined) return null;
+
+			try {
+				const rows = (await (await items(collection)).readByQuery({ fields: [primary], sort: [primary], limit: 1 })) as RecordRow[];
+				const id = rows[0]?.[primary];
+
+				return id === undefined || id === null ? null : String(id);
+			} catch (error) {
+				if (!isForbidden(error)) throw error;
+
+				return null;
 			}
 		},
 
@@ -380,6 +484,27 @@ function imageTransformation({ width, height }: ImageSize): { transformationPara
 
 function isForbidden(error: unknown): boolean {
 	return (error as { code?: unknown } | null)?.code === 'FORBIDDEN';
+}
+
+/** How a field leads to another collection, from the schema's relations. */
+function relationOf(overview: SchemaOverviewLike, collection: string, field: string): FieldInfo['relation'] {
+	const one = overview.relations.find((relation) => relation.collection === collection && relation.field === field);
+
+	if (one) return one.related_collection ? { kind: 'one', collection: one.related_collection } : { kind: 'any', collection: '' };
+
+	const many = overview.relations.find((relation) => relation.related_collection === collection && relation.meta?.one_field === field);
+
+	if (!many) return undefined;
+
+	const junctionField = many.meta?.junction_field ?? undefined;
+	const other = junctionField && overview.relations.find((relation) => relation.collection === many.collection && relation.field === junctionField);
+
+	return {
+		kind: other && !other.related_collection ? 'any' : 'many',
+		collection: many.collection,
+		parentField: many.field,
+		...(junctionField && { junctionField }),
+	};
 }
 
 type Deep = { [field: string]: Deep | number };

@@ -74,13 +74,15 @@ this language contract.
 | `PDF_STUDIO_ASSET_MISSING` | 500 | The template references a file by name that this generation does not send. | Only the assets sent with the request exist inside the document. Reference one of those, or embed a `data:` image. |
 | `PDF_STUDIO_ASSET_INVALID` | 500 | An image is unusable. A literal `data:` image: not base64, empty or malformed payload, or a refused media type. An `{{image}}` marker: a file that is missing or you may not read, not PNG, JPEG, GIF, WEBP or AVIF, that Directus could not resize (over 6000 pixels a side by default, or busy), or over 4 MiB per image, 16 MiB per document or 64 MiB per request. | Fix what the message names: select another file, grant read on `directus_files`, use a smaller size or fewer records. |
 | `PDF_STUDIO_FONT_CONFLICT` | 500 | Two files under the font directory share one file name, so the document cannot address both: a font is addressed by its file name alone. | Rename one of the two files the message names. Nothing was converted. |
-| `PDF_STUDIO_ENGINE_FAILED` | 502 | Gotenberg rejected the request, returned an invalid or oversized PDF (over 64 MiB), or the request failed for a reason other than the extension's own timeout. | Check connectivity to `pdf_settings.gotenberg_url` and Gotenberg logs. For an engine rejection, the message includes the upstream status, a short detail, and the trace ID if available. A transport failure's detail is only in the `[pdf-studio]` log line. |
+| `PDF_STUDIO_ENGINE_FAILED` | 502 | Gotenberg rejected the request, returned an invalid or oversized PDF (over 64 MiB) or one a draft preview cannot read, or the request failed for a reason other than the extension's own timeout. | Check connectivity to `pdf_settings.gotenberg_url` and Gotenberg logs. For an engine rejection, the message includes the upstream status, a short detail, and the trace ID if available. A transport failure's detail is only in the `[pdf-studio]` log line. |
 | `PDF_STUDIO_ENGINE_TIMEOUT` | 504 | The extension's engine request exceeded `pdf_settings.timeout_seconds` (30 seconds when empty). | Raise `timeout_seconds` (keep it under the engine's `--api-timeout`, which compose sets to `60s`), or check the Gotenberg service. |
 | `PDF_STUDIO_ENGINE_BUSY` | 503 | Gotenberg answered 429 (its queue is full) or 503 (unavailable, or the conversion exceeded its `--api-timeout`). Also answered when a queue of this API process is full: 32 conversions waiting for one of the six conversion slots, or 8 merges waiting for one of the two merge slots (log: `conversion queue full` or `merge queue full`). The message does not say which, and quotes nothing the engine sent. | Choose **Retry** in the preview dialog or the sidebar; nothing retries automatically. If it repeats, read the status and trace ID in the `[pdf-studio]` log line, then check the Gotenberg load, `--chromium-max-queue-size` and `--api-timeout`. |
 | `PDF_STUDIO_BATCH_TOO_LARGE` | 413 | The selection is larger than the effective limit (`pdf_settings.batch_size` when set, or the hard ceiling of 100, `MAX_BATCH_RECORDS`), or a multi-record run's converted PDFs exceed the fixed 128 MiB cumulative input-PDF budget while each engine response is capped at 64 MiB, or the merged PDF is over 64 MiB. A selection over the limit fails before any template or record is read. | Reduce the selection to the effective limit. If `batch_size` is set below 100, raise it (to at most 100) or reduce the selection further. For the cumulative budget, select fewer or smaller records or split the download into smaller batches. |
 | `PDF_STUDIO_NO_RECORDS` | 400 | The generation pipeline received no record ids. Not reachable through the endpoint, which refuses an empty selection as `PDF_STUDIO_REQUEST_INVALID`. | Select at least one record. |
 | `PDF_STUDIO_REQUEST_INVALID` | 400 | The request itself is unusable: no collection in the path, no id, an `output` value other than `zip` or `merged` (or `preview` on the one-record route), a merged selection of several records of a password-protected template, a malformed or repeated `template` value (refused before any read), or a well-formed `template` value that does not match the collection's assigned template (compared only after the assigned template is authorized). | Use `/pdf-studio/preview/:collection/:id` or `/pdf-studio/document/:collection?id=…`, with `output=zip` or `output=merged` (ZIP for protected templates); omit `template` or repeat the assigned id. |
 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` | 401 | The request carries no accountability at all. An anonymous request normally has the public accountability instead, and answers `PDF_STUDIO_INVALID_CONFIGURATION` (500) unless the Public policy can read the assigned template. | Send an authenticated request: the endpoint never falls back to a system read. |
+| `PDF_STUDIO_MCP_OFF` | 403 | The [MCP server](usage.md#mcp-server) is off. Nothing else was read or run. | An administrator turns on **MCP server** in **PDF Studio Settings**. |
+| `PDF_STUDIO_MCP_REFUSED` | 403 | The MCP request came from a web origin other than `PUBLIC_URL`'s, or the token was not in the `Authorization: Bearer` header (for example a session cookie). | Configure the client to send the token as a bearer header. A browser client must be served from the `PUBLIC_URL` origin. |
 | `PDF_STUDIO_THEME_IN_USE` | 409 (theme deletion) | A theme selected for deletion is referenced by a template. | See below. |
 | `PDF_STUDIO_INTERNAL_ERROR` | 500 | An unexpected failure. The message is deliberately generic, because the real one may quote a connection string or a field value. | Read the API log: the code and the server-side error are logged there. |
 
@@ -93,6 +95,26 @@ codes as 500.
 The theme deletion hook is separate from the PDF endpoints. Its `PDF_STUDIO_THEME_IN_USE` (409)
 means the selection includes a referenced theme. The whole selection is refused. Reassign
 any references before deleting. See [theme references](permissions.md#theme-references-and-deletion). While initialization has not completed, a theme delete is refused with `PDF_STUDIO_NOT_READY` (503) instead.
+
+## The MCP client cannot connect
+
+Refusals of `POST /pdf-studio/mcp` come in this order:
+
+| Answer | Cause |
+| --- | --- |
+| 405, `Allow: POST` | Any other method. Expected when a client probes with `GET`. |
+| 403 `PDF_STUDIO_MCP_REFUSED` | A foreign `Origin`, or no bearer header (see the codes above). |
+| 503 `PDF_STUDIO_NOT_READY` | Initialization did not complete. |
+| 401 `PDF_STUDIO_UNIDENTIFIED_REQUEST` | No user: no token, or the public role. A wrong or expired token is Directus's own 401. |
+| 403 `PDF_STUDIO_MCP_OFF` | The switch is off. |
+| 400 `PDF_STUDIO_REQUEST_INVALID` | The body is not sent as `Content-Type: application/json`. |
+| 400 `INVALID_PAYLOAD` | Directus refused the body before PDF Studio: malformed JSON, or over `MAX_PAYLOAD_SIZE`. |
+| 400 JSON-RPC error `-32600` or `-32700` | Valid JSON that is not a JSON-RPC message. |
+
+A failed tool call answers inside the MCP result (`isError`) with a `PDF_STUDIO_*` code and message.
+An argument the tool does not take, or of the wrong type or size, answers `Input validation error`
+naming it. `PDF_STUDIO_REQUEST_INVALID` from a tool also means a collection or record you cannot
+read, a page past the end of the document (the message gives the page count), or an unknown guide topic.
 
 ## The template logo fails
 

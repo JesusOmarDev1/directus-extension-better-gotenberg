@@ -260,6 +260,65 @@ body are those of a normal answer, and the stored value is never sent. Cross-ori
 read the header only if Directus lists it in `CORS_EXPOSED_HEADERS`. See
 [troubleshooting](troubleshooting.md#the-studio-warns-about-the-optimization-passes).
 
+## MCP server
+
+`POST /pdf-studio/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server that
+helps an AI assistant author templates. It only reads: it never creates or changes anything. To
+save a template, the assistant uses Directus's own MCP server after you say OK.
+
+It is off by default. An administrator turns on **MCP server** in **PDF Studio Settings**; no
+restart is needed.
+
+- **URL:** `<PUBLIC_URL>/pdf-studio/mcp`, Streamable HTTP.
+- **Authentication:** the access token of a Directus user, only as `Authorization: Bearer <token>`.
+  Session cookies, `?access_token=` and the public role are refused.
+- **Permissions:** every answer is what that user may read.
+
+```sh
+claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mcp \
+  --header "Authorization: Bearer $DIRECTUS_TOKEN"
+```
+
+| Tool | Answers |
+| --- | --- |
+| `template_guide` | The [template skill](../skills/pdf-studio-templates/SKILL.md) by topic; without a topic, the list of topics. |
+| `describe_collection` | The fields you may read, as markers to copy: format helpers by type, choice values and colors, relations one hop deep, translations. `language` sets the choice texts. |
+| `list_templates` | The templates and themes you can read: id, name, language, theme, and the collections that use each template when you can read `directus_collections` (app users can). |
+| `validate_template` | `OK`, or the problems of an unsaved draft (the first one in the body, and any in the CSS or theme) with their code, message and position. Gotenberg is not called. |
+| `preview_template` | One page of the real PDF of an unsaved draft with one real record, as a PNG image, and the page count. |
+
+The recommended order, which the server also gives the assistant: `template_guide`,
+`describe_collection`, `validate_template`, `preview_template`, your OK, save through Directus's
+MCP server, and an administrator assigns the template to the collection.
+
+**Drafts.** `validate_template` and `preview_template` take `collection`, `body` (up to 200,000
+characters), `css` (up to 100,000), `theme` and `language`; `preview_template` also takes `id` and
+`page`. Any other argument is refused, so a draft has no password, watermark, header, footer, logo
+or time zone (timestamps print in UTC). Without `id` the first record you can read is used, and
+without `theme` the first theme you can read; the answer names both. To preview a particular record,
+find its id with the Directus MCP server's items tool, or give an id you already have. A draft goes
+through the same checks, limits and conversion queue as generation; the optimizer and color settings
+are not applied. `validate_template` reports a collection that does not exist, or that you cannot
+read, as a problem. As in generation, CSS left open at the end (`p {`) is accepted: CSS closes it
+there.
+
+A check runs one record: a field used only in a branch or loop that record does not run is not
+checked. Without any readable record, `validate_template` checks syntax, theme and CSS only.
+
+**The preview image.** Gotenberg converts the draft as generation would, and
+[PDFium](https://pdfium.googlesource.com/pdfium/) inside the Directus process turns the page asked
+for (`page`, default 1, one per call) into a PNG on white, so page breaks, repeated table headers
+and `@page` margin boxes are the real ones. A page past the end answers the page count. The image
+is at 108 dpi (892 × 1263 for A4), and a larger page is scaled down to at most 1.2 megapixels and
+1568 pixels on a side. Each page is drawn in a worker thread, so a complex drawing does not stall
+the Directus process; it is given up after 30 seconds or when the client disconnects. PDFium is
+loaded only when a preview is asked for.
+
+The server is stateless: no session and no stream, and each answer is plain JSON. It speaks the
+protocol revisions 2025-03-26 to 2026-07-28. `GET` and `DELETE` answer 405. The body limit is
+Directus's `MAX_PAYLOAD_SIZE`. A request with an `Origin` header is accepted only when it is the
+origin of `PUBLIC_URL`, which protects against DNS rebinding.
+
 ## Filenames
 
 A single-record PDF keeps the readable record suffix (`{prefix}{title}.pdf`, falling back through
@@ -280,7 +339,7 @@ Failures answer JSON in the Directus error shape:
 | --- | --- |
 | 400 | `PDF_STUDIO_REQUEST_INVALID` |
 | 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` (no accountability at all; see below for anonymous requests) |
-| 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
+| 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE`, `PDF_STUDIO_MCP_OFF`, `PDF_STUDIO_MCP_REFUSED` |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
 | 422 | `PDF_STUDIO_PASSWORD_EMPTY` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |

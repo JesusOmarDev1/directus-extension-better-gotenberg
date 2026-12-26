@@ -73,7 +73,7 @@ async function call(scenario, locale) {
 	const log = [];
 	let body;
 
-	mountEndpoint({ get: (route, handler) => routes.set(route, handler) }, host(scenario, log), { http: fakeHttp(respond).http, fonts });
+	mountEndpoint({ all() {}, get: (route, handler) => routes.set(route, handler) }, host(scenario, log), { http: fakeHttp(respond).http, fonts });
 
 	const response = {
 		status() {},

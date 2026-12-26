@@ -26,6 +26,18 @@ const enUS = {
 		'The template query parameter must be one integer template id; omit it to use the template assigned to the collection.',
 	'request.invalid.lang':
 		'The lang query parameter must be one language code such as es or es-MX; omit it to use the template language.',
+	'request.invalid.mcp_collection': 'No collection of that name is readable by you.',
+	'request.invalid.mcp_no_record': 'There is no record of that collection you can read, so the draft cannot be rendered.',
+	'request.invalid.mcp_page': 'There is no such page: the document has {pages} page(s).',
+	'request.invalid.mcp_topic': 'Unknown topic. Call template_guide without a topic to list them.',
+	'mcp.off':
+		'The PDF Studio MCP server is off. An administrator can turn on "MCP server" in PDF Studio Settings.',
+	'mcp.origin':
+		'The MCP server does not accept requests from this web origin.',
+	'mcp.bearer':
+		'The MCP server takes the access token only in the "Authorization: Bearer" header.',
+	'request.invalid.mcp_content_type':
+		'The MCP server takes a JSON body with "Content-Type: application/json".',
 	'request.unidentified':
 		'PDF Studio needs the identity of the request to read a record: send an authenticated request. Nothing was read.',
 	'not_ready.neutral':
@@ -267,6 +279,18 @@ const esMX: Record<MessageKey, string> = {
 		'El parámetro de consulta template debe ser un solo ID entero de plantilla; omítelo para usar la plantilla asignada a la colección.',
 	'request.invalid.lang':
 		'El parámetro de consulta lang debe ser un solo código de idioma, como es o es-MX; omítelo para usar el idioma de la plantilla.',
+	'request.invalid.mcp_collection': 'Ninguna colección con ese nombre es legible para usted.',
+	'request.invalid.mcp_no_record': 'No hay ningún registro de esa colección que pueda leer, así que el borrador no puede generarse.',
+	'request.invalid.mcp_page': 'No existe esa página: el documento tiene {pages} página(s).',
+	'request.invalid.mcp_topic': 'Tema desconocido. Llame a template_guide sin tema para listarlos.',
+	'mcp.off':
+		'El servidor MCP de PDF Studio está apagado. Un administrador puede activar "Servidor MCP" en Configuración PDF Studio.',
+	'mcp.origin':
+		'El servidor MCP no acepta solicitudes desde este origen web.',
+	'mcp.bearer':
+		'El servidor MCP solo admite el token de acceso en el encabezado "Authorization: Bearer".',
+	'request.invalid.mcp_content_type':
+		'El servidor MCP requiere un cuerpo JSON con "Content-Type: application/json".',
 	'request.unidentified':
 		'PDF Studio necesita la identidad de la solicitud para leer un registro: envía una solicitud autenticada. No se leyó nada.',
 	'not_ready.neutral':

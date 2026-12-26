@@ -1209,6 +1209,7 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Modo de color': 'Color mode',
 	'Optimizar PDF': 'Optimize PDF',
 	'Pases de optimización': 'Optimization passes',
+	'Servidor MCP': 'MCP server',
 	Accesibilidad: 'Accessibility',
 	'PDF etiquetado': 'Tagged PDF',
 	'Marcadores desde los títulos': 'Bookmarks from headings',
@@ -1371,6 +1372,10 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	// that left the whole settings form blank (L38). vue-i18n's literal interpolation
 	// ({'{'} / {'}'}) renders the braces as text.
 	'pdf_studio.field.settings.optimize_passes.placeholder': ["{'{'}\"dedup\": true{'}'}", "{'{'}\"dedup\": true{'}'}"],
+	'pdf_studio.field.settings.mcp_enabled.note': [
+		'Permite que un asistente de IA consulte plantillas y temas en /pdf-studio/mcp con el token de un usuario. Solo lee; no guarda nada.',
+		'Lets an AI assistant look up templates and themes at /pdf-studio/mcp with a user token. Read only; it saves nothing.',
+	],
 	'pdf_studio.field.collections.divider.title': ['Acciones de PDF Studio', 'PDF Studio actions'],
 };
 
@@ -1865,6 +1870,17 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				searchable: false,
 				note: tr('pdf_studio.field.settings.optimize_passes.note'),
 				translations: fieldTranslation('Pases de optimización'),
+			},
+			{
+				field: 'mcp_enabled',
+				type: 'boolean',
+				interface: 'boolean',
+				special: ['cast-boolean'],
+				defaultValue: false,
+				nullable: false,
+				searchable: false,
+				note: tr('pdf_studio.field.settings.mcp_enabled.note'),
+				translations: fieldTranslation('Servidor MCP'),
 			},
 			...auditFields(),
 		],

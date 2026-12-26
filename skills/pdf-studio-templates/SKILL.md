@@ -39,11 +39,15 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 | Many-to-many, deeper relation, list inside a list | Supported: verify each hop and the junction's relation field. Loops nest one level; many-to-any targets are not supported |
 | Updating a template | Read it first and name it (id and name) in the confirmation |
 
+## PDF Studio MCP
+
+If the tools `template_guide`, `describe_collection`, `validate_template` and `preview_template` are connected, prefer them for the guide, the fields, the checks and the preview, then save through the Directus MCP server after the explicit OK: see [PDF Studio MCP](references/mcp-server.md). They are optional; the steps below work without them.
+
 ## Execution Steps
 
 1. Discover fields of the target collection, including related collections. MCP runs with the connected user's permissions, which may exceed those of whoever generates the PDF: that person needs read access to every field used.
 2. Agree on layout: sections, header/footer, page size, theme.
-3. Write the template from verified fields only, mapping types as in [syntax](references/syntax.md#field-types). Page setup and styling: [print CSS](references/print-css.md).
+3. Write the template from verified fields only, mapping types as in [syntax](references/syntax.md#field-types). Page setup and styling: [print CSS](references/print-css.md). To preview with a particular record, find its id with the Directus MCP server's `items` tool, or use one the user gives; without `id` the first readable record is used.
 4. Show the output (below). To save through MCP, state the exact record and values and wait for OK; then use `items` with `collection: "pdf_templates"`: `action: "read"` first, then `"create"` with `data`, or `"update"` with `keys` and `data`. Get the theme id from `pdf_themes`.
 5. Tell the user an administrator enables and assigns it: Settings → Data Model → collection → Collection Configuration → Enable PDF Studio, and PDF Template. Do not edit system collections.
 6. Verify, only after the administrator has assigned it. With a token you already hold, fetch `GET /pdf-studio/document/:collection/:id` (`Authorization: Bearer <token>`, `?lang=es-MX` for another language; needs Gotenberg); otherwise the user previews or downloads it in Studio. `GET /pdf-studio/preview/:collection/:id` gives HTML without Gotenberg. LOOK at every page of the PDF (open or rasterize it): page numbers, watermark, header overlap, page breaks, image sizes and fonts are not visible in the HTML. Try a record with empty values and empty lists, and each language. On failure, use the returned code with [errors](references/errors.md).
@@ -66,6 +70,7 @@ Checklist before delivering:
 ## References
 
 - [Template syntax](references/syntax.md)
+- [PDF Studio MCP server](references/mcp-server.md)
 - [Print CSS, template fields and layout](references/print-css.md)
 - [Error codes](references/errors.md)
 - [Complete example: invoice](references/invoice-example.md)

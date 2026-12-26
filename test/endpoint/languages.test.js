@@ -42,7 +42,7 @@ async function call({ query = {}, accountability = { user: 'u' } } = {}) {
 	}
 
 	mountEndpoint(
-		{ get: (path, handler) => routes.set(path, handler) },
+		{ all() {}, get: (path, handler) => routes.set(path, handler) },
 		{ services: { ItemsService, CollectionsService }, database: {}, getSchema: async () => overview },
 	);
 
