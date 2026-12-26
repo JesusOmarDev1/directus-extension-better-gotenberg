@@ -1,0 +1,66 @@
+---
+name: pdf-studio-templates
+description: "Trigger: PDF Studio template, PDF template, pdf_templates, invoice or report to PDF in Directus, plantilla PDF, plantilla de PDF Studio, crear plantilla, factura o reporte en PDF. Author Directus PDF Studio templates from verified collection fields."
+license: MIT
+metadata:
+  version: "1.0"
+---
+
+## Activation Contract
+
+Use when someone wants a PDF Studio template (the Directus 12 extension) created, changed or debugged.
+
+Do not use for developing the extension itself, for Directus Flows or Liquid templates, or for other PDF tools.
+
+## Hard Rules
+
+- Use only fields you verified in the schema or the user stated. Never invent a field.
+- Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: no helpers, filters, formatting, math, comparisons, sorting or totals.
+- Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
+- Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
+- No remote resources, scripts, SVG or record images.
+- Guard every nullable relation or JSON parent with `{{#if}}`.
+- Always set a theme.
+- Write to Directus only after an explicit OK. Write only `pdf_templates`. Never write `pdf_settings`, delete anything, or create or alter collections or fields.
+- Never ask for or print tokens or passwords.
+- Never claim a template works unless it was previewed.
+
+## Decision Gates
+
+| Situation | Action |
+| --- | --- |
+| Directus MCP available | Read the schema with `schema` (in registry mode the root tools are `search`, `execute`, `schema`; otherwise also `items`, `collections`, `fields`, `relations`, `files`) |
+| No MCP | Ask for the collection name, each field's name and type, each relation and its kind, and the related collection's fields |
+| Needed value has no field (formatted date, currency, total) | Say so; offer printing the raw value or a preformatted string field the user creates |
+| Many-to-many, deeper relation, list inside a list | Supported: verify each hop and the junction's relation field. Loops nest one level; many-to-any targets are not supported |
+| Updating a template | Read it first and name it (id and name) in the confirmation |
+
+## Execution Steps
+
+1. Discover fields of the target collection, including related collections. MCP runs with the connected user's permissions, which may exceed those of whoever generates the PDF: that person needs read access to every field used.
+2. Agree on layout: sections, header/footer, page size, theme.
+3. Write the template from verified fields only, mapping types as in [syntax](references/syntax.md#field-types). Page setup and styling: [print CSS](references/print-css.md).
+4. Show the output (below). To save through MCP, state the exact record and values and wait for OK; then use `items` on `pdf_templates`, reading existing templates first. Get the theme id from `pdf_themes`.
+5. Tell the user an administrator enables and assigns it: Settings → Data Model → collection → Collection Configuration → Enable PDF Studio, and PDF Template. Do not edit system collections.
+6. Verify. After assignment, the user opens `GET /pdf-studio/preview/:collection/:id` while signed in (HTML, no Gotenberg), then previews or downloads the PDF in Studio (needs Gotenberg). Check the watermark, header overlap, page breaks and fonts in the PDF: the HTML preview does not show them. Try a record with empty values and empty lists. On failure, use the returned code with [errors](references/errors.md).
+
+## Output Contract
+
+Return:
+
+- Each `pdf_templates` value in its own block: `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme`, `logo`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language` (say which stay empty).
+- Fields used, with type and source (schema or user), for the permission grant.
+- Whether it was saved, and whether it was previewed.
+
+Checklist before delivering:
+
+- [ ] Every marker names a verified field
+- [ ] Nullable parents guarded; loops only over lists, nested at most one level
+- [ ] No marker in attributes or CSS fields; no remote reference
+- [ ] `@page` only in template CSS; theme selected
+
+## References
+
+- [Template syntax](references/syntax.md)
+- [Print CSS, template fields and layout](references/print-css.md)
+- [Error codes](references/errors.md)

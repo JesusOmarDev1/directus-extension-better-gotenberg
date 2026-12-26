@@ -1,0 +1,102 @@
+# Print CSS, template fields and layout
+
+## Template fields
+
+| Field | Value |
+| --- | --- |
+| `name` | Required |
+| `html` | Body markup, required to render |
+| `css` | Template CSS; no markers |
+| `header_html`, `footer_html` | Optional, same syntax |
+| `pdf_watermark` | One line of text, gray diagonal on every page; empty = none |
+| `pdf_password_field` | Name of a record field (not a path, not the password) whose text or number value opens that record's PDF |
+| `theme` | Id in `pdf_themes`; required to render |
+| `logo` | Id of a PNG or JPEG in Directus Files, at most 512 KiB; then place `{{logo}}` |
+| `pdf_tagged` | Tagged PDF for screen readers |
+| `pdf_bookmarks` | Outline from `h1`–`h6`; implies tagging |
+| `pdf_language` | Tag such as `es-MX` or `en-US`, or empty |
+
+Use real headings, `thead`/`th` and `lang`-appropriate text for accessibility. Tagging is not a PDF/UA certification.
+
+With a password field, a merged PDF of several records is refused, and a template that prints the field prints the password.
+
+## Page setup
+
+Default: A4 portrait, 12mm margins. Override with `@page` in **template CSS only**.
+
+```css css
+@page { size: A4 landscape; margin: 15mm; }
+.pdf-logo { max-height: 18mm; border: 0; }
+h2 { break-after: avoid; }
+.new-page { break-before: page; }
+.keep { break-inside: avoid; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+```
+
+```html body
+<h1>{{ $title }}</h1>
+<div class="keep"><p class="pdf-total">Total: {{ $total }}</p></div>
+<div class="new-page"><h2>Terms</h2></div>
+```
+
+To keep a table's last row with its total, put both in a final `tbody` with `break-inside: avoid`.
+
+## Header and footer
+
+`header_html` and `footer_html` repeat on every page, fixed to the top and bottom of the content area, painted **behind** the body. They reserve no space, and `@page` margins move them together with the body.
+
+```html footer
+<div>Order {{ $number }}</div>
+```
+
+Page numbers and "page X of Y" are not available.
+
+To reserve space on every page, wrap the body in a frame table whose empty `thead`/`tfoot` repeat. Set heights to the header and footer height, and check the generated PDF.
+
+```html body
+<table class="frame">
+<thead><tr><td><div class="head-space"></div></td></tr></thead>
+<tbody><tr><td><h1>{{ $title }}</h1></td></tr></tbody>
+<tfoot><tr><td><div class="foot-space"></div></td></tr></tfoot>
+</table>
+```
+
+```css css
+.head-space { height: 18mm; }
+.foot-space { height: 10mm; }
+table.frame { width: 100%; margin: 0; border: 0; border-collapse: collapse; }
+table.frame > * > tr { break-inside: auto; background: none; }
+table.frame > * > tr > td { border: 0; padding: 0; }
+```
+
+## Themes
+
+A theme is reusable CSS; template CSS loads after it, so use template CSS for exceptions. A theme cannot define `@page`.
+
+Seeded presets (if the installation kept them): Professional, Modern, Corporate, Welcoming, Playful, Editorial, Executive, Technical, Software. They style plain HTML elements and offer the classes `.pdf-note`, `.pdf-status`, `.pdf-total`. Their variables include `--pdf-accent` and `--pdf-font-family`. Choose from the themes that actually exist; do not edit a shared theme unasked.
+
+```css theme
+:root { --pdf-accent: #1f3a5f; }
+h1 { color: var(--pdf-accent); }
+```
+
+## Fonts
+
+Fonts are files the server operator installed, one directory per family; nothing is downloaded. Always give a fallback. `--font-<directory>` exists only for installed families. The HTML preview does not show them.
+
+```css css
+body { font-family: var(--font-inter, "Inter"), Arial, sans-serif; }
+```
+
+## Images and links
+
+Only literal base64 `data:` images (PNG, JPEG, GIF, WEBP, AVIF), plus the logo. Any URL with a scheme (`https:`, `mailto:`) or starting with `//` in `href`, `src`, `url()` or `@import` is refused; `#anchor` links are fine. Print addresses as text.
+
+```html body
+<img alt="" src="data:image/png;base64,iVBORw0KGgo=">
+<a href="#end">Go to end</a>
+<p id="end">www.example.com</p>
+```
+
+`<script>` and `on*` handlers are silently removed. `svg`, `math`, `iframe`, `object`, `embed`, `base`, `noscript` and meta refresh are refused. Invalid CSS is refused too.

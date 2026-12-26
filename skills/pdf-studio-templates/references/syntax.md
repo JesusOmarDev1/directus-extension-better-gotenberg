@@ -1,0 +1,149 @@
+# Template syntax
+
+Applies to `html`, `header_html`, `footer_html` and `pdf_watermark`. Paths are case-sensitive field names.
+
+## Values
+
+`$` reads the current record; a dot walks into a relation or JSON object, across as many relations as written.
+
+```html body
+<h1>Order {{ $number }}</h1>
+{{#if $customer}}<p>{{ $customer.name }}</p>{{/if}}
+{{#if $customer}}{{#if $customer.address}}<p>{{ $customer.address.city }}</p>{{/if}}{{/if}}
+{{#if $meta}}{{#if $meta.shipping}}<p>{{ $meta.shipping.city }}</p>{{/if}}{{/if}}
+```
+
+- Values are HTML-escaped; stored HTML prints as text, newlines do not become line breaks (use `white-space: pre-line`).
+- `null` prints nothing.
+- Failing with `PDF_STUDIO_FIELD_UNAVAILABLE`: a field the record lacks or the user cannot read; a path through a `null` parent (also inside `{{#if}}`); printing a list or object.
+
+## Conditionals
+
+```html body
+{{#if $notes}}<p style="white-space: pre-line">{{ $notes }}</p>{{else}}<p>No notes</p>{{/if}}
+{{#if $paid}}<p>Paid</p>{{/if}}
+```
+
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There are no comparisons (`==`, `>`), `else if` or negation; use `{{else}}`.
+
+## Loops
+
+`@item` is the current element and exists only in the loop body. `$field` still reads the root record. `{{else}}` renders when the list is empty.
+
+```html body
+<ul>
+{{#each $lines}}<li>{{ $number }}: {{ @item.product }} × {{ @item.quantity }}{{#if @item.active}} (active){{/if}}</li>
+{{else}}<li>No lines</li>
+{{/each}}</ul>
+<p>{{#each $tags}}[{{ @item }}]{{/each}}</p>
+```
+
+- The path must be a list; looping a `null` value fails, so wrap a nullable JSON list in `{{#if}}`.
+- All related items are read (a relation named `_…` stops at the host's limit, 100 by default). Order is as Directus returns it.
+
+## Many-to-many and one nested loop
+
+A many-to-many item is a junction row; reach the target through the junction's relation field (check its name, often `<collection>_id`).
+
+```html body
+<p>{{#each $labels}}{{#if @item.labels_id}}[{{ @item.labels_id.name }}]{{/if}}{{/each}}</p>
+```
+
+One loop may sit inside another. In the inner loop `@item` is the inner element only; there is no syntax for the outer one, so print outer values before or after it. Each loop takes its own `{{else}}`, `padTo` and `{{blank}}`. Rows of an inner loop are limited to 100000 per field.
+
+```html body
+{{#each $lines}}<p>{{ @item.product }}{{#each @item.taxes}} {{ @item.rate }}%{{else}} exempt{{/each}}</p>
+{{/each}}
+```
+
+## Padded tables
+
+`padTo=N` (0–1000) requires `{{blank}}` inside the loop and renders that branch until there are N rows. It never truncates.
+
+```html body
+<table>
+<thead><tr><th>Product</th><th>Quantity</th></tr></thead>
+<tbody>
+{{#each $lines padTo=4}}<tr><td>{{ @item.product }}</td><td>{{ @item.quantity }}</td></tr>
+{{blank}}<tr><td>—</td><td></td></tr>
+{{/each}}</tbody>
+</table>
+```
+
+`@item` is not available in `{{blank}}`.
+
+## Logo
+
+```html header
+<div>{{logo}} <strong>{{ $title }}</strong></div>
+```
+
+Renders `<img class="pdf-logo" alt="">` from the template's `logo` file, or nothing without one. Not allowed in attributes or `<style>`. `{{ $logo }}` is a record field.
+
+## Watermark
+
+Plain text, not HTML. Values, conditionals and loops work; `{{logo}}` prints nothing.
+
+```text watermark
+COPY {{ $number }}
+```
+
+## Values inside `<style>`
+
+Allowed in a `<style>` element of body, header or footer. Guard empty values so no declaration is left blank.
+
+```html body
+{{#if $color}}<style>h1 { color: {{ $color }}; }</style>{{/if}}
+<h1>{{ $title }}</h1>
+```
+
+A block must open and close on the same side of `<style>`.
+
+## Literal braces
+
+Every `{{` starts a marker, also in comments; there is no escape. Write character references:
+
+```html body
+<p>&#123;&#123; not a marker }}</p>
+```
+
+## Field types
+
+| Field type | How to use |
+| --- | --- |
+| string, text, integer | Print directly |
+| boolean | Prints `true`/`false`; prefer `{{#if}}` with your own words |
+| decimal, float | Raw, no thousands or currency formatting |
+| date, dateTime, timestamp | Raw stored/API value; no date formatting. Offer a preformatted string field |
+| dropdown | Prints the stored value, not the label |
+| JSON object / array, CSV | Dotted path / `{{#each}}` |
+| many-to-one | `{{#if $rel}}{{ $rel.field }}{{/if}}` |
+| one-to-many | `{{#each $rel}}{{ @item.field }}{{/each}}` |
+| many-to-many | `{{#each $rel}}{{ @item.target_id.field }}{{/each}}` |
+| many-to-any | Junction rows: only their own columns; target fields are not supported |
+| second level and deeper | `$a.b.c`; guard each nullable parent |
+| file or image | Metadata only, such as `{{ $doc.filename_download }}` behind `{{#if}}`; record images are unsupported |
+
+## Rejected
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+<a title="{{ $number }}">marker in an attribute</a>
+```
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+{{#each $lines}}{{#each @item.taxes}}{{#each @item.rules}}third level{{/each}}{{/each}}{{/each}}
+```
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+{{#each $lines padTo=3}}<p>padTo without blank</p>{{/each}}
+```
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+{{ @item.product }}
+```
+
+```html body rejected=PDF_STUDIO_FIELD_UNAVAILABLE
+<p>{{ $customer }}</p>
+```
+
+Also rejected: unclosed or mismatched blocks, a second `{{else}}`, unknown markers such as `{{ number }}` or `{{#unless}}`.

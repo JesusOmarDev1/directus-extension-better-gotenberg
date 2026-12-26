@@ -20,7 +20,8 @@ hosts named in it. Anything outside this page is not supported, not merely untes
   acceptance exercise, not a bump of `directus:extension.host`.
 - **SQLite, MySQL, MS SQL** — there is no fixture and no test. The schema pass and the theme
   guard assume PostgreSQL semantics (a non-deferred `RESTRICT` FK is the invariant), so another
-  engine is rejected by design rather than left as an untested maybe.
+  engine is unsupported by design rather than left as an untested maybe. The bundle does not check
+  which database it runs on.
 - **Gotenberg 8** — the engine changed its route layout between 8 and 9. This bundle posts to
   `/forms/chromium/convert/html` and `/forms/pdf/pipe` with a `merge` stage; the v8
   merge route 404s on 9, and the 9 routes were never exercised on 8. Pin 9.16.0 and bump it together
@@ -36,7 +37,8 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 - **Batches of four to six records.** That is the range the live runs used. Larger batches work up to the
   `MAX_BATCH_RECORDS = 100` hard ceiling (and a lower `pdf_settings.batch_size` if configured), but
   the whole deliverable is assembled in memory before it is returned (separate PDFs in one ZIP, or
-  one merged PDF), so memory grows with the entire output — not with one record.
+  one merged PDF), so memory grows with the entire output — not with one record. Byte ceilings
+  also apply: 64 MiB per engine response and 128 MiB of converted PDFs per multi-record run.
 - **Editor self-service through the endpoint, item actions and collection sidebar.** All three use
   the same pipeline: same template resolution, same accountability, same diagnostics. There is no
   Flow operation.
@@ -53,7 +55,8 @@ hosts named in it. Anything outside this page is not supported, not merely untes
   replacement for a print-shop workflow.
 - **Real-time or high-volume server rendering.** There is no worker and no rate
   control: a request converts its records inline, up to four conversions in flight at once
-  (six per API process, with 32 more waiting), each bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generation is
+  (six conversions per API process, with 32 waiting; two
+  merges, with 8 waiting), each bounded by `pdf_settings.timeout_seconds` (30 s by default). A burst of concurrent generation is
   a burst of concurrent Chromium work on your Gotenberg host.
 - **Storing generated files inside Directus Files.** This bundle is download-only: there is no Flow
   operation and no code path writes to `directus_files` or `directus_folders`. If a workflow needs
@@ -62,7 +65,7 @@ hosts named in it. Anything outside this page is not supported, not merely untes
 
 ## Operational risks
 
-Each risk below already has its mitigation in the code; the point is to know it exists.
+Each risk below names what limits it, in the code or in your deployment; the point is to know it exists.
 
 | Risk | Mitigation in place |
 | --- | --- |
@@ -73,6 +76,8 @@ Each risk below already has its mitigation in the code; the point is to know it 
 | A Gotenberg deployed without the compose flags can reach the internal network | `docker-compose.yml` sets `--chromium-deny-private-ips` and disables JavaScript, download-from and webhooks. Set the same [flags](docs/installation.md) on any other deployment; public addresses stay reachable unless the network forbids them. |
 | Fonts a document names are embedded in every request | The bundle never fetches a font at runtime: the files of each family under `fonts/` that the CSS or markup names are sent inside the request body, on every generation. The tree shipped in this repository is ~4 MB of binaries in total. |
 | A variable font embeds as Type3 | That is Chromium's path for a variable TTF, observed on the test host. The PDF stays self-contained, but a Type3 face is not the same compact form as the CIDFontType2 a static face yields; no size comparison between the two was measured here. If output size matters, ship a static file per weight. |
+| The link to Gotenberg is plain HTTP by default: the document content, and the PDF password in the `encrypt` stage, travel to `pdf_settings.gotenberg_url` | Encryption stays in Gotenberg by decision. Keep Gotenberg on a private network. If it runs on another host, put a TLS reverse proxy in front of it and use an `https` URL (set `NODE_EXTRA_CA_CERTS` on Directus for a private CA). |
+| Limits are per API process: the queues and readiness are not shared, so several Directus instances using one Gotenberg multiply the limits | There is no cross-instance coordination (the compose file runs one instance); Gotenberg's own queue is the shared bound. |
 
 ## Known limitations
 
@@ -80,8 +85,8 @@ Details live in the docs; this page only names them.
 
 - **PDF passwords are record data.** Short or guessable values (a tax id, a date) give weak
   protection, and the Studio preview is not encrypted. [SECURITY.md](SECURITY.md)
-- **No image markers.** A template can embed a literal `data:` image (PNG, JPEG, GIF, WEBP, AVIF);
-  there is no syntax for an image field of a record. [README.md](README.md#status-and-limitations)
+- **No record image markers.** A template can embed a literal `data:` image (PNG, JPEG, GIF, WEBP,
+  AVIF) and its own logo with `{{logo}}`; there is no syntax for an image field of a record. [README.md](README.md#status-and-limitations)
 - **No page counters.** "Page X of Y" is not available.
   [docs/template-syntax.md](docs/template-syntax.md)
 - **The HTML preview does not render the delivered fonts.** The preview route composes HTML and
@@ -92,6 +97,14 @@ Details live in the docs; this page only names them.
   and the Playwright E2E pass on each verified version, including the `{prefix}{count}-documents.pdf`
   filename contract; large merged batches have not been load-tested. The 100-record ceiling still
   applies. [e2e/pdf-studio.e2e.test.js](e2e/pdf-studio.e2e.test.js)
+
+## Large related lists
+
+A list a template loops over is read whole, past the host's default row limit of 100, and every
+selected record carries its own. Nothing caps the number of related rows read, so very large
+lists across a large batch cost API memory. Only rows of loops inside another loop are capped
+(100000 per rendered field). A looped relation whose name starts with `_` is still cut at the
+host limit, with no warning.
 
 ## If in doubt
 

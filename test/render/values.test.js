@@ -109,3 +109,7 @@ test('S10: the documented header snippet renders with the body syntax', () => {
 </header>`,
 	);
 });
+
+test('S2: the documented multi-relation path renders', () => {
+	assert.equal(renderTemplate('<p>{{ $order.customer.address.city }}</p>', { order: { customer: { address: { city: 'Lima' } } } }), '<p>Lima</p>');
+});

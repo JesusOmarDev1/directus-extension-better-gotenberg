@@ -1,5 +1,6 @@
 import { narrowedPasses } from '../shared/passes.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
+import type { TemplateReads } from '../render/index.ts';
 import type { DataPort, LogoAsset, RecordRow, SettingsRow, TemplateAssignment, TemplateRow, ThemeRow } from './types.ts';
 
 /**
@@ -57,7 +58,13 @@ type ServicesLike = {
 };
 
 type SchemaOverviewLike = {
-	collections: Record<string, { primary: string } | undefined>;
+	collections: Record<string, { primary: string; fields?: Record<string, unknown> } | undefined>;
+	relations: {
+		collection: string;
+		field: string;
+		related_collection: string | null;
+		meta?: { one_field?: string | null } | null;
+	}[];
 };
 
 /** What the pipeline needs from the host context the entry receives. */
@@ -201,19 +208,33 @@ export function createDataPort(context: DataContext): DataPort {
 			}
 		},
 
-		async readRecords(collection, ids): Promise<readonly (RecordRow | null)[]> {
+		async readRecords(collection, ids, reads): Promise<readonly (RecordRow | null)[]> {
 			if (ids.length === 0) return [];
 
 			const overviewForCollection = await schema();
 			const primary = overviewForCollection.collections[collection]?.primary ?? 'id';
+			const service = await items(collection);
+			// No read access to the records is the same refusal as unreadable ids (S11).
+			const read = async (query: unknown): Promise<unknown[]> => {
+				try {
+					return await service.readMany(ids, query);
+				} catch (error) {
+					if (!isForbidden(error)) throw error;
+
+					return [];
+				}
+			};
+			const base = { fields: ['*', '*.*'] };
+			const query = recordQuery(overviewForCollection, collection, base.fields, reads);
 			let rows: unknown[];
 
 			try {
-				rows = await (await items(collection)).readMany(ids, { fields: ['*', '*.*'] });
+				rows = await service.readMany(ids, query);
 			} catch (error) {
-				// No read access to the records is the same refusal as unreadable ids (S11).
-				if ((error as { code?: unknown } | null)?.code !== 'FORBIDDEN') throw error;
-				rows = [];
+				if (!isForbidden(error)) throw error;
+				// One unknown or hidden deep field refuses the whole query, even one in a branch never
+				// taken. Read without the deeper fields; the renderer fails on a marker that needs one.
+				rows = await read({ ...base, ...(query.deep && { deep: query.deep }) });
 			}
 
 			const byKey = new Map<string, RecordRow>();
@@ -229,6 +250,77 @@ export function createDataPort(context: DataContext): DataPort {
 			return ids.map((id) => byKey.get(String(id)) ?? null);
 		},
 	};
+}
+
+function isForbidden(error: unknown): boolean {
+	return (error as { code?: unknown } | null)?.code === 'FORBIDDEN';
+}
+
+type Deep = { [field: string]: Deep | number };
+
+/** The relations a path follows, and the non-relation field it ends on, if any. */
+function followRelations(overview: SchemaOverviewLike, collection: string, path: string[]) {
+	const fields: string[] = [];
+	let current = collection;
+	let toMany = false;
+	let related = true;
+
+	// A number is a list position, not a field.
+	for (const segment of path.filter((part) => !/^\d+$/.test(part))) {
+		const one = overview.relations.find((relation) => relation.collection === current && relation.field === segment);
+		const many = overview.relations.find(
+			(relation) => relation.related_collection === current && relation.meta?.one_field === segment,
+		);
+		const next = one?.related_collection ?? many?.collection;
+
+		if (next === undefined) {
+			// A plain field (JSON, a scalar, a many-to-any item) ends the query; anything
+			// else, like `length`, is left to the renderer.
+			if (one || Object.hasOwn(overview.collections[current]?.fields ?? {}, segment)) fields.push(segment);
+			related = false;
+			break;
+		}
+
+		fields.push(segment);
+		current = next;
+		toMany = !one?.related_collection;
+	}
+
+	return { fields, toManyRelation: related && toMany };
+}
+
+/**
+ * `*.*` covers one relation hop, so only longer relation paths are named. The host cuts
+ * every related list at its default row limit without saying so, so the lists a template
+ * loops over are read whole.
+ */
+function recordQuery(
+	overview: SchemaOverviewLike,
+	collection: string,
+	base: string[],
+	reads: TemplateReads | undefined,
+): { fields: string[]; deep?: Deep } {
+	const deeper = (reads?.paths ?? [])
+		.filter((path) => path.length > 2)
+		.map((path) => followRelations(overview, collection, path).fields)
+		.filter((fields) => fields.length > 2)
+		.map((fields) => fields.join('.'));
+	const deep: Deep = {};
+
+	for (const list of reads?.lists ?? []) {
+		const { fields, toManyRelation } = followRelations(overview, collection, list);
+
+		// In `deep` a key starting with `_` is a query option, so such a list keeps the host limit.
+		if (!toManyRelation || fields.some((field) => field.startsWith('_'))) continue;
+
+		let node = deep;
+
+		for (const field of fields) node = (node[field] ??= {}) as Deep;
+
+		node._limit = -1;
+	}
+
+	return { fields: [...new Set([...base, ...deeper])], ...(Object.keys(deep).length > 0 && { deep }) };
 }
 
 function toTemplate(row: unknown): TemplateRow | null {

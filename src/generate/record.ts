@@ -1,8 +1,8 @@
-import { compileTemplate, renderCompiledTemplate } from '../render/index.ts';
+import { compileTemplate, renderCompiledTemplate, templateReads } from '../render/index.ts';
 import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
-import type { CompiledTemplate } from '../render/index.ts';
+import type { CompiledTemplate, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
 import type { DataPort, RecordRow } from './types.ts';
@@ -13,6 +13,11 @@ import type { DataPort, RecordRow } from './types.ts';
  * The preview reads no settings and never calls the engine: it must work for a
  * collection an editor may look at, whether or not Gotenberg is reachable.
  */
+
+type RenderedRecord = { renderedHtml: string; headerHtml: string | null; footerHtml: string | null; watermark?: string };
+
+/** The renderer of one record, carrying what it will read from that record. */
+export type RecordRenderer = ((record: RecordRow, id: string) => RenderedRecord) & { reads: TemplateReads };
 
 /**
  * Compiles a template once and returns the renderer of one record: its body, header
@@ -25,7 +30,7 @@ import type { DataPort, RecordRow } from './types.ts';
 export function createRecordRenderer(
 	template: LoadedTemplate,
 	options: { shellsFirst?: boolean; watermark?: boolean } = {},
-): (record: RecordRow, id: string) => { renderedHtml: string; headerHtml: string | null; footerHtml: string | null; watermark?: string } {
+): RecordRenderer {
 	const body = compileTemplate(template.html);
 	const header = template.headerHtml === null ? null : compileTemplate(template.headerHtml);
 	const footer = template.footerHtml === null ? null : compileTemplate(template.footerHtml);
@@ -33,7 +38,8 @@ export function createRecordRenderer(
 	const watermark = options.watermark !== true || template.watermark === null ? null : compileTemplate(template.watermark);
 	const logo = template.logo?.dataUri ?? null;
 
-	return (record, id) => {
+	const reads = templateReads([body, header, footer, watermark].filter((nodes) => nodes !== null));
+	const renderOne = (record: RecordRow, id: string): RenderedRecord => {
 		const render = (nodes: CompiledTemplate, plain = false): string => {
 			try {
 				return renderCompiledTemplate(nodes, record, { logo, plain });
@@ -59,6 +65,8 @@ export function createRecordRenderer(
 			...(watermark !== null && { watermark: render(watermark, true).trim() }),
 		};
 	};
+
+	return Object.assign(renderOne, { reads });
 }
 
 /** Renders one existing record as a complete, self-contained HTML document. */
@@ -69,13 +77,14 @@ export async function previewHtml(
 	const { collection, id } = request;
 	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
 	const theme = await loadTheme(data, template.theme);
-	const rows = await data.readRecords(collection, [id]);
+	const renderRecord = createRecordRenderer(template, { shellsFirst: true });
+	const rows = await data.readRecords(collection, [id], renderRecord.reads);
 	const record = rows[0];
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
 	const composed = composeDocument({
-		...createRecordRenderer(template, { shellsFirst: true })(record, id),
+		...renderRecord(record, id),
 		templateCss: template.css,
 		themeCss: theme?.css ?? null,
 		language: template.language,
