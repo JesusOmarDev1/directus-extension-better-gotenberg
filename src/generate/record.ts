@@ -60,7 +60,7 @@ export function createRecordRenderer(
 					timeZone: template.timeZone,
 				});
 			} catch (error) {
-				throw fieldUnavailable(id, error instanceof Error ? error : new Error(String(error)));
+				throw fieldUnavailable(id, part, error instanceof Error ? error : new Error(String(error)));
 			}
 		};
 		// A header or footer is optional and never blocks a run when it is empty (S10).

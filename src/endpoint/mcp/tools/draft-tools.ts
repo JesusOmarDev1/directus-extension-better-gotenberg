@@ -47,7 +47,7 @@ function markerAt(body: string, line: number, column: number): string {
 	const marker = end === -1 ? rest : rest.slice(0, end + 2);
 	const quoted = JSON.stringify(marker.length > MAX_QUOTE ? `${marker.slice(0, MAX_QUOTE)}…` : marker);
 
-	return `, at ${quoted}${/^\{\{\s*(?:count|sum|avg|min|max)\b/.test(marker) ? TOTAL_FORMS : ''}`;
+	return `at ${quoted}${/^\{\{\s*(?:count|sum|avg|min|max)\b/.test(marker) ? TOTAL_FORMS : ''}`;
 }
 
 const TOTAL_FORMS = '. Totals: {{count $list}}, {{count($list where(…))}}, {{sum($list, field)}}; the path cannot go through a second list';
@@ -56,7 +56,7 @@ function problemsAnswer(problems: unknown[], context: McpContext, body: string) 
 	const lines = problems.map((problem) => {
 		const cause = (problem as { cause?: { line?: unknown; column?: unknown } }).cause;
 		const at = typeof cause?.line === 'number'
-			? ` (body line ${cause.line}, column ${cause.column}${markerAt(body, cause.line, Number(cause.column))})`
+			? ` (${markerAt(body, cause.line, Number(cause.column))})`
 			: '';
 
 		return `- ${context.describeError(problem)}${at}`;

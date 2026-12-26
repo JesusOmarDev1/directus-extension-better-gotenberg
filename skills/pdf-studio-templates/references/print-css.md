@@ -27,6 +27,8 @@ The PDF's title is the download filename without `.pdf`; no template field sets 
 
 Default: A4 portrait, 12mm margins. Override with `@page` in **template CSS only**.
 
+`size: 80mm auto` is not refused but silently prints A4: give both dimensions, as in `size: 80mm 200mm`.
+
 ```css css
 @page { size: A4 landscape; margin: 15mm; }
 .pdf-logo { max-height: 18mm; border: 0; }

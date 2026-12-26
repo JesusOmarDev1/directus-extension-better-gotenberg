@@ -227,6 +227,12 @@ Allowed in a `<style>` element of body, header or footer. Guard empty values so 
 
 A block must open and close on the same side of `<style>`.
 
+Calculations and totals are refused inside `<style>`. A record value that is not valid CSS where it stands (a lone `:` as a color) fails the whole document.
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+<style>p { order: {{count $lines}}; }</style>
+```
+
 ## Literal braces
 
 Every `{{` starts a marker, also in comments; there is no escape. Write character references:

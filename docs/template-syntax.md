@@ -382,7 +382,7 @@ a total over something that is not a list, and an operand or result over 1000 di
 
 **Limits.** Parentheses, `round` included, nest 20 levels at most and one calculation holds at
 most 100 operations.
-Calculations are refused inside `<style>` and HTML attributes.
+Calculations and totals are refused inside `<style>` and HTML attributes.
 
 ### Values inside `<style>`
 
@@ -399,6 +399,9 @@ Calculations are refused inside `<style>` and HTML attributes.
   a quoted string it reads as the original text (`O'Brien & <x>`); outside one it is a single
   inert name.
 - A remote URL from a record is still refused.
+- The stylesheet is parsed after values are printed: a value that is not valid CSS where it
+  stands (a lone `:` as a color) fails the whole document with `PDF_STUDIO_TEMPLATE_INVALID`.
+- Calculations and totals are refused inside `<style>`.
 - Markers are not allowed in `style` attributes.
 
 ### HTML comments
@@ -733,6 +736,9 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
   GIF, WEBP or AVIF. The template logo uses the same validator: its PNG or JPEG bytes are read
   under the request's accountability, capped at 512 KiB, checked against the declared MIME and
   embedded only as a `data:` URI.
+
+A `@page` `size` with `auto`, such as `80mm auto`, is not refused but prints A4: give both
+dimensions (`size: 80mm 200mm`).
 
 The template `@page` rule still controls page geometry; the theme CSS may not define `@page`.
 HTML comments and the template's own whitespace are preserved by the re-serialization.

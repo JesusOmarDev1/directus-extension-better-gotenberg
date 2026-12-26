@@ -361,10 +361,19 @@ test('S7: validate_template reports code, message and position, body and CSS bot
 	assert.match((await tool('validate_template', draft('x', { theme: 99 }))).text, /PDF_STUDIO_THEME_UNAVAILABLE/);
 });
 
+test('S7: a problem states the position of its marker once', async () => {
+	for (const body of ['<p>\n{{ $typo }}</p>', '<p>\n{{#if $number}}</p>']) {
+		const { text } = await tool('validate_template', draft(body));
+
+		assert.equal(text.match(/line 2/g).length, 1, text);
+		assert.match(text, / \(at "\{\{/);
+	}
+});
+
 test('S7: a problem quotes the marker of the draft it is about, bounded, and the forms of a total', async () => {
 	const { text } = await tool('validate_template', draft('<p>\n{{count $lines where(qty > 1)}}</p>'));
 
-	assert.match(text, /line 2, column 1, at "\{\{count \$lines where\(qty > 1\)\}\}"/);
+	assert.match(text, /line 2, column 1\) \(at "\{\{count \$lines where\(qty > 1\)\}\}"/);
 	assert.ok(text.includes('{{count($list where(…))}}') && text.includes('cannot go through a second list'), text);
 
 	const long = await tool('validate_template', draft(`{{ <b>\n${'x'.repeat(500)} }}`));
