@@ -63,6 +63,10 @@ placed before and after it in every document. An empty field means "no header" o
   executable HTML.
 - Inside a `<style>` element, values are escaped for CSS instead (see below).
 - A field that exists and is `null` prints nothing.
+- A field that the record does not carry is an error. So is a path through a parent that is
+  `null`, missing or not an object: with `customer: null`, `{{ $customer.name }}` fails, and so
+  does `{{#if $customer.name}}`. Test the parent first:
+  `{{#if $customer}}{{ $customer.name }}{{/if}}`.
 - Numbers and booleans print as text (`3`, `true`).
 - An object or a list does not print; it is a template error.
 - A dotted path follows nested objects already present in the record, such as a JSON field,
@@ -195,6 +199,11 @@ Write `{{logo}}` in the body, header or footer where the logo should appear:
   read.
 - `padTo` without `{{blank}}` is rejected.
 
+### Literal braces
+
+Every `{{` in the source starts a marker, including in comments and `<style>`, and there is no
+escape. To show braces in body text, write them as character references: `&#123;&#123;`.
+
 ## Whitespace
 
 The rendered output keeps the template's whitespace exactly: spaces, tabs and newlines around
@@ -220,10 +229,12 @@ A template is validated **before any record is read**, so a structural mistake c
 - nested loops;
 - `{{#if}}` or `{{#each}}` without a path.
 
-A syntax error reports its line and column within the field that holds it.
+A syntax error answers `PDF_STUDIO_TEMPLATE_INVALID` (500) and reports its line and column
+within the field that holds it.
 
-`#each` over something that is not a list is rejected too, but only when the document is
-rendered, because it depends on the record (`PDF_STUDIO_TEMPLATE_VALUE`).
+Errors that depend on the record are found only when the document is rendered, and answer
+`PDF_STUDIO_FIELD_UNAVAILABLE` (500): `#each` over something that is not a list, printing a list
+or an object, and a path the record cannot supply.
 
 An empty `html` field is rejected too: a template needs a body.
 
@@ -241,7 +252,9 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 - any reference that would make the engine fetch something is refused: a remote URL or a
   missing asset in reference-bearing attributes (`src`, `href`, `poster`, `data`, `action`,
   `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
-  attribute, or in a `<style>` element. Remote `url()` or `@import` in template CSS, theme
+  attribute, or in a `<style>` element. This includes links the engine would not load: any
+  `href` with a scheme or starting with `//`, such as `https:` or `mailto:`, is refused. A
+  fragment (`href="#total"`) is allowed. Remote `url()` or `@import` in template CSS, theme
   CSS, fonts CSS or an embedded stylesheet is refused the same way;
 - inside `image()`, `image-set()`, `cross-fade()` and `src()`, a `var()`, `env()`, `attr()`
   or other substitution is refused as a remote resource, because it can carry a URL written

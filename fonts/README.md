@@ -125,6 +125,23 @@ does not ship: Professional, Modern and Software use `var(--font-inter, "Inter")
 `var(--font-geist, "Geist")` with `Geist Mono` for labels, and Software `JetBrains Mono` inside
 code blocks.
 
+## Licenses
+
+Every shipped family is under the SIL Open Font License, Version 1.1; the full text is in
+`OFL.txt` beside its files. The copyright strings come from the `name` table of each TTF
+(ID 0), and its license string (ID 13) names the same license.
+
+| Family | Copyright |
+| --- | --- |
+| [`geist`](geist/OFL.txt) | Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) |
+| [`geist-mono`](geist-mono/OFL.txt) | Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) |
+| [`inter`](inter/OFL.txt) | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
+| [`jetbrains-mono`](jetbrains-mono/OFL.txt) | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) |
+| [`lato`](lato/OFL.txt) | Copyright (c) 2010-2011 by tyPoland Lukasz Dziedzic with Reserved Font Name "Lato". Licensed under the SIL Open Font License, Version 1.1. |
+| [`open-sans`](open-sans/OFL.txt) | Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans) |
+| [`poppins`](poppins/OFL.txt) | Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins) |
+| [`roboto`](roboto/OFL.txt) | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic) |
+
 ## What is still refused
 
 A font is delivered, never fetched. That safety rule does not change:

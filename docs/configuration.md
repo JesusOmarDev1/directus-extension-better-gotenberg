@@ -177,10 +177,8 @@ to it, and both are read on every run.
 
 **Both are checked before anything is read.** The row is parsed, `gotenberg_url` is resolved
 and `batch_size` is applied before any template or record is read. A URL the row cannot use
-is refused with `PDF_STUDIO_SETTINGS_INVALID` naming `pdf_settings.gotenberg_url`, and the
-same value is resolved again as an absolute `http`/`https` URL before it is used
-(`PDF_STUDIO_INVALID_CONFIGURATION` if that fails; a missing `pdf_settings` row is the same
-code). A selection over the effective limit is refused with `PDF_STUDIO_BATCH_TOO_LARGE` (`413` on
+is refused with `PDF_STUDIO_SETTINGS_INVALID` naming `pdf_settings.gotenberg_url`; a missing
+`pdf_settings` row is `PDF_STUDIO_INVALID_CONFIGURATION`. A selection over the effective limit is refused with `PDF_STUDIO_BATCH_TOO_LARGE` (`413` on
 the endpoint). A run refused there reads no template or record, converts nothing and returns
 nothing.
 
@@ -197,10 +195,9 @@ also carry a `stages` field (`convert-colors`, `optimize`, or both in that order
 merge request runs `merge` followed by the same tail stages. `optimize` never lowers image
 quality; converting colors is not guaranteed to shrink the file. Results keep selection
 order and the internal filenames stay zero-padded.
-The bundle holds
-no queue and no semaphore, so a second `GET /pdf-studio/document/…` request sends its own
-requests alongside the first: what the
-engine receives is the sum of the bounded runs in flight. The
+Runs in one
+API process share the conversion limit described below; several API processes each have their
+own. The
 preview route (`GET /pdf-studio/preview/…`) renders HTML locally and never calls the engine,
 so it consumes no engine capacity.
 

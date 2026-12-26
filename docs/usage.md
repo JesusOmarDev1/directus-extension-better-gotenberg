@@ -159,7 +159,8 @@ Unrecognized query parameters are ignored. A record id in the `/document/:collec
 one literal id and is never split on commas; only the `id` query parameter uses comma separation.
 
 The effective batch limit is `pdf_settings.batch_size` when set, otherwise the hard ceiling of
-100 records (`MAX_BATCH_RECORDS`); the setting can only lower that ceiling. A larger selection
+100 records (`MAX_BATCH_RECORDS`); the setting can only lower that ceiling, and installation seeds it
+as `10`. A larger selection
 returns `PDF_STUDIO_BATCH_TOO_LARGE` (413) before any template or record is read. A large list of
 IDs, especially UUIDs, can hit a proxy's URL limit first (for example, 414). Send smaller
 selections if this happens; proxy limits depend on the deployment.
@@ -231,13 +232,17 @@ Failures answer JSON in the Directus error shape:
 | Status | Codes |
 | --- | --- |
 | 400 | `PDF_STUDIO_REQUEST_INVALID` |
-| 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` |
+| 401 | `PDF_STUDIO_UNIDENTIFIED_REQUEST` (no accountability at all; see below for anonymous requests) |
 | 403 | `PDF_STUDIO_RECORD_UNREADABLE`, `PDF_STUDIO_THEME_UNAVAILABLE` |
 | 413 | `PDF_STUDIO_BATCH_TOO_LARGE` |
 | 500 | `PDF_STUDIO_TEMPLATE_INVALID`, `PDF_STUDIO_FIELD_UNAVAILABLE`, `PDF_STUDIO_REMOTE_RESOURCE`, `PDF_STUDIO_ASSET_MISSING`, `PDF_STUDIO_ASSET_INVALID`, `PDF_STUDIO_FONT_CONFLICT`, `PDF_STUDIO_INVALID_CONFIGURATION`, `PDF_STUDIO_SETTINGS_INVALID`, `PDF_STUDIO_PAYLOAD_INVALID`, `PDF_STUDIO_INTERNAL_ERROR` |
 | 502 | `PDF_STUDIO_ENGINE_FAILED` |
 | 503 | `PDF_STUDIO_NOT_READY`, `PDF_STUDIO_ENGINE_BUSY` |
 | 504 | `PDF_STUDIO_ENGINE_TIMEOUT` |
+
+A request without a token is not a 401: Directus gives it the public accountability. Unless the
+Public policy can read the assigned template, preview and document routes answer
+`PDF_STUDIO_INVALID_CONFIGURATION` (500).
 
 The theme-deletion guard's `PDF_STUDIO_THEME_IN_USE` is not an endpoint error. The pipeline's
 `PDF_STUDIO_NO_RECORDS` does not reach the endpoint: an empty selection is rejected at the HTTP

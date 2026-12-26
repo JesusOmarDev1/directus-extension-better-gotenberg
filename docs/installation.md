@@ -4,7 +4,7 @@
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
+| Directus | `^12.2.0` (tested on 12.2.0) |
 | Database | PostgreSQL only |
 | Gotenberg | 9.x, pinned |
 
@@ -28,8 +28,8 @@ interface `collection-template`) are declared under `directus:extension.entries`
 ## Install as a mounted extension
 
 This is the supported path for this cycle. `docker-compose.yml` in this repository is the
-complete host: Directus 12.2.0 (the floor of the supported `^12.2.0` range; 12.6.1 is also
-verified), PostgreSQL 16 and Gotenberg 9.
+complete host: Directus 12.2.0 (the floor of the supported `^12.2.0` range), PostgreSQL 16 and
+Gotenberg 9.13.
 
 ```sh
 npm install && npm run build
@@ -45,7 +45,9 @@ Required environment (compose refuses to start without the first three):
 | `ADMIN_PASSWORD` | First administrator password |
 | `PUBLIC_URL` | Public base URL, default `http://localhost:8055` |
 | `DIRECTUS_PORT` | Host port for Directus, default `8055` |
-| `GOTENBERG_VERSION` | Gotenberg tag, default `9` |
+| `DIRECTUS_VERSION` | Directus image tag, default `12.2.0` |
+| `GOTENBERG_VERSION` | Gotenberg tag, default `9.13` |
+| `MARKETPLACE_TRUST` | Directus Marketplace trust, default `all`; see [Install from the Marketplace](#install-from-the-marketplace) |
 | `DB_DATABASE`, `DB_USER`, `DB_PASSWORD` | PostgreSQL credentials, default `directus` |
 | `TZ` | Container time zone |
 
@@ -55,7 +57,13 @@ The Directus container mounts the build, not an image:
 volumes:
   - ./package.json:/directus/extensions/directus-extension-better-gotenberg/package.json:ro
   - ./dist:/directus/extensions/directus-extension-better-gotenberg/dist:ro
+  - ./fonts:/directus/fonts:ro
 ```
+
+The third mount delivers the [bundled fonts](../fonts/README.md): the API reads `fonts/` below
+its working directory, which is `/directus` in the official image. To keep fonts elsewhere,
+mount them there and set `PDF_STUDIO_FONTS_DIR` on the Directus service (the compose file does
+not pass it through). Without a font directory, documents are generated with no delivered fonts.
 
 The folder name under `/directus/extensions/` must be the package name. Gotenberg is reached
 service-to-service at `http://gotenberg:3000`; it is not published to the host.
@@ -74,6 +82,10 @@ while the Gotenberg URL is per-instance configuration stored in `pdf_settings`.
 `MARKETPLACE_TRUST` is **instance-wide**. It is not trust granted to this package; it is trust
 granted to every non-sandboxed extension anyone installs on that instance later. Set it
 deliberately.
+
+The compose file sets `MARKETPLACE_TRUST` to `all` unless the environment overrides it. The
+mounted install above is not a Marketplace install, so `MARKETPLACE_TRUST=sandbox docker compose
+up -d` is the stricter choice if you install nothing non-sandboxed from the Marketplace.
 
 ## Confirm the install
 
