@@ -177,6 +177,64 @@ Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
   not exist, such as `2026-02-31`.
 - A plain marker such as `{{ $due }}` still prints the value as stored.
 
+### Labels and badges
+
+For a field with choices (a dropdown, radio buttons, checkboxes), these print the text of the
+choice instead of the stored value:
+
+```html
+<p>{{label $status}}</p>
+<p>{{badge $status}}</p>
+<p>{{label $channels}}</p>
+<ul>{{#each $lines}}<li>{{badge @item.status}}</li>{{/each}}</ul>
+```
+
+With `status: 'paid'` (choice "Pagado", color `#2e7d32`), `channels: ['web', 'store']` (choices
+"Web" and "Tienda") and one line whose `status` is `'En proceso'` with no matching choice:
+
+```html
+<p>Pagado</p>
+<p><span class="pdf-badge pdf-badge--paid" style="--pdf-badge-bg:#2e7d32;--pdf-badge-fg:#ffffff">Pagado</span></p>
+<p>Web, Tienda</p>
+<ul><li><span class="pdf-badge pdf-badge--en-proceso">En proceso</span></li></ul>
+```
+
+- The argument is one field: `$path`, or `@item.path` inside a loop, through relations and
+  junctions. They work where a value prints as text, never in attributes or `<style>`. In
+  `pdf_watermark` both print the text alone.
+- Texts and colors come from the field's configuration: the choices of its interface
+  (`select-dropdown`, `select-radio`, `select-multiple-*`) and of its `labels` display.
+- A value matches a choice by its text, so `1` matches `"1"` and `true` matches `"true"`.
+  `1.50` does not match `1.5`.
+- A value with no matching choice prints as stored. So do fields without choices (such as
+  `tags`) and values inside a JSON field.
+- A list (checkboxes, tags, CSV or JSON arrays) prints every value: `label` joins them with
+  `, `, `badge` prints one badge each. `null`, an empty string and an empty list print
+  nothing.
+- A missing field is an error, and so is an object or a relation
+  (`PDF_STUDIO_FIELD_UNAVAILABLE`): name the field of the related record.
+- `{{#if}}` still compares the stored value: `$status == "paid"`, not `"Pagado"`.
+- A text written as `$t:key` is looked up in the translation strings for `pdf_language`
+  (`en-US` when empty), then in `en-US`; with neither, the stored value prints.
+- The field configuration and the translation strings are read with the requesting user's
+  permissions. What cannot be read prints the stored value, without color, and is logged.
+
+**Classes.** A badge has `pdf-badge` and `pdf-badge--<value>`: the stored value in lower case,
+keeping letters and digits of any alphabet, `_` and `-`, with every other run turned into one
+`-` and none at the ends. `En proceso` gives `pdf-badge--en-proceso` and `50%` gives
+`pdf-badge--50`. Values that reduce to the same name share the class; a value with nothing
+left (`%`) has only `pdf-badge`.
+
+**Colors.** A `labels` display background (with its foreground) wins over the interface choice
+color. Only hex colors are used; anything else, including theme variables such as
+`var(--theme--primary)`, stays neutral gray. Without a foreground the text is black or white,
+whichever reads better. Theme or template CSS restyles any badge, over the field's colors too:
+
+```css
+.pdf-badge { border-radius: 2px; }
+.pdf-badge--paid { background: #dcfce7; color: #14532d; }
+```
+
 ### Calculations
 
 A calculation goes in parentheses, as the value a helper prints, on its own, or as an operand of
@@ -263,6 +321,42 @@ Calculations are refused inside `<style>` and HTML attributes.
 A comment is preserved, and its quotes and tags are ignored. Markers inside it are still read:
 they are validated and rendered like anywhere else, with `>` escaped, so a value cannot close
 the comment.
+
+### Images
+
+A file field of the record, or one fixed file of Directus Files, can be printed as an image:
+
+```html
+{{image $photo width=200}}
+{{#each $lines}}<td>{{image @item.photo width=60 height=60 alt="Product"}}</td>{{/each}}
+{{image $product.photo}}
+{{image "b0f7f8a4-7d4e-4a2e-8a2e-1f7b3c2d4e5f" width=120}}
+```
+
+- The first argument is a field (`$photo`, `@item.photo`, through relations) or a quoted file id.
+  An empty field prints nothing; a value that is not a file is a value error, and so is a
+  missing or unreadable field.
+- `width` and `height` are CSS pixels, whole numbers from 1 to 2000, both optional. One of them
+  sets that side and keeps the proportions. Both make a box of that size that the image fits
+  inside without distortion. With neither, the image shows at its own size, at most the width of
+  its container. `alt="…"` is quoted text; without it the image is decorative.
+- The marker prints one `<img class="pdf-image">` with a `data:` source. It works in text
+  positions of the body, header and footer, never inside an HTML attribute or `<style>`, and
+  prints nothing in `pdf_watermark`.
+- The file is read with the requesting user's permissions and resized by Directus to fit inside
+  twice the box (1600 × 1600 pixels with neither side), never enlarged. The format is kept, so
+  PNG and WEBP keep transparency. A phone photo is turned upright from its EXIF data. GIF is
+  embedded as stored and prints its first frame, as does an animation in another format; so is
+  a file for which Directus stores no dimensions.
+- PNG, JPEG, GIF, WEBP and AVIF, checked against the file's signature. SVG and everything else
+  is refused.
+- Limits, counting every printed copy of the resized bytes: 4 MiB per image, 16 MiB per
+  document, 64 MiB per request. Directus by default refuses to resize a source over 6000
+  pixels on a side (`ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION`).
+- Only a marker that is actually printed reads its file: one in an untaken branch or a filtered
+  row is neither read nor an error. Each file and size is read once per request.
+- A failure is `PDF_STUDIO_ASSET_INVALID` and names the record, the column, line and column of
+  the marker. A file that does not exist and one you may not read get the same message.
 
 ### Template logo
 
@@ -495,7 +589,10 @@ A template is validated **before any record is read**, so a structural mistake c
 - an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value
   on its own, or two tests without `and` / `or`;
 - a marker with no field name (`{{ $ }}`);
-- `{{logo}}`, a format helper or a calculation inside a `<style>` element;
+- `{{logo}}`, `{{image}}`, `{{label}}`, `{{badge}}`, a format helper or a calculation inside a `<style>` element;
+- `{{label}}` or `{{badge}}` with anything but one field;
+- an unreadable image marker: a first argument that is neither a field nor a quoted file id,
+  an unknown or repeated option, or a `width` or `height` that is not a whole number from 1 to 2000;
 - an unreadable calculation: a missing space around an operator, unbalanced or too deeply nested
   parentheses, parentheses around only a field or a number (`($a)`; around a total, as in
   `(count($lines))`, they are accepted), or a total without its list;
@@ -549,8 +646,3 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 The template `@page` rule still controls page geometry; the theme CSS may not define `@page`.
 HTML comments and the template's own whitespace are preserved by the re-serialization.
 
-## Not documented in this cycle
-
-Record image markers are **not** part of the supported syntax. They are unratified in this
-cycle, so writing them here would document behavior nobody has agreed to keep. The only image marker is `{{logo}}` for the template's own optional logo; images from a
-record are not available as markers. A template can still embed literal `data:` URIs.

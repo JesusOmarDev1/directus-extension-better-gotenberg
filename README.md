@@ -203,6 +203,8 @@ This is a complete template, and the exact fixture the tests render:
 | `{{ $customer.name }}` | Nested value, same scope; longer paths follow further relations. |
 | `{{money $total "MXN"}}` | Format helpers `money`, `number`, `percent`, `date`, `datetime`; see [Format helpers](docs/template-syntax.md#format-helpers). |
 | `{{logo}}` | Optional template logo in body, header or footer text; renders empty when no logo is configured. |
+| `{{label $status}}`, `{{badge $status}}` | The text of a dropdown choice, plain or as a colored badge; see [labels and badges](docs/template-syntax.md#labels-and-badges). |
+| `{{image $photo width=200}}` | A Directus Files image of a record field, or of a quoted file id; see [images](docs/template-syntax.md#images). |
 | `{{#if $value}}shown{{else}}hidden{{/if}}` | Renders the first branch when the value is present and not empty; `{{else}}` is optional. |
 | `{{#if $status == "paid" and $total > 0}}…{{/if}}` | Compares values (`== != > >= < <=`, `and`, `or`); see [Comparisons](docs/template-syntax.md#comparisons). |
 | `{{#each $lines}}[{{ @item.product }}]{{/each}}` | Repeats the body per related item; `{{ @item.product }}` reads the current item. |
@@ -241,7 +243,7 @@ Details: [docs/configuration.md](docs/configuration.md).
 
 | Who | Path | Needs |
 | --- | --- | --- |
-| Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
+| Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo and printed images (read-only) |
 | Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only; generation needs no grant |
 | Nobody | `directus_collections` template assignment | never granted: generation reads `directus_collections.pdf_studio_template_ref` as system; only an administrator edits it |
 
@@ -263,9 +265,7 @@ exists because there is nothing to clean up. Save the downloaded file yourself.
 
 Not in this cycle:
 
-- **No record image markers.** There is no syntax for images of a record; the only image marker
-  is the template-level `{{logo}}` (a PNG or JPEG up to 512 KiB). A template can still embed a
-  literal `data:` image.
+- **No SVG images.** `{{image}}` and `{{logo}}` take raster files only.
 - **No generation history.** Nothing is stored: a download is built on request and returned.
 
 ## Documentation

@@ -33,6 +33,7 @@ const FULL_RECORD = {
 	title: 'Order',
 	notes: 'First line\nSecond <line>',
 	total: '1250.50',
+	photo: 'b0f7f8a4-7d4e-4a2e-8a2e-1f7b3c2d4e5f',
 	paid: false,
 	color: '#1f3a5f',
 	issued_at_text: '4 March 2026',
@@ -54,6 +55,7 @@ const SPARSE_RECORD = {
 	...FULL_RECORD,
 	notes: null,
 	total: null,
+	photo: null,
 	color: null,
 	issued_at_text: null,
 	issued_on: null,
@@ -117,7 +119,8 @@ async function compose(kind, source, record) {
 		readTemplateById: async () => row,
 		readLogoById: async () => ({ state: 'ok', bytes: PNG, type: 'image/png' }),
 	}, { collection: 'orders' });
-	const { watermark, ...parts } = createRecordRenderer(template, { watermark: true })(record, '1');
+	const image = () => `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`;
+	const { watermark, ...parts } = createRecordRenderer(template, { watermark: true })(record, '1', image);
 
 	return composeDocument({ ...parts, templateCss: template.css, themeCss: kind === 'theme' ? source : null });
 }

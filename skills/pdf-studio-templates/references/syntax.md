@@ -33,6 +33,24 @@ Closed list; any other name is an error. Text positions only, never in attribute
 - Language from `pdf_language`, else `en-US`. A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
 - `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
 
+## Labels and badges
+
+`label` prints the text of a dropdown's choice, `badge` the same inside
+`<span class="pdf-badge pdf-badge--<value>">` with the choice's hex color. One field, text
+positions only.
+
+```html body
+<p>{{label $title}}</p>
+<p>{{badge $tags}}</p>
+<ul>{{#each $lines}}<li>{{badge @item.product}}</li>{{/each}}</ul>
+```
+
+- Multi-value fields print every value. No matching choice, or unreadable field metadata, prints
+  the stored value. Empty prints nothing.
+- `$t:` choice texts follow `pdf_language`, then `en-US`.
+- Restyle with `.pdf-badge` and `.pdf-badge--<value>` (lower case, other characters become `-`).
+- Comparisons use the stored value, not the label.
+
 ## Conditionals
 
 ```html body
@@ -130,6 +148,14 @@ One loop may sit inside another. In the inner loop `@item` is the inner element 
 
 `@item` is not available in `{{blank}}`.
 
+## Images
+
+```html body
+<div>{{image $photo width=200 alt="Photo"}}</div>
+```
+
+A record's file field (also `@item.photo`, `$a.photo`) or a quoted file id. `width` and `height` are CSS pixels, 1 to 2000, optional; both fit the image inside that box. Empty prints nothing. PNG, JPEG, GIF, WEBP or AVIF; no SVG. The reader needs read access to the file. Not allowed in attributes or `<style>`. Limits: 4 MiB per image after resizing, 16 MiB per document, 64 MiB per request.
+
 ## Logo
 
 ```html header
@@ -180,7 +206,7 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | many-to-many | `{{#each $rel}}{{ @item.target_id.field }}{{/each}}` |
 | many-to-any | Junction rows: only their own columns; target fields are not supported |
 | second level and deeper | `$a.b.c`; guard each nullable parent |
-| file or image | Metadata only, such as `{{ $doc.filename_download }}` behind `{{#if}}`; record images are unsupported |
+| file or image | `{{image $photo width=200}}` for an image; metadata such as `{{ $doc.filename_download }}` behind `{{#if}}` |
 
 ## Rejected
 

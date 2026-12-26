@@ -92,6 +92,14 @@ vulnerability; a report that asks for a different design is a feature request.
   the bytes are embedded only as a validated `data:` URI in the fixed decorative
   `<img class="pdf-logo" … alt="">` element. The logo is validated even when the markup has no
   `{{logo}}` marker; a missing, unreadable or invalid asset fails with a localized diagnostic.
+- **Choice labels are read as the requester.** `{{label}}` and `{{badge}}` read field
+  configuration and translation strings with the request accountability. Texts are escaped, and
+  only a hex color from that configuration reaches a `style` attribute.
+- **Template images are read as the requester.** `{{image}}` reads through `AssetsService` with the
+  request's accountability, never as system; a missing and a forbidden file answer the same. Only
+  PNG, JPEG, GIF, WEBP and AVIF whose signature matches are embedded, under fixed size limits. A
+  template author chooses fixed file ids, but each reader still needs their own read access.
+  Resizing makes Directus cache the derivative in its storage, as an `/assets` request does.
 - **Nothing is written to Directus Files.** No code path creates files in `directus_files` or
   folders in `directus_folders`; every deliverable is built in memory and returned in the
   response. There is no Flow operation to configure or grant.

@@ -1,7 +1,7 @@
 import { invalidConfiguration } from '../shared/errors.ts';
 import { wording } from '../shared/i18n/index.ts';
 import { MAX_LOGO_BYTES } from '../shared/limits.ts';
-import type { DataPort } from './types.ts';
+import type { DataPort, ImageAsset } from './types.ts';
 
 /**
  * The optional template logo (S2).
@@ -23,8 +23,7 @@ export type LoadedLogo = {
 	byteLength: number;
 };
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-const JPEG_SIGNATURE = [0xff, 0xd8, 0xff] as const;
+const LOGO_TYPES: readonly string[] = ['image/png', 'image/jpeg'];
 
 const MAX_LOGO_KIB = MAX_LOGO_BYTES / 1024;
 
@@ -36,33 +35,41 @@ export async function loadLogo(
 
 	if (id === '') return null;
 
-	const asset = await data.readLogoById(id);
+	const image = inspectImage(await data.readLogoById(id), MAX_LOGO_BYTES, LOGO_TYPES);
 
-	if (asset.state === 'unreadable') {
+	if (image === 'unreadable') {
 		throw invalidConfiguration(wording('logo.unreadable'));
 	}
 
-	if (asset.state === 'too-large') {
+	if (image === 'too-large') {
 		throw invalidConfiguration(wording('logo.too_large', { maxKiB: MAX_LOGO_KIB }));
 	}
 
-	if (asset.bytes.byteLength > MAX_LOGO_BYTES) {
-		throw invalidConfiguration(wording('logo.too_large', { maxKiB: MAX_LOGO_KIB }));
-	}
+	if (image === 'invalid') throw invalidConfiguration(wording('logo.invalid'));
+	if (image === 'unsupported') throw invalidConfiguration(wording('logo.unsupported_type'));
 
-	if (asset.bytes.byteLength === 0) {
-		throw invalidConfiguration(wording('logo.invalid'));
-	}
+	return image as LoadedLogo;
+}
 
-	const contentType = normalizeContentType(asset.type);
+export type InspectedImage = { contentType: string; dataUri: string; byteLength: number };
 
-	if (contentType === null) {
-		throw invalidConfiguration(wording('logo.unsupported_type'));
-	}
+/**
+ * The checks every file that enters a document passes: the size bound, a declared type
+ * among `types`, and bytes whose signature matches it. Answers why it does not pass.
+ */
+export function inspectImage(
+	asset: ImageAsset,
+	maxBytes: number,
+	types: readonly string[],
+): InspectedImage | 'unreadable' | 'unprocessable' | 'too-large' | 'invalid' | 'unsupported' {
+	if (asset.state !== 'ok') return asset.state;
+	if (asset.bytes.byteLength > maxBytes) return 'too-large';
+	if (asset.bytes.byteLength === 0) return 'invalid';
 
-	if (!matchesSignature(contentType, asset.bytes)) {
-		throw invalidConfiguration(wording('logo.invalid'));
-	}
+	const contentType = typeof asset.type === 'string' ? (asset.type.split(';')[0]?.trim().toLowerCase() ?? '') : '';
+
+	if (!types.includes(contentType)) return 'unsupported';
+	if (!SIGNATURES[contentType]?.(asset.bytes)) return 'invalid';
 
 	return {
 		contentType,
@@ -71,32 +78,31 @@ export async function loadLogo(
 	};
 }
 
-function normalizeContentType(value: string | null | undefined): LogoContentType | null {
-	if (typeof value !== 'string') return null;
+/** `text` as bytes at `at`. */
+const holds = (bytes: Uint8Array, text: string, at = 0): boolean =>
+	[...text].every((char, index) => bytes[at + index] === char.charCodeAt(0));
 
-	const mediaType = value.split(';')[0]?.trim().toLowerCase() ?? '';
+const SIGNATURES: Record<string, (bytes: Uint8Array) => boolean> = {
+	'image/png': (bytes) => holds(bytes, '\x89PNG\r\n\x1a\n'),
+	'image/jpeg': (bytes) => holds(bytes, '\xff\xd8\xff'),
+	'image/gif': (bytes) => holds(bytes, 'GIF87a') || holds(bytes, 'GIF89a'),
+	'image/webp': (bytes) => holds(bytes, 'RIFF') && holds(bytes, 'WEBP', 8),
+	// An ISO media file whose `ftyp` box lists an AVIF brand, as major or compatible.
+	'image/avif': (bytes) => {
+		if (!holds(bytes, 'ftyp', 4)) return false;
 
-	if (mediaType === 'image/png' || mediaType === 'image/jpeg') return mediaType;
+		const end = Math.min(bytes.length, ((bytes[2] ?? 0) << 8) | (bytes[3] ?? 0));
 
-	return null;
-}
+		for (let at = 8; at < end; at += 4) if (holds(bytes, 'avif', at) || holds(bytes, 'avis', at)) return true;
 
-function matchesSignature(contentType: LogoContentType, bytes: Uint8Array): boolean {
-	const signature = contentType === 'image/png' ? PNG_SIGNATURE : JPEG_SIGNATURE;
-
-	if (bytes.length < signature.length) return false;
-
-	for (let index = 0; index < signature.length; index += 1) {
-		if (bytes[index] !== signature[index]) return false;
-	}
-
-	return true;
-}
+		return false;
+	},
+};
 
 function toBase64(bytes: Uint8Array): string {
 	let binary = '';
 
-	// A bounded logo is at most 512 KiB; chunks keep the argument list small while
+	// The input is bounded; chunks keep the argument list small while
 	// still avoiding a Node-only Buffer import in the pipeline.
 	const chunkSize = 0x8000;
 

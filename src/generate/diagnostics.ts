@@ -1,7 +1,7 @@
 import { invalidConfiguration, PdfStudioError } from '../shared/errors.ts';
 import type { Wording } from '../shared/errors.ts';
 import { wording } from '../shared/i18n/index.ts';
-import { MAX_BATCH_PDF_MIB } from '../shared/limits.ts';
+import { MAX_BATCH_PDF_MIB, MAX_DOCUMENT_IMAGE_MIB, MAX_IMAGE_MIB, MAX_RUN_IMAGE_MIB } from '../shared/limits.ts';
 
 /**
  * The generation diagnostics.
@@ -127,6 +127,29 @@ export function fontConflict(name: string, first: string, second: string): PdfSt
 /** An embedded image whose bytes are unusable or whose type is refused. */
 export function assetInvalid(detail: string): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', wording('asset.invalid', { detail }));
+}
+
+/** Why a template image cannot be embedded, naming the marker and never the file (S12). */
+export function imageRefused(
+	reason: 'unreadable' | 'unprocessable' | 'too-large' | 'invalid' | 'unsupported',
+	marker: { record: string; part: string; line: number; column: number },
+): PdfStudioError {
+	const key = reason === 'too-large' ? 'image.too_large' : reason === 'invalid' || reason === 'unsupported' ? 'image.unsupported' : `image.${reason}` as const;
+
+	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', wording(key, { ...marker, maxMiB: MAX_IMAGE_MIB }));
+}
+
+/** The images of one document are over their budget. */
+export function documentImagesTooLarge(record: string): PdfStudioError {
+	return new PdfStudioError(
+		'PDF_STUDIO_ASSET_INVALID',
+		wording('image.total.document', { record, maxMiB: MAX_DOCUMENT_IMAGE_MIB }),
+	);
+}
+
+/** The images of the whole request are over their budget. */
+export function runImagesTooLarge(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', wording('image.total.run', { maxMiB: MAX_RUN_IMAGE_MIB }));
 }
 
 /**

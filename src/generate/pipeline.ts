@@ -17,7 +17,8 @@ import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
 import { abortError, withConversionSlot, withMergeSlot } from './slots.ts';
-import { createRecordRenderer } from './record.ts';
+import { createRecordRenderer, loadChoices } from './record.ts';
+import { loadImages } from './images.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { createZip } from './zip.ts';
 import type { EngineStage, PdfSettings } from '../shared/validation.ts';
@@ -118,6 +119,15 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		? []
 		: await loadFonts(dependencies.fonts.fs, { root: dependencies.fonts.root });
 
+	const images = await loadImages(
+		renderRecord,
+		records.map((record, index) => ({ record, id: recordId(record, ids[index], index) })),
+		dependencies.data,
+		dependencies.signal,
+	);
+
+	const choices = await loadChoices(renderRecord, dependencies.data, collection, template.language);
+
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
 	const rendered = records.map((record, index) => {
@@ -133,7 +143,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			label: `record ${recordIdentifier}`,
 			title,
 			password: request.output === 'preview' ? null : password,
-			...renderRecord(record, recordIdentifier),
+			...renderRecord(record, recordIdentifier, images, choices),
 		};
 	});
 
@@ -148,6 +158,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			...rendered.flatMap((part) => [part.renderedHtml, part.headerHtml, part.footerHtml]),
 		]),
 		language: template.language,
+		badges: renderRecord.reads.badges,
 	});
 
 	const documents = rendered.map(({ label, title, watermark, password, ...body }, index) => ({

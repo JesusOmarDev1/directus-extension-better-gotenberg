@@ -43,6 +43,23 @@ const PRINT_DEFAULTS = `@page { size: A4 portrait; margin: 12mm; }
 .pdf-studio-header { top: 0; }
 .pdf-studio-footer { bottom: 0; }`;
 
+/**
+ * The default badge (S13), added to `global.css` only for a template that prints one. It is
+ * linked first and has one class of specificity, so a theme or template rule wins. The
+ * adjust property prints the background: the engine leaves backgrounds out by default.
+ */
+const BADGE_STYLE = `.pdf-badge {
+  display: inline-block;
+  padding: 0 0.6em;
+  border-radius: 1em;
+  background: var(--pdf-badge-bg, #e4e4e7);
+  color: var(--pdf-badge-fg, #18181b);
+  font-size: 0.875em;
+  line-height: 1.6;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}`;
+
 /** The page size the print defaults name: A4 portrait (S40). */
 export const DEFAULT_PAGE_SHEET = { width: 210, height: 297, margin: 12 } as const;
 
@@ -194,6 +211,8 @@ export type SharedDocumentStyles = {
 	fonts?: readonly FontFile[] | null;
 	/** A validated language tag for `<html lang>`; absent leaves the shell as it was (S29). */
 	language?: string | null;
+	/** The documents carry badges, so `global.css` styles them (S13). */
+	badges?: boolean;
 };
 
 export type DocumentBody = {
@@ -288,7 +307,7 @@ function composeSection(
 
 function buildAssets(input: SharedDocumentStyles, fonts: readonly FontFile[]): DocumentAsset[] {
 	const assets: DocumentAsset[] = [
-		{ name: GLOBAL_STYLESHEET, contentType: 'text/css', text: PRINT_DEFAULTS },
+		{ name: GLOBAL_STYLESHEET, contentType: 'text/css', text: input.badges ? `${PRINT_DEFAULTS}\n${BADGE_STYLE}` : PRINT_DEFAULTS },
 	];
 	const templateCss = asStylesheet(input.templateCss);
 	const themeCss = asStylesheet(input.themeCss);

@@ -22,6 +22,9 @@ all it may do.
   are the whole syntax; every one of them is rendered by a test, and the complete example on that
   page is byte-for-byte the `TEMPLATE` constant in [`test/render/fixture.test.js`](../../test/render/fixture.test.js).
   Adding a form means adding the test and the doc together.
+- **Images are passed in.** The renderer reads no file: `RenderOptions.image` answers the data URI
+  of each evaluated `{{image}}` marker, and `src/generate/images.ts` renders once to collect them,
+  loads them, then renders again.
 - **Escaping is not optional.** Field content prints as text; `<` and `&` never become executable
   markup.
 

@@ -90,6 +90,18 @@ const enUS = {
 		'The logo assigned in pdf_templates.logo is larger than {maxKiB} KiB. Use a PNG or JPEG logo within that size and try again.',
 	'logo.unsupported_type':
 		'pdf_templates.logo must point to a PNG or JPEG image, but the assigned file declares another type. Select a PNG or JPEG file in the template logo field.',
+	'image.unreadable':
+		'The image marker of record {record} ({part}, line {line}, column {column}) names a file that was not found or you may not read it. Select a file you can read, or ask for read access to directus_files.',
+	'image.unprocessable':
+		'Directus could not resize the image of record {record} ({part}, line {line}, column {column}). Upload a smaller copy (at most 6000 pixels a side by default) and try again.',
+	'image.too_large':
+		'The image of record {record} ({part}, line {line}, column {column}) is larger than {maxMiB} MiB after resizing. Give the marker a smaller width or height, or upload a smaller file.',
+	'image.unsupported':
+		'The file of the image marker of record {record} ({part}, line {line}, column {column}) is not a PNG, JPEG, GIF, WEBP or AVIF image. Select an image of one of those types.',
+	'image.total.document':
+		'The images of record {record} add up to more than {maxMiB} MiB. Print fewer or smaller images.',
+	'image.total.run':
+		'The images of this request add up to more than {maxMiB} MiB. Select fewer records, or print fewer or smaller images.',
 	'logo.invalid':
 		'The logo assigned in pdf_templates.logo is not a usable PNG or JPEG image. Select a valid PNG or JPEG file in the template logo field.',
 	// The engine detail is composed where the engine answer is known (status, label,
@@ -314,6 +326,18 @@ const esMX: Record<MessageKey, string> = {
 		'El logo asignado en pdf_templates.logo supera los {maxKiB} KiB. Usa un logo PNG o JPEG dentro de ese tamaño y vuelve a intentarlo.',
 	'logo.unsupported_type':
 		'pdf_templates.logo debe apuntar a una imagen PNG o JPEG, pero el archivo asignado declara otro tipo. Selecciona un archivo PNG o JPEG en el campo de logo de la plantilla.',
+	'image.unreadable':
+		'El marcador de imagen del registro {record} ({part}, línea {line}, columna {column}) nombra un archivo que no se encontró o que no puedes leer. Selecciona un archivo que puedas leer o pide acceso de lectura a directus_files.',
+	'image.unprocessable':
+		'Directus no pudo redimensionar la imagen del registro {record} ({part}, línea {line}, columna {column}). Sube una copia más pequeña (máximo 6000 píxeles por lado de forma predeterminada) y vuelve a intentarlo.',
+	'image.too_large':
+		'La imagen del registro {record} ({part}, línea {line}, columna {column}) supera los {maxMiB} MiB ya redimensionada. Da al marcador un width o height menor, o sube un archivo más pequeño.',
+	'image.unsupported':
+		'El archivo del marcador de imagen del registro {record} ({part}, línea {line}, columna {column}) no es una imagen PNG, JPEG, GIF, WEBP ni AVIF. Selecciona una imagen de uno de esos tipos.',
+	'image.total.document':
+		'Las imágenes del registro {record} suman más de {maxMiB} MiB. Imprime menos imágenes o más pequeñas.',
+	'image.total.run':
+		'Las imágenes de esta solicitud suman más de {maxMiB} MiB. Selecciona menos registros o imprime menos imágenes o más pequeñas.',
 	'logo.invalid':
 		'El logo asignado en pdf_templates.logo no es una imagen PNG o JPEG válida. Selecciona un archivo PNG o JPEG válido en el campo de logo de la plantilla.',
 	'engine.busy': 'El generador de PDF está ocupado o el documento tardó demasiado. No se generó ningún archivo. Vuelve a intentarlo en unos momentos.',
