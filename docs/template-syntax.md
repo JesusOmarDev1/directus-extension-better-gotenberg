@@ -302,6 +302,9 @@ and `$a-1` names a field called `a-1`.
 - The list is `$path`, or `@item.path` inside a loop (`{{sum(@item.lines, qty)}}`).
 - Inside the total, a bare name (`qty`, `product.price`) is a field of the row, also when it is
   called `sum` or `count`. `$path` still reads the record and `@item` the enclosing loop.
+- A total reads one list. Inside a loop, `@item.list` totals that row's list, but a calculation
+  cannot go through a list: `sum($lines, taxes.amount)` and `count $lines.taxes` are not supported.
+- There is no grand total over computed rows. Store the row's total in a field and sum that.
 - A total cannot hold another total. A total can be calculated with:
   `(sum($lines, qty) * 2)`. As a helper value or a condition operand it needs no parentheses.
 - All rows of the list are read, as for a loop. Rows that the user's permissions filter out are

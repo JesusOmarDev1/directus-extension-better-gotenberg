@@ -110,7 +110,7 @@ export async function previewDraft(draft: Draft, id: string, page: number, depen
 	const { rasterizePage } = await import('./raster.ts');
 
 	return withConversionSlot(dependencies.signal, () =>
-		rasterizePage(bytes, page).catch((error: unknown) => {
+		rasterizePage(bytes, page, { signal: dependencies.signal }).catch((error: unknown) => {
 			// Corrupt or encrypted bytes from the engine.
 			throw engineFailed(`The PDF could not be read: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}.`);
 		}),

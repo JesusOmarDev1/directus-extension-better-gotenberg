@@ -2,7 +2,7 @@ import { badgeClass, badgeColors, choiceValues } from './badge.ts';
 import type { FieldChoices } from './badge.ts';
 import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
-import { calculate } from './expression.ts';
+import { calculate, THROUGH_LIST } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { sortRows } from './sort.ts';
@@ -236,7 +236,8 @@ function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition)
 		const container = value as Record<string, unknown>;
 
 		if (!Object.hasOwn(container, segment) || container[segment] === undefined) {
-			throw unavailable(scope.block, position);
+			// A list the requester was given: saying so discloses no field.
+			throw unavailable(scope.block, position, Array.isArray(container) && !/^\d+$/.test(segment));
 		}
 
 		value = container[segment];
@@ -313,8 +314,9 @@ function printValue(value: unknown, position: TemplatePosition): string {
 	throw new TemplateError(TEMPLATE_VALUE, 'a marker cannot print a list or an object', position);
 }
 
-function unavailable(block: number | null, position: TemplatePosition): TemplateError {
-	const message = block === null ? 'field not available' : `field not available in block ${block}`;
+function unavailable(block: number | null, position: TemplatePosition, list = false): TemplateError {
+	const why = list ? `: ${THROUGH_LIST}` : '';
+	const message = block === null ? `field not available${why}` : `field not available${why} in block ${block}`;
 
 	return new TemplateError(TEMPLATE_VALUE, message, position);
 }

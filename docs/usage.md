@@ -295,8 +295,12 @@ MCP server, and an administrator assigns the template to the collection.
 characters), `css` (up to 100,000), `theme` and `language`; `preview_template` also takes `id` and
 `page`. Any other argument is refused, so a draft has no password, watermark, header, footer, logo
 or time zone (timestamps print in UTC). Without `id` the first record you can read is used, and
-without `theme` the first theme you can read; the answer names both. A draft goes through the same
-checks, limits and conversion queue as generation; the optimizer and color settings are not applied.
+without `theme` the first theme you can read; the answer names both. To preview a particular record,
+find its id with the Directus MCP server's items tool, or give an id you already have. A draft goes
+through the same checks, limits and conversion queue as generation; the optimizer and color settings
+are not applied. `validate_template` reports a collection that does not exist, or that you cannot
+read, as a problem. As in generation, CSS left open at the end (`p {`) is accepted: CSS closes it
+there.
 
 A check runs one record: a field used only in a branch or loop that record does not run is not
 checked. Without any readable record, `validate_template` checks syntax, theme and CSS only.
@@ -306,8 +310,9 @@ checked. Without any readable record, `validate_template` checks syntax, theme a
 for (`page`, default 1, one per call) into a PNG on white, so page breaks, repeated table headers
 and `@page` margin boxes are the real ones. A page past the end answers the page count. The image
 is at 108 dpi (892 × 1262 for A4), and a larger page is scaled down to at most 1.2 megapixels and
-1568 pixels on a side. Drawing a page blocks the Directus process for a moment (about 0.3 s for an
-A4 page on the development machine); PDFium is loaded only when a preview is asked for.
+1568 pixels on a side. Each page is drawn in a worker thread, so a complex drawing does not stall
+the Directus process; it is given up after 30 seconds or when the client disconnects. PDFium is
+loaded only when a preview is asked for.
 
 The server is stateless: no session and no stream, and each answer is plain JSON. It speaks the
 protocol revisions 2025-03-26 to 2026-07-28. `GET` and `DELETE` answer 405. The body limit is

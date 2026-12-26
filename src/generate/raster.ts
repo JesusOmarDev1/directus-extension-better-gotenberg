@@ -1,4 +1,5 @@
 import { promisify } from 'node:util';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { crc32, deflate } from 'node:zlib';
 
 import { PDFiumLibrary } from '@hyzyla/pdfium';
@@ -7,7 +8,8 @@ import { readPdfiumWasm } from './pdfium-wasm.ts';
 
 /**
  * One page of a PDF as a PNG, through PDFium. Only a draft preview imports this module, so
- * an instance that never previews never loads it. Rendering blocks the event loop.
+ * an instance that never previews never loads it. Drawing is synchronous and complex vector
+ * content takes seconds, so each page is drawn in a worker thread that runs this very module.
  *
  * It imports nothing of the bundle: a lazy chunk that did would move the entry out of `api.js`.
  */
@@ -25,7 +27,41 @@ export type RasterPage = {
 	png: Buffer | null;
 };
 
-export async function rasterizePage(pdf: Uint8Array, page: number): Promise<RasterPage> {
+/** A page still being drawn after this is given up. */
+const TIMEOUT_MS = 30_000;
+
+export function rasterizePage(
+	pdf: Uint8Array,
+	page: number,
+	{ signal, timeoutMs = TIMEOUT_MS }: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<RasterPage> {
+	signal?.throwIfAborted();
+
+	const worker = new Worker(new URL(import.meta.url), { workerData: { raster: { pdf, page } } });
+	let timer: NodeJS.Timeout | undefined;
+	let abort: (() => void) | undefined;
+
+	return new Promise<RasterPage>((resolve, reject) => {
+		worker.once('message', ({ pages, png, error }) => {
+			if (error === undefined) resolve({ pages, png: png === null ? null : Buffer.from(png) });
+			else reject(new Error(error));
+		});
+		worker.once('error', reject);
+		// After a message this changes nothing; without one the worker died.
+		worker.once('exit', () => reject(new Error('the drawing process stopped')));
+		timer = setTimeout(() => reject(new Error(`the page was not drawn within ${timeoutMs / 1000} seconds`)), timeoutMs);
+		abort = () => reject(signal!.reason);
+		signal?.addEventListener('abort', abort, { once: true });
+	}).finally(() => {
+		clearTimeout(timer);
+		signal?.removeEventListener('abort', abort!);
+
+		// Ends the thread, also in the middle of a drawing, and frees PDFium's heap.
+		return worker.terminate();
+	});
+}
+
+async function drawPage(pdf: Uint8Array, page: number): Promise<RasterPage> {
 	// A new instance per call: a WebAssembly heap grows and never shrinks.
 	const library = await PDFiumLibrary.init({ wasmBinary: await readPdfiumWasm() });
 	let bitmap: { width: number; height: number; data: Uint8Array };
@@ -91,4 +127,13 @@ function chunk(type: string, data: Buffer): Buffer {
 	out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
 
 	return out;
+}
+
+if (!isMainThread && workerData?.raster) {
+	const { pdf, page } = workerData.raster as { pdf: Uint8Array; page: number };
+
+	drawPage(pdf, page).then(
+		(result) => parentPort!.postMessage(result),
+		(error: unknown) => parentPort!.postMessage({ error: error instanceof Error ? error.message : 'unknown error' }),
+	);
 }

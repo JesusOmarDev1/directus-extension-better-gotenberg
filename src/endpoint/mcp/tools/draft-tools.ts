@@ -56,7 +56,9 @@ export const validateTemplateTool: McpTool = {
 	async run(args, context) {
 		const { draft, chosen } = await draftOf(args, context);
 		const record = await context.data.firstRecordId(draft.collection);
-		const problems = await checkDraft(draft, record, context);
+		// Absent and unreadable answer alike; without this, no record would read as merely empty.
+		const unknown = (await context.data.describeFields(draft.collection)) === null ? [requestInvalid('request.invalid.mcp_collection')] : [];
+		const problems = [...unknown, ...(await checkDraft(draft, record, context))];
 
 		if (problems.length > 0) return problemsAnswer(problems, context);
 
@@ -71,10 +73,11 @@ export const previewTemplate: McpTool = {
 	title: 'Preview a draft template',
 	description:
 		'Renders an unsaved template with one real record: one page of the real PDF as an image, and its page ' +
-		'count. Saves nothing.',
+		'count. To choose the record, find its id with the Directus MCP server\'s items tool, or use an id the ' +
+		'user gives; without id the first record you can read is used. Saves nothing.',
 	input: {
 		...DRAFT_INPUT,
-		id: id('Record id. Default: the first record you can read.'),
+		id: id('Record id, from the Directus MCP items tool or the user. Default: the first record you can read.'),
 		page: { type: 'integer', minimum: 1, maximum: 100, description: 'Which page to show, one image per call. Default 1.' },
 	},
 	required: ['collection', 'body'],

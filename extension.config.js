@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { readSkill } from './src/endpoint/mcp/skill-read.ts';
+import { noticesPlugin } from './src/licenses/notices.ts';
 
 const require = createRequire(import.meta.url);
 // css-tree's ESM entry (lib/index.js) reads its data files through createRequire, which
@@ -12,6 +13,8 @@ const cssTreeBundle = require.resolve('css-tree/dist/csstree.esm');
 
 export default {
 	plugins: [
+		// The licences of everything bundled travel with the package.
+		noticesPlugin(),
 		{
 			// The published package carries no `skills/` folder: the text template_guide answers
 			// is inlined here, into the chunk of the module that reads it when unbuilt.
@@ -40,10 +43,6 @@ export default {
 				const source = readFileSync(require.resolve('@hyzyla/pdfium/pdfium.wasm'));
 
 				this.emitFile({ type: 'asset', fileName: 'api-chunks/pdfium.wasm', source });
-				// The wasm is third party code whose licenses travel with the binary.
-				const notices = path.join(path.dirname(require.resolve('@hyzyla/pdfium/pdfium.wasm')), '../THIRD_PARTY_NOTICES.md');
-
-				this.emitFile({ type: 'asset', fileName: 'api-chunks/pdfium-notices.md', source: readFileSync(notices) });
 			},
 		},
 		{

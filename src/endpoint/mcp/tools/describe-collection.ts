@@ -15,6 +15,9 @@ const MONEY = /price|total|amount|cost|balance|tax|fee|salary|discount/i;
 const RATE = /rate|percent|pct/i;
 const DECIMALS = ['decimal', 'float'];
 
+/** A field that obviously holds a record's currency code. */
+const CURRENCY = /^currency(_code)?$/i;
+
 /** One block of the answer: the fields of one collection behind one path. */
 type Section = {
 	title: string;
@@ -108,9 +111,12 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 		// A relation inside a relation is not expanded.
 		const cut = index === 0 ? [] : section.fields.filter(({ relation }) => relation && relation.collection !== 'directus_files');
 		const shown = section.fields.filter((field) => !cut.includes(field));
+		// The currency of the row, else of the record.
+		const own = currencyOf(section.fields, section.prefix);
+		const currency = own ?? currencyOf(fields, '$');
 		const lines = shown
 			.slice(0, MAX_FIELDS)
-			.flatMap((field) => markers(field, section.prefix, choices.get([...section.path, ...field.name.split('.')].join('.')), index === 0));
+			.flatMap((field) => markers(field, section.prefix, choices.get([...section.path, ...field.name.split('.')].join('.')), index === 0, currency));
 
 		if (shown.length > MAX_FIELDS) lines.push(`(cut: ${shown.length - MAX_FIELDS} more fields)`);
 
@@ -132,7 +138,8 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 		return [`## ${section.title}`, ...body].join('\n');
 	});
 	let answer = `Fields of ${collection} that you can read. Inside {{#each}} use @item; loops nest one level. ` +
-		'Set the currency in money. Guard a to-one relation with {{#if}} as shown.';
+		'Guard a to-one relation with {{#if}} as shown. Amounts are shown with number: use {{money field "CODE"}} ' +
+		'only when you know the currency is always that code.';
 
 	for (const [index, block] of [...blocks, ...notes].entries()) {
 		if (index > 0 && answer.length + block.length > MAX_CHARS) {
@@ -167,7 +174,13 @@ async function translations(data: DataPort, collection: string, field: FieldInfo
 	}
 }
 
-function markers(field: FieldInfo, prefix: string, choices: FieldChoices | undefined, root: boolean): string[] {
+function currencyOf(fields: FieldInfo[], prefix: string): string | undefined {
+	const field = fields.find((each) => CURRENCY.test(each.name) && each.type === 'string');
+
+	return field && `{{ ${prefix}${field.name} }}`;
+}
+
+function markers(field: FieldInfo, prefix: string, choices: FieldChoices | undefined, root: boolean, currency: string | undefined): string[] {
 	const { name, type, relation, special } = field;
 	const path = `${prefix}${name}`;
 
@@ -199,9 +212,10 @@ function markers(field: FieldInfo, prefix: string, choices: FieldChoices | undef
 	const decimal = DECIMALS.includes(type);
 
 	if (!field.primary && !/_id$/.test(name) && (decimal || type === 'integer' || type === 'bigInteger')) {
-		if (decimal && MONEY.test(name) && !RATE.test(name)) return [`{{money ${path} "USD"}}`];
+		const number = `{{number ${path} ${decimal ? Math.min(field.scale ?? 2, 20) : 0}}}`;
+		const money = decimal && MONEY.test(name) && !RATE.test(name);
 
-		return [`{{number ${path} ${decimal ? Math.min(field.scale ?? 2, 20) : 0}}}`];
+		return [money && currency ? `${number} ${currency}` : number];
 	}
 
 	if (type === 'json' || type === 'csv') return [`{{ ${path}.property }} (${type}; or {{#each ${path}}} when it is a list)`];

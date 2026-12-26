@@ -13,7 +13,9 @@ const VERSION = '0.1.0';
 const INSTRUCTIONS =
 	'PDF Studio helps you author the PDF templates of this Directus instance: inspect what exists and check drafts. ' +
 	'Work in this order: 1) template_guide (read "overview", then "syntax"); 2) describe_collection for the fields ' +
-	'(list_templates for the themes); 3) validate_template until OK; 4) preview_template and look at the image; ' +
+	'(list_templates for the themes); 3) validate_template until OK; 4) preview_template and look at the image ' +
+	"(choose a record that exercises the template: find its id with the Directus MCP server's items tool, or use one " +
+	'the user gives; without id the first readable record is used); ' +
 	'5) show the human the result and get an explicit OK; 6) save with the Directus MCP server; 7) ask an ' +
 	'administrator to assign the template to the collection. ' +
 	'It never saves, creates, changes or deletes anything. To save a template or theme, use the Directus MCP server ' +

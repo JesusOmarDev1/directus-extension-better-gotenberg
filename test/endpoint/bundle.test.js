@@ -34,6 +34,17 @@ test('S8: the built API bundle loads without unresolved relative requires', asyn
 		const loaded = await import(pathToFileURL(output).href);
 		assert.equal(loaded.default?.id, 'pdf-studio', 'the endpoint entry registers without a module load error');
 		assert.equal(typeof loaded.default?.handler, 'function', 'the endpoint keeps its handler');
+
+		const notices = await readFile(join(directory, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+
+		for (const name of [
+			'@hyzyla/pdfium', '@modelcontextprotocol/server', '@opentelemetry/api', 'zod', 'valibot', 'parse5', 'entities',
+			'css-tree', 'mdn-data', 'source-map-js', 'bignumber.js', 'ajv', 'ajv-formats', 'fast-uri', 'content-type',
+		]) assert.match(notices, new RegExp(`^## ${name}@\\d`, 'm'), name);
+
+		// PDFium's own notices are part of the file, with the licence they point to.
+		assert.ok(notices.includes('The FreeType Project LICENSE'));
+		assert.doesNotMatch(notices, /\(LICENSE\.md\)/);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

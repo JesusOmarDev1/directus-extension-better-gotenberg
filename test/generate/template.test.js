@@ -314,7 +314,7 @@ test('S8: a template syntax error keeps its line and column', async () => {
 			const error = inLocale(raised, locale);
 
 			assert.equal(error.code, 'PDF_STUDIO_TEMPLATE_INVALID');
-			assert.ok(error.message.endsWith(`pdf_templates.footer_html: unknown marker ${position}`), error.message);
+			assert.ok(error.message.endsWith(`pdf_templates.footer_html: unknown marker "nope" ${position}`), error.message);
 			return true;
 		});
 	}

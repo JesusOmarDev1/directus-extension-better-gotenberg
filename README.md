@@ -373,3 +373,8 @@ scaffolds a new bundle entry. The Playwright suite covers native collection sett
 `PDF_STUDIO_E2E_DISPOSABLE=1`; see [the disposable host steps](docs/development.md#disposable-e2e-host). `PDF_STUDIO_E2E_GOTENBERG_URL` overrides the
 `http://gotenberg:3000` value used only when a fresh host has no `pdf_settings` row yet. See
 [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Third-party code
+
+The published build includes other packages' code; their licences are in
+`dist/THIRD-PARTY-NOTICES.md`, written by the build.

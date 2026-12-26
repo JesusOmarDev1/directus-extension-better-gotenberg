@@ -276,7 +276,7 @@ test('S5: describe_collection gives copyable markers by type, choices and relati
 	assert.equal(isError, false, text);
 
 	for (const marker of [
-		'{{ $number }}', '{{money $total "USD"}}', '{{date $placed_on}}', '{{datetime $created_at}}',
+		'{{ $number }}', '{{number $total 2}}', '{{date $placed_on}}', '{{datetime $created_at}}',
 		'{{badge $status}}', 'paid=Paid (#00aa00)', 'draft=Draft',
 		'{{#if $customer}}', '{{ $customer.name }}',
 		'{{#each $lines}}', '{{ @item.name }}', '{{number @item.qty 0}}', '{{/each}}',
@@ -466,4 +466,45 @@ test('S8: previews share the conversion slots and stop when the client disconnec
 	await tool('preview_template', draft('x'), { engine: slow, onSend: (listeners) => setTimeout(() => listeners.close(), 25) });
 	assert.equal(slow.calls[0].signal.aborted, true);
 	assert.equal(slow.calls.length, 1);
+});
+
+test('S5: money fields never suggest a currency; an obvious currency field is offered', async () => {
+	const plain = await tool('describe_collection', { collection: 'orders' });
+
+	assert.doesNotMatch(plain.text, /USD|\$currency/);
+	assert.match(plain.text, /money.*only.*currency/i);
+
+	FIELDS.orders.currency = 'string';
+	ALLOWED.orders.push('currency');
+	SCHEMA.collections.orders.fields.currency = { type: 'string', special: [] };
+
+	try {
+		const { text } = await tool('describe_collection', { collection: 'orders' });
+
+		assert.ok(text.includes('{{number $total 2}} {{ $currency }}'), text);
+	} finally {
+		delete FIELDS.orders.currency;
+		delete SCHEMA.collections.orders.fields.currency;
+		ALLOWED.orders.pop();
+	}
+});
+
+test('S7: validate_template refuses a collection that is absent or unreadable, alike', async () => {
+	const unreadable = await tool('validate_template', { collection: 'vaults', body: 'x', theme: 3 });
+	const absent = await tool('validate_template', { collection: 'nothing', body: 'x', theme: 3 });
+
+	assert.equal(unreadable.isError, true);
+	assert.match(unreadable.text, /PDF_STUDIO_REQUEST_INVALID/);
+	assert.equal(unreadable.text, absent.text);
+
+	const empty = await tool('validate_template', draft('x'), { host: fakeHost({ records: [] }) });
+
+	assert.equal(empty.isError, false, empty.text);
+	assert.match(empty.text, /NOT checked/);
+});
+
+test('S8: the instructions and the preview say how to choose a record', async () => {
+	for (const file of ['server.ts', 'tools/draft-tools.ts']) {
+		assert.match(await readFile(new URL(`../../src/endpoint/mcp/${file}`, import.meta.url), 'utf8'), /Directus MCP server\\?'s items tool/, file);
+	}
 });
