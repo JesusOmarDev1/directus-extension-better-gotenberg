@@ -3,7 +3,7 @@ import { defineEndpoint } from '@directus/extensions-sdk';
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
 import { renderThumbnail } from '../generate/thumbnail.ts';
-import { endpointDataPort } from './data.ts';
+import { createAccountableDataPort } from '../generate/accountable.ts';
 import { requestInvalid, unidentifiedRequest } from './diagnostics.ts';
 import {
 	PREVIEW_CONTENT_POLICY,
@@ -45,7 +45,7 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * exceptions: `pdf_settings` and the collection's template assignment key
  * (`directus_collections.meta.pdf_studio_template`) are read as system, because
  * requiring editors to read either would break this path; the assignment lookup returns
- * the assigned template id alone (see `./data.ts`).
+ * the assigned template id alone (see `../generate/accountable.ts`).
  *
  * Nothing is persisted: there is no Files port in this path, the deliverable is built
  * in memory and written once, and a failure answers a neutral JSON body instead of
@@ -111,15 +111,15 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	 * without one reads as the system user (S7).
 	 *
 	 * The two exceptions are `pdf_settings` and the collection's template assignment
-	 * key, which `endpointDataPort` reads as system configuration; the assignment read
-	 * returns only the assigned template id; see `./data.ts`.
+	 * key, which `createAccountableDataPort` reads as system configuration; the assignment read
+	 * returns only the assigned template id; see `../generate/accountable.ts`.
 	 */
 	const dataFor = (request: RequestLike, locale?: string | null): DataPort => {
 		const accountability = request.accountability;
 
 		if (accountability === null || accountability === undefined) throw unidentifiedRequest(locale);
 
-		return endpointDataPort(
+		return createAccountableDataPort(
 			{ services: context.services, database: context.database, getSchema: (options) => context.getSchema(options) },
 			accountability,
 		);

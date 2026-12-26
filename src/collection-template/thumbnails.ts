@@ -60,6 +60,9 @@ export function createThumbnailStore(
 			const status = (error as { response?: { status?: number } } | null)?.response?.status;
 
 			set(id, { status: status === undefined || DOWN_STATUSES.has(status) ? 'down' : 'failed' });
+		} finally {
+			// A released id may already be tracking a newer request.
+			if (inFlight.get(id) === controller) inFlight.delete(id);
 		}
 	}
 

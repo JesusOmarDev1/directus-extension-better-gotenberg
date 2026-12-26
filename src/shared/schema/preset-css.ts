@@ -16,6 +16,8 @@
  * `src/generate/document.ts`.
  */
 
+import { maskCssCommentsAndStrings, pageAtRuleEnd } from '../page-rule.ts';
+
 /** Elements a preset may style, each optionally narrowed by a pseudo-class. */
 const ALLOWED_ELEMENT =
 	/^(?:body|h[1-6]|p|strong|em|table|thead|tbody|th|td|tr|pre|code|ol|ul|li|blockquote|hr|a|figure|figcaption|img)(?::[a-z-]+(?:\([^)]*\))?)*$/i;
@@ -44,7 +46,7 @@ export function presetCssViolations(css: string): string[] {
 	const violations: string[] = [];
 
 	if (IMPORTANT.test(masked)) violations.push('the seed uses !important');
-	if (containsPageAtRule(masked)) violations.push('the seed defines @page');
+	if (pageAtRuleEnd(masked) !== null) violations.push('the seed defines @page');
 
 	for (const compound of selectorCompounds(masked)) {
 		if (ROOT.test(compound) || ALLOWED_ELEMENT.test(compound) || ALLOWED_CLASS.test(compound)) continue;
@@ -93,77 +95,4 @@ function selectorCompounds(css: string): string[] {
 	}
 
 	return compounds;
-}
-
-/**
- * Copied from `src/generate/document.ts`, which is where a requester-facing theme hits the
- * same rule. `src/shared/` may not import `src/generate/` (`.agents/architecture.md`), and
- * the algorithm is small enough to keep two copies: the guard masks comments and strings
- * and decodes CSS escapes, so `@p\61 ge` is caught while `/* @page *\/` is not a false
- * positive. Keep the two in step.
- */
-function containsPageAtRule(css: string): boolean {
-	const identifiers = maskCssCommentsAndStrings(css).matchAll(/@((?:\\[0-9a-f]{1,6}\s?|\\[^\r\n]|[-_a-z0-9])+)/gi);
-
-	for (const [, identifier] of identifiers) {
-		const decoded = (identifier ?? '').replace(
-			/\\([0-9a-f]{1,6})\s?|\\([^\r\n])/gi,
-			(_match, hexadecimal: string | undefined, escaped: string | undefined) =>
-				hexadecimal === undefined ? escaped ?? '' : String.fromCodePoint(Number.parseInt(hexadecimal, 16)),
-		);
-
-		if (decoded.toLowerCase() === 'page') return true;
-	}
-
-	return false;
-}
-
-function maskCssCommentsAndStrings(css: string): string {
-	let masked = '';
-	let quote: '"' | "'" | null = null;
-
-	for (let index = 0; index < css.length; index += 1) {
-		const current = css[index] ?? '';
-		const next = css[index + 1] ?? '';
-
-		if (quote !== null) {
-			masked += ' ';
-
-			if (current === '\\') {
-				masked += next === '' ? '' : ' ';
-				index += 1;
-			} else if (current === quote) {
-				quote = null;
-			}
-
-			continue;
-		}
-
-		if (current === '/' && next === '*') {
-			masked += '  ';
-			index += 1;
-
-			while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) {
-				masked += ' ';
-				index += 1;
-			}
-
-			if (index + 1 < css.length) {
-				masked += '  ';
-				index += 1;
-			}
-
-			continue;
-		}
-
-		if (current === '"' || current === "'") {
-			quote = current;
-			masked += ' ';
-			continue;
-		}
-
-		masked += current;
-	}
-
-	return masked;
 }

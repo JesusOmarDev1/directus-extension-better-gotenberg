@@ -1,10 +1,11 @@
 <template>
-	<details v-if="visible" ref="sectionRoot" class="pdf-collection-sidebar">
-		<summary>
-			<svg class="pdf-section-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z"/></svg>
-			<span class="pdf-section-title">{{ ui('layout.pdf.title') }}</span>
-			<svg class="pdf-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
-		</summary>
+	<sidebar-detail
+		v-if="visible"
+		id="pdf-studio"
+		class="pdf-collection-sidebar"
+		icon="picture_as_pdf"
+		:title="ui('layout.pdf.title')"
+	>
 		<div class="pdf-section-body" :aria-busy="busy !== null">
 			<p v-if="unavailableHint" class="pdf-hint" role="status">{{ unavailableHint }}</p>
 			<v-button v-if="unavailableHint && admin" class="pdf-action" full-width secondary :to="configurationLink">
@@ -133,22 +134,20 @@
 		</div>
 				</details>
 			</div>
-	</details>
+	</sidebar-detail>
 </template>
 
 <script lang="ts">
-import { useApi, useCollection, useExtensions, useStores } from '@directus/extensions-sdk';
+import { useApi, useExtensions } from '@directus/extensions-sdk';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { resolveLocale, t } from '../shared/i18n/index.ts';
-import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
+import type { MessageKey } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
-import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from '../shared/collection-actions.ts';
+import { useStudioContext } from '../shared/studio-context.ts';
 import FailureState from '../shared/failure-state.vue';
-import { collectionConfigurationPath, isAdminUser, readApiFailure } from '../shared/failure.ts';
-import type { ApiFailure, FailureStores } from '../shared/failure.ts';
+import { readApiFailure } from '../shared/failure.ts';
+import type { ApiFailure } from '../shared/failure.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
 import { notifyToast } from '../interface/actions.ts';
-import type { StoresLike } from '../interface/actions.ts';
 import {
 	AdvancedSettingsError,
 	advancedPassesSummary,
@@ -191,11 +190,9 @@ export default defineComponent({
 	},
 	setup(props) {
 		const api = useApi();
-		const stores = useStores() as unknown as StoresLike;
 		const instanceId = `pdf-studio-sidebar-${useId().replace(/:/g, '-')}`;
-		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
-		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
-		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
+		const { stores, locale, ui, actionsAvailable, unavailableHint, admin, configurationLink, templateId, withRefreshAdvisory } =
+			useStudioContext(() => (typeof props.collection === 'string' ? props.collection : ''));
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
 		const failure = ref<ApiFailure | null>(null);
@@ -215,8 +212,6 @@ export default defineComponent({
 		const advancedSaved = ref(false);
 		let advancedToken = 0;
 		const advancedLoadedOnce = ref(false);
-		const sectionRoot = ref<HTMLDetailsElement | null>(null);
-		let sidebarObserver: MutationObserver | null = null;
 
 		// The sidebar extension reuses the tabular layout id to join the native sidebar.
 		// Keep the native layout config and hide the duplicate extension entry (S43).
@@ -229,20 +224,6 @@ export default defineComponent({
 		}
 
 		const visible = computed(() => typeof props.collection === 'string' && props.collection !== '' && !props.collection.startsWith('directus_'));
-		// The collection's own metadata decides whether the download actions are offered (S3);
-		// the store is reactive, so a saved toggle or assignment applies without reopening the
-		// section. The section itself stays visible because it also hosts the advanced settings.
-		const { info: collectionInfo } = useCollection(computed(() => (typeof props.collection === 'string' ? props.collection : '')));
-		const actionState = computed(() => collectionActionState(collectionInfo.value?.meta));
-		const actionsAvailable = computed(() => actionState.value === 'enabled');
-		const unavailableHint = computed(() => {
-			const key = collectionActionHintKey(actionState.value);
-
-			return key === null ? '' : ui(key);
-		});
-		const admin = computed(() => isAdminUser(stores as FailureStores));
-		const configurationLink = computed(() => collectionConfigurationPath(String(props.collection)));
-		const templateId = computed(() => (collectionInfo.value?.meta as Record<string, string | number> | null | undefined)?.[COLLECTION_TEMPLATE_FIELD] ?? null);
 		const selectedIds = computed(() =>
 			(Array.isArray(props.selection) ? props.selection : [])
 				.map((key) => String(key).trim())
@@ -369,50 +350,17 @@ export default defineComponent({
 					: await extractApiErrorMessage(cause);
 				// A refused write answers with the API's own text, which names internal tables (S18).
 				const base = (status === 403 ? null : serverMessage) ?? ui('layout.pdf.advanced.save_failed');
-				advancedError.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				advancedError.value = withRefreshAdvisory(base, status);
 			} finally {
 				advancedPending.value = false;
 			}
 		}
-
-		/** Closes our sections the way the native sidebar closes its accordion on collapse (S44). */
-		function closeSidebarSections(): void {
-			const root = sectionRoot.value;
-
-			if (!root) return;
-
-			root.open = false;
-			const advanced = root.querySelector<HTMLDetailsElement>('details.pdf-advanced');
-
-			if (advanced) advanced.open = false;
-		}
-
-		function observeSidebarCollapse(): void {
-			sidebarObserver?.disconnect();
-			sidebarObserver = null;
-
-			const panel = sectionRoot.value?.closest('.main-split');
-
-			if (!panel) return;
-
-			if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
-
-			sidebarObserver = new MutationObserver(() => {
-				if (panel.classList.contains('sp-collapsed')) closeSidebarSections();
-			});
-			sidebarObserver.observe(panel, { attributes: true, attributeFilter: ['class'] });
-		}
-
-		watch(sectionRoot, observeSidebarCollapse, { flush: 'post' });
-		onMounted(observeSidebarCollapse);
 
 		onBeforeUnmount(() => {
 			runRequestId += 1;
 			runController?.abort();
 			advancedToken += 1;
 			busy.value = null;
-			sidebarObserver?.disconnect();
-			sidebarObserver = null;
 		});
 
 		function canRun(output: CollectionDocumentOutput): boolean {
@@ -457,7 +405,7 @@ export default defineComponent({
 				failedOutput.value = output;
 				failedIds.value = ids;
 				const base = serverMessage ?? ui('layout.pdf.failed');
-				error.value = status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				error.value = withRefreshAdvisory(base, status);
 				notifyToast(stores, 'PDF Studio', error.value, 'error');
 			} finally {
 				if (requestId === runRequestId) busy.value = null;
@@ -503,7 +451,6 @@ export default defineComponent({
 			advancedSaveAllowed,
 			saveAdvanced,
 			onAdvancedToggle,
-			sectionRoot,
 		};
 	},
 });
@@ -516,7 +463,6 @@ export default defineComponent({
 	--pdf-line: color-mix(in srgb, var(--theme--foreground, #18202a) 30%, transparent);
 	--pdf-radius: var(--theme--border-radius, 6px);
 	--pdf-primary: var(--theme--primary, #6644ff);
-	border-block: var(--theme--sidebar--section--border-width, 1px) solid var(--theme--sidebar--section--border-color, var(--theme--border-color, #e4e7ec));
 	color: var(--theme--foreground, #18202a);
 	font-size: 0.875rem;
 }
@@ -530,10 +476,8 @@ summary {
 	align-items: center;
 	gap: 0.75rem;
 	min-height: 3rem;
-	padding-inline: var(--sidebar-section-content-padding, 1.25rem);
 	cursor: pointer;
 	list-style: none;
-	color: var(--theme--sidebar--section--toggle--foreground, var(--theme--foreground, #18202a));
 	font-weight: 600;
 }
 
@@ -545,11 +489,6 @@ summary::-webkit-details-marker {
 	inline-size: 1.25rem;
 	block-size: 1.25rem;
 	flex: 0 0 auto;
-}
-
-.pdf-section-title {
-	flex: 1;
-	font-size: 0.875rem;
 }
 
 .pdf-section-chevron,
@@ -569,7 +508,6 @@ details[open] > summary > .pdf-passes-chevron {
 	display: flex;
 	flex-direction: column;
 	gap: 0.625rem;
-	padding: 0.25rem 1.25rem 1.25rem;
 }
 
 .pdf-status {
@@ -620,8 +558,26 @@ summary:focus-visible {
 
 .pdf-advanced summary {
 	min-height: 3rem;
-	padding-inline: 0;
 	gap: 0.5rem;
+}
+
+/* The nested header takes the colors of the native section triggers, hover included. */
+.pdf-advanced > summary {
+	color: var(--theme--sidebar--section--toggle--foreground);
+	transition: color var(--fast, 125ms) var(--transition, ease);
+}
+
+/* The chevron is an icon, so the subdued token fills its shape and never colors text (S18). */
+.pdf-advanced > summary .pdf-section-chevron path {
+	fill: var(--theme--foreground-subdued);
+}
+
+.pdf-advanced > summary:hover {
+	color: var(--theme--sidebar--section--toggle--foreground-hover);
+}
+
+.pdf-advanced > summary:hover .pdf-section-chevron path {
+	fill: var(--theme--sidebar--section--toggle--foreground-hover);
 }
 
 .pdf-advanced-heading {
@@ -648,7 +604,7 @@ summary:focus-visible {
 }
 
 .pdf-advanced .pdf-section-body {
-	padding: 0.25rem 0 0;
+	padding-block-start: 0.25rem;
 }
 
 .pdf-advanced-group {
@@ -720,27 +676,6 @@ summary:focus-visible {
 .pdf-save-state {
 	color: var(--pdf-muted);
 	font-weight: 600;
-}
-
-/*
- * Directus collapses the right sidebar to a 54px icon strip by adding `.sp-collapsed`
- * to the layout's `.main-split`. Native sections close and hide their whole body there;
- * ours are app-rendered `<details>`, so the script closes them and these fallback rules
- * hide the body, title and chevron and center the icon on the strip (S41, S44).
- */
-.main-split.sp-collapsed .pdf-section-title,
-.main-split.sp-collapsed .pdf-collection-sidebar > summary .pdf-section-chevron {
-	display: none;
-}
-
-.main-split.sp-collapsed .pdf-collection-sidebar .pdf-section-body {
-	display: none;
-}
-
-.main-split.sp-collapsed .pdf-collection-sidebar > summary {
-	justify-content: center;
-	gap: 0;
-	padding-inline: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

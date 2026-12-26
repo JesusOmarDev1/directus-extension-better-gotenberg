@@ -1,8 +1,8 @@
 # Business rules
 
 The product rules below are what this bundle is. A refactor may change how they are implemented;
-it may not change what they promise. Each one is pinned by a test or by an explicit decision in
-the feature document's log.
+it may not change what they promise. Each one is pinned by a test or described in
+`docs/`.
 
 ## Template resolution: assigned to a collection, never guessed
 

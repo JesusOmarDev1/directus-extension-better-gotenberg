@@ -1,5 +1,6 @@
 import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './diagnostics.ts';
 import { assertStylesheetSafe, sanitizeHtmlFragment, stylesheetDefinesPageRule } from './document-security.ts';
+import { maskCssCommentsAndStrings, pageAtRuleEnd } from '../shared/page-rule.ts';
 import { FONTS_STYLESHEET, fontsStylesheet } from './fonts.ts';
 import type { ReferenceValidator } from './document-security.ts';
 import type { FontFile } from './fonts.ts';
@@ -108,23 +109,16 @@ export function pageSheetFromCss(templateCss: string | null | undefined): PageSh
 	return sheet;
 }
 
-/**
- * The block of the first at-rule whose name mentions `page`, or `null`. Each character is
- * scanned a bounded number of times: a single pattern over the whole rule backtracks
- * exponentially on a long at-rule name (S2).
- */
+/** The block of the first `@page` rule in masked CSS, or `null`. Linear on any input (S2). */
 function pageRuleBody(css: string): string | null {
-	for (const atRule of css.matchAll(/@(?:\\[^\r\n]|[-_a-z0-9])*/gi)) {
-		if (!atRule[0].toLowerCase().includes('page')) continue;
+	const end = pageAtRuleEnd(css);
 
-		// A later rule cannot have braces this one lacks, so the first answer is final.
-		const open = css.indexOf('{', atRule.index + atRule[0].length);
-		const close = open < 0 ? -1 : css.indexOf('}', open + 1);
+	if (end === null) return null;
 
-		return close < 0 ? null : css.slice(open + 1, close);
-	}
+	const open = css.indexOf('{', end);
+	const close = open < 0 ? -1 : css.indexOf('}', open + 1);
 
-	return null;
+	return close < 0 ? null : css.slice(open + 1, close);
 }
 
 /** The viewer CSS that lays one page sheet out on a neutral canvas (S40, S44). */
@@ -318,56 +312,6 @@ function buildAssets(input: SharedDocumentStyles, fonts: readonly FontFile[]): D
 	}
 
 	return assets;
-}
-
-function maskCssCommentsAndStrings(css: string): string {
-	let masked = '';
-	let quote: '"' | "'" | null = null;
-
-	for (let index = 0; index < css.length; index += 1) {
-		const current = css[index] ?? '';
-		const next = css[index + 1] ?? '';
-
-		if (quote !== null) {
-			masked += ' ';
-
-			if (current === '\\') {
-				masked += next === '' ? '' : ' ';
-				index += 1;
-			} else if (current === quote) {
-				quote = null;
-			}
-
-			continue;
-		}
-
-		if (current === '/' && next === '*') {
-			masked += '  ';
-			index += 1;
-
-			while (index + 1 < css.length && !(css[index] === '*' && css[index + 1] === '/')) {
-				masked += ' ';
-				index += 1;
-			}
-
-			if (index + 1 < css.length) {
-				masked += '  ';
-				index += 1;
-			}
-
-			continue;
-		}
-
-		if (current === '"' || current === "'") {
-			quote = current;
-			masked += ' ';
-			continue;
-		}
-
-		masked += current;
-	}
-
-	return masked;
 }
 
 function asStylesheet(value: string | null | undefined): string | null {

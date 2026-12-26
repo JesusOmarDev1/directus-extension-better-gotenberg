@@ -2,7 +2,9 @@ import { isList } from '../shared/passes.ts';
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { suggestedFilename } from '../interface/actions.ts';
+import { suggestedFilename, triggerDownload } from '../interface/actions.ts';
+
+export { triggerDownload };
 
 /**
  * The sidebar extension reuses the tabular layout id to join the native sidebar.
@@ -120,19 +122,6 @@ export async function requestCollectionDocument(
 		blob: response.data,
 		filename: suggestedFilename(response.headers?.['content-disposition'] ?? null),
 	};
-}
-
-/** Gives the browser a native download for an object URL and releases it afterwards. */
-export function triggerDownload(blob: Blob, filename: string): void {
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-
-	link.href = url;
-	link.download = filename;
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const COLOR_MODES = ['color', 'gray', 'cmyk', 'rgb'] as const;

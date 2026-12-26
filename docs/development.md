@@ -1,0 +1,210 @@
+# Development
+
+Setup and orientation for developers. The contribution workflow, verification gates, commit
+style, theme presets and PDF.js packaging are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Requirements
+
+| Tool | Why |
+| --- | --- |
+| Node.js 26 | What the repository is developed with (`.tools-versions.toml` pins 26.13.1). |
+| npm | The only lockfile is `package-lock.json`. |
+| Docker with Compose | Only to run a local host and the E2E suite. |
+
+`package.json` declares no `engines`. The tests import `src/*.ts` directly and rely on Node's
+built-in type stripping (on by default from Node 22.18). On Node 22, `npm test`
+(`node --test test/`) does not run the directory; pass the test files explicitly, as noted in
+`.tools-versions.toml`.
+
+## From clone to a running host
+
+```sh
+npm install
+npm test
+npm run build        # dist/app.js, dist/api.js
+```
+
+Create a `.env` file (git-ignored) with the three variables Compose requires, using your own
+values:
+
+| Variable | Value |
+| --- | --- |
+| `SECRET` | output of `openssl rand -hex 32` |
+| `ADMIN_EMAIL` | an address on a normal domain, such as `admin@example.com` |
+| `ADMIN_PASSWORD` | your choice |
+
+```sh
+docker compose up -d
+docker compose logs -f directus   # wait for "[pdf-studio] schema ready"
+```
+
+Open `http://localhost:8055`, create a template in `pdf_templates` with a theme, then enable PDF
+Studio on a collection and assign it ([Configuration](configuration.md#enable-pdf-studio-for-a-collection)).
+Optional variables and mounts are in [Installation](installation.md).
+
+## Development loop
+
+- `npm run dev` rebuilds `dist/` on change, unminified. Compose mounts `dist/`, so run
+  `docker compose restart directus` to load a rebuild. On Windows the watcher also needs
+  `CHOKIDAR_USEPOLLING=true` on the Directus service, which the compose file does not set.
+- `npm run link -- <directus-extensions-folder>` symlinks the bundle into a Directus instance
+  that runs outside Compose.
+- One test file: `node --test test/render/fixture.test.js`.
+- Server diagnostics start with `[pdf-studio]` and go to the Directus API log
+  (`docker compose logs directus`).
+
+## Architecture
+
+| Path | Role |
+| --- | --- |
+| `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion. |
+| `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. |
+| `src/generate/` | Template and theme loading, pipeline, document composition, Gotenberg, ZIP, naming. |
+| `src/render/` | Template syntax engine; no I/O. |
+| `src/interface/`, `src/layout/`, `src/collection-template/` | Studio entries. |
+| `src/shared/` | Schema definition, i18n, validation, limits, error codes, readiness. |
+
+Boundary rules are in [.agents/rules/architecture.md](../.agents/rules/architecture.md).
+
+```mermaid
+flowchart TD
+  subgraph Startup
+    H[hook: app.after] --> S[initialize schema] --> R[readiness gate]
+  end
+  UI[interface and layout] -->|HTTP| E[endpoint /pdf-studio]
+  CT[collection-template selector] -->|thumbnail| E
+  CT -->|saves assignment| D[(Directus)]
+  E -->|checks first| R
+  E -->|document, thumbnail| P[generate]
+  E -->|preview| L
+  P --> L[load template and theme] --> RE[render]
+  RE --> DOC[compose document and safety checks]
+  DOC -->|PDF or screenshot| G[Gotenberg]
+  DOC -->|preview| HTML[HTML response]
+  L --> D
+  P -->|records| D
+```
+
+A document request: the endpoint checks readiness, reads settings and applies the batch limit,
+loads the assigned template and theme, reads the records with the caller's permissions, renders
+and composes every document, then converts them and returns a PDF or ZIP. A preview skips
+settings and Gotenberg. Studio entries read collection metadata only to decide whether to offer
+their actions.
+
+## HTTP routes and limits
+
+| Route | Parameters | Response |
+| --- | --- | --- |
+| `GET /pdf-studio/preview/:collection/:id` | `template` | HTML |
+| `GET /pdf-studio/thumbnail/:id` | `:id` is a positive integer template id | JPEG with `ETag` |
+| `GET /pdf-studio/document/:collection/:id` | `template`, `output` | PDF |
+| `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `output` | PDF or ZIP |
+
+`output` is `zip` (default) or `merged`. `template` may only repeat the assigned id. The
+`Directus-Locale` header selects `en-US` (default) or `es-MX`. Details and errors are in
+[Usage](usage.md). The fixed limits are in `src/shared/limits.ts`:
+
+| Limit | Value |
+| --- | --- |
+| Records per request | 100 (`pdf_settings.batch_size` can only lower it) |
+| Conversions in flight per run / per process | 4 / 6, with 32 queued |
+| Thumbnails: concurrent / queued / cached / timeout | 2 / 32 / 100 / 15 s |
+| Engine timeout ceiling | 3600 s |
+| Converted PDFs held for a multi-record run | 128 MiB |
+| Template logo | 512 KiB |
+
+Each engine PDF response is also capped at 64 MiB.
+
+## Data model created at startup
+
+Defined in `src/shared/schema/definition.ts`; initialization adds what is missing and writes
+nothing when it finds a conflict.
+
+| Collection | Contents |
+| --- | --- |
+| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
+| `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
+| `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer |
+| `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template` |
+
+The three owned collections also get `id`, audit and `sort` fields. Field labels and notes are
+seeded in `directus_translations` for `es-MX` and `en-US`.
+
+## Configuration
+
+- Runtime settings: the [`pdf_settings` singleton](configuration.md#pdf_settings-singleton).
+- Compose variables: [Installation](installation.md#install-as-a-mounted-extension).
+- `PDF_STUDIO_FONTS_DIR`: font directory, default `fonts/` below the API working directory. The
+  compose file does not pass it through.
+- `PDF_STUDIO_E2E_*`: E2E suite only, see below.
+
+## Document safety rules
+
+Implemented in `src/generate/document.ts` and `src/generate/document-security.ts`; do not relax
+them.
+
+- `<script>` elements and inline `on*` handlers are removed.
+- Embedded documents and foreign content (such as `<iframe>`, `<object>`, `<embed>`, `<svg>`) are
+  refused.
+- References that would make the engine fetch something are refused.
+- Images in `data:` URIs are validated; PNG, JPEG, GIF, WEBP and AVIF only. The template logo is
+  PNG or JPEG.
+- A theme cannot define `@page`.
+- Field values are escaped.
+- The HTML preview is sent with a Content Security Policy that allows no scripts or forms.
+
+The full statement is in [SECURITY.md](../SECURITY.md#documented-security-properties).
+
+## Disposable E2E host
+
+The suite changes settings, collections, users and rows. Never point it at an instance anyone
+depends on. These steps use their own Compose project (`pdf-studio-e2e`), so its volumes are
+separate from your development host, and port 8066, the suite's default. POSIX shell:
+
+```sh
+npm install
+npm run build
+npx playwright install chromium    # once per machine
+
+export SECRET=$(openssl rand -hex 32)
+export ADMIN_EMAIL=admin@example.com        # not a .test address
+export ADMIN_PASSWORD='choose-a-password'
+export DIRECTUS_PORT=8066 PUBLIC_URL=http://localhost:8066
+docker compose -p pdf-studio-e2e up -d
+docker compose -p pdf-studio-e2e logs -f directus   # wait for "schema ready", then Ctrl+C
+
+export PDF_STUDIO_E2E_URL=http://127.0.0.1:8066
+export PDF_STUDIO_E2E_EMAIL=$ADMIN_EMAIL
+export PDF_STUDIO_E2E_PASSWORD=$ADMIN_PASSWORD
+PDF_STUDIO_E2E_DISPOSABLE=1 npm run test:e2e
+
+docker compose -p pdf-studio-e2e down -v   # deletes this project's volumes
+```
+
+## Extending
+
+**Language.** Add the locale to `SUPPORTED_LOCALES` and its catalog to `CATALOGS` in
+`src/shared/i18n/translate.ts`, write the catalog with every key in `messages.ts`, and add the
+field labels and notes in `src/shared/schema/definition.ts`. Update the tests in `test/i18n/`,
+which pin the locale list.
+
+**Error code.** Touch each of these:
+
+1. `PDF_STUDIO_CODES` in `src/shared/errors.ts`.
+2. A factory, next to its callers' other factories (`src/shared/errors.ts`,
+   `src/generate/diagnostics.ts` or `src/endpoint/diagnostics.ts`).
+3. `STATUS_BY_CODE` in `src/endpoint/handler.ts`.
+4. The message key in both catalogs, `src/shared/i18n/messages.ts`.
+5. `src/shared/failure.ts`, which decides what Studio offers for the code.
+6. The tables in [Troubleshooting](troubleshooting.md#error-codes) and [Usage](usage.md#failures).
+7. Tests for the code, status and both messages.
+
+**Theme preset.** See [Adding a theme preset](../CONTRIBUTING.md#adding-a-theme-preset).
+
+**Font.** See [fonts/README.md](../fonts/README.md).
+
+## Releases and versioning
+
+The version is `0.1.0` in `package.json`. There is no release process: no changelog, release
+script, CI workflow or git tag, and nothing is published to npm or the Marketplace. `files` in
+`package.json` limits a package to `dist`.

@@ -2,6 +2,9 @@
 
 ## Setup
 
+Requirements, running a local host, architecture and the disposable E2E host are in
+[docs/development.md](docs/development.md).
+
 ```sh
 npm install          # npm, not pnpm: no pnpm lockfile ships
 node --test test/    # the suite: node:test, no runner dependency
@@ -61,11 +64,10 @@ with no `pdf_settings` row the suite creates the minimal row using `PDF_STUDIO_E
 
 ## Adding a feature
 
-Test-first, and the spec comes before both:
+Test-first. The behavior of record is `src/`, `test/` and `docs/`:
 
-1. **Specify.** Add or amend the spec in `odd/tasks/pdf-studio-bundle.md` — a new `S<n>`
-   under `## Specs`, a task under `## Tasks` — before writing code. If you are implementing a
-   spec that already exists, leave it alone.
+1. **Specify.** State the rule, including exact messages and examples, in the issue or pull
+   request before writing code.
 2. **Red.** Add the behavior-level test that states the rule and watch it fail for the reason you
    expect. Assert the observable effect: the returned document, the error code, the status, the
    exact message, and that a rejected input left stored data and counters untouched.
@@ -74,8 +76,8 @@ Test-first, and the spec comes before both:
 5. **Document.** Update `README.md` or the page under `docs/` that describes the behavior, the
    error table in `docs/troubleshooting.md` when a code is added, and the interface field
    options or Studio copy whose surface changed.
-6. **Log.** Append an `L<n>` entry to `odd/tasks/pdf-studio-bundle.md` with the decision, the
-   RED and GREEN evidence (commands and counts), and anything you could not verify.
+6. **Record.** In the commit message or pull request, give the decision, the RED and GREEN
+   evidence (commands and counts) and anything you could not verify.
 
 ## Adding a theme preset
 

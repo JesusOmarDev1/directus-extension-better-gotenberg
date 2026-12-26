@@ -8,11 +8,16 @@ const STUCK_RENDER_MS = 10_000;
  */
 export function createRenderQueue(stallMs = STUCK_RENDER_MS) {
 	let tail: Promise<void> = Promise.resolve();
+	const unsettled = new Set<Promise<void>>();
 
 	return {
 		add(work: () => Promise<void>): Promise<void> {
 			const previous = tail;
 			const run = previous.then(work);
+			const settled = (): void => { unsettled.delete(run); };
+
+			unsettled.add(run);
+			run.then(settled, settled);
 
 			tail = previous.then(() => new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, stallMs);
@@ -26,7 +31,7 @@ export function createRenderQueue(stallMs = STUCK_RENDER_MS) {
 
 			return run;
 		},
-		/** Resolves once nothing holds the queue. */
-		idle: (): Promise<void> => tail,
+		/** Resolves once every added render settled, including one the queue stopped waiting for. */
+		idle: async (): Promise<void> => { await Promise.allSettled([...unsettled]); },
 	};
 }

@@ -10,6 +10,13 @@ import {
 } from '../../src/shared/collection-actions.ts';
 import { t } from '../../src/shared/i18n/index.ts';
 
+/** A component's source plus the composable it shares with the other surface. */
+async function withStudioContext(component) {
+	const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+	return (await read(component)) + (await read('../../src/shared/studio-context.ts'));
+}
+
 test('S3: the shared rule offers the actions only for an enabled collection with a valid template assignment', () => {
 	assert.equal(COLLECTION_ENABLED_FIELD, 'pdf_studio_enabled');
 	assert.equal(COLLECTION_TEMPLATE_FIELD, 'pdf_studio_template');
@@ -52,7 +59,7 @@ test('S3: each withheld state carries its own localized explanation and the enab
 });
 
 test('S3: the item interface reads the collection metadata reactively and disables both actions with an explanation', async () => {
-	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const component = await withStudioContext('../../src/interface/interface.vue');
 
 	assert.match(component, /\buseCollection\b/, 'the host collections metadata is read through useCollection');
 	assert.match(component, /collectionInfo\.value\?\.meta|\bcollectionInfo\b/, 'the collection meta object is the source of the rule');

@@ -23,6 +23,7 @@
 			<div class="dialog-bar">
 				<v-button
 					v-if="compactLayout"
+					ref="railToggle"
 					class="rail-toggle"
 					icon
 					small
@@ -91,7 +92,7 @@
 				</v-button>
 			</div>
 			<div class="preview-body">
-				<nav v-if="hasDocument" ref="previewRail" class="preview-rail" :hidden="compactLayout && !railOpen" :aria-label="ui('interface.thumbnails')">
+				<nav v-if="hasDocument" ref="previewRail" :id="railId" class="preview-rail" :hidden="compactLayout && !railOpen" :aria-label="ui('interface.thumbnails')">
 					<button
 						v-for="page in pages"
 						:key="`thumb-${page}`"
@@ -320,8 +321,8 @@
 </template>
 
 <script lang="ts">
-import { useApi, useCollection, useStores } from '@directus/extensions-sdk';
-import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { useApi } from '@directus/extensions-sdk';
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch, watchEffect } from 'vue';
 import {
 	clampPage,
 	computePreviewScale,
@@ -329,6 +330,9 @@ import {
 	ItemActionError,
 	nextRotation,
 	canOpenInTab,
+	clickDownload,
+	focusRail,
+	markRailToggle,
 	notifyToast,
 	PREVIEW_MAX_ZOOM,
 	PREVIEW_MIN_ZOOM,
@@ -340,17 +344,17 @@ import {
 	requestItemDocument,
 	stepPreviewZoom,
 	suggestedFilename,
+	triggerDownload,
 } from './actions.ts';
 import './pdf-text-layer.css';
 import FailureState from '../shared/failure-state.vue';
-import { collectionConfigurationPath, isAdminUser, readApiFailure } from '../shared/failure.ts';
-import type { ApiFailure, FailureStores } from '../shared/failure.ts';
+import { readApiFailure } from '../shared/failure.ts';
+import type { ApiFailure } from '../shared/failure.ts';
 import { findMatches, highlightMatches, readSearchPages } from './search.ts';
 import type { SearchMatch, TextItem } from './search.ts';
-import { resolveLocale, t } from '../shared/i18n/index.ts';
-import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
-import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from '../shared/collection-actions.ts';
-import type { ApiClient, ItemAction, PreviewFitMode, PreviewRotation, StoresLike } from './actions.ts';
+import type { MessageKey } from '../shared/i18n/index.ts';
+import { useStudioContext } from '../shared/studio-context.ts';
+import type { ApiClient, ItemAction, PreviewFitMode, PreviewRotation } from './actions.ts';
 import type { PdfPageSize, PdfRenderer } from './pdf-renderer.ts';
 
 type PdfPreviewEngine = PdfRenderer;
@@ -383,10 +387,8 @@ export default defineComponent({
 	},
 	setup(props) {
 		const api = useApi();
-		const stores = useStores() as unknown as StoresLike;
-		const documentLanguage = typeof document === 'undefined' ? null : document.documentElement.lang;
-		const locale = resolveLocale(documentLanguage || (typeof navigator === 'undefined' ? null : navigator.language));
-		const ui = (key: MessageKey, params?: MessageParams): string => t(locale, key, params);
+		const { stores, locale, ui, actionsAvailable, unavailableHint, admin, configurationLink, templateId, withRefreshAdvisory } =
+			useStudioContext(() => props.collection);
 		const loading = ref(false);
 		const status = ref('');
 		const error = ref('');
@@ -409,6 +411,9 @@ export default defineComponent({
 		const stageBox = ref({ width: 0, height: 0 });
 		const pageSizes = ref<PdfPageSize[]>([]);
 		const railOpen = ref(false);
+		const railToggle = ref<{ $el: HTMLElement } | null>(null);
+		const railId = `pdf-studio-rail-${useId().replace(/:/g, '-')}`;
+		watchEffect(() => markRailToggle(railToggle.value?.$el, railOpen.value, railId), { flush: 'post' });
 		const findBar = ref<HTMLElement | null>(null);
 		const searchOpen = ref(false);
 		const searchQuery = ref('');
@@ -423,19 +428,6 @@ export default defineComponent({
 		/** Set while the stage still has to scroll to the current match, painted or not. */
 		let revealPending = false;
 		const ready = computed(() => isReadyForRecordActions(props.collection, props.primaryKey));
-		// The collection's own metadata decides whether the actions are offered (S3). The store
-		// is reactive, so a saved toggle or assignment applies without reloading Studio.
-		const { info: collectionInfo } = useCollection(computed(() => props.collection));
-		const actionState = computed(() => collectionActionState(collectionInfo.value?.meta));
-		const actionsAvailable = computed(() => actionState.value === 'enabled');
-		const unavailableHint = computed(() => {
-			const key = collectionActionHintKey(actionState.value);
-
-			return key === null ? '' : ui(key);
-		});
-		const admin = computed(() => isAdminUser(stores as FailureStores));
-		const configurationLink = computed(() => collectionConfigurationPath(props.collection));
-		const templateId = computed(() => (collectionInfo.value?.meta as Record<string, string | number> | null | undefined)?.[COLLECTION_TEMPLATE_FIELD] ?? null);
 		const dialogTitle = ui('interface.dialog_preview_title');
 		/** True while the viewport uses the compact layout, matching the CSS media query (S3, S12). */
 		const compactQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -1130,23 +1122,13 @@ export default defineComponent({
 			void run('preview');
 		}
 
-		function triggerDownload(url: string, filename: string): void {
-			const link = document.createElement('a');
-			link.href = url;
-			link.download = filename;
-			document.body.appendChild(link);
-			link.click();
-			link.remove();
-		}
-
-		/** Downloads the same blob the dialog is previewing, under the endpoint's filename. */
 		function downloadPreview(): void {
 			const url = previewUrl.value;
 			if (url === '' || !actionsAvailable.value) return;
 
 			const filename = previewFilename.value;
 			notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename }), 'success');
-			triggerDownload(url, filename);
+			clickDownload(url, filename);
 		}
 
 		function handleWindowResize(): void {
@@ -1186,7 +1168,8 @@ export default defineComponent({
 			const engine = pdfEngine;
 			pdfEngine = null;
 			if (!engine) return;
-			try { await engine.destroy(); } catch { /* Best effort: the dialog is closing. */ }
+			// Not awaited: teardown waits for a stalled render, which must not hold the next preview.
+			void engine.destroy().catch(() => { /* Best effort: the dialog is closing. */ });
 		}
 
 		/** Native dialog close (button, Escape or `close()`): release the renderer and blob URL. */
@@ -1219,11 +1202,15 @@ export default defineComponent({
 			if (!compactLayout.value) return;
 
 			railOpen.value = !railOpen.value;
-			if (railOpen.value) void nextTick(() => refreshThumbs());
+			void nextTick(() => {
+				if (railOpen.value) refreshThumbs();
+				focusRail(railOpen.value, railToggle.value?.$el, previewRail.value);
+			});
 		}
 
 		function closeRail(): void {
 			railOpen.value = false;
+			void nextTick(() => focusRail(false, railToggle.value?.$el, previewRail.value));
 		}
 
 		/** A layout switch never leaves the narrow rail open or remembered. */
@@ -1328,7 +1315,6 @@ export default defineComponent({
 				const result = await requestItemDocument(api as unknown as ApiClient, {
 					collection: props.collection,
 					id: String(props.primaryKey),
-					action: 'download',
 					locale,
 					signal: controller.signal,
 				});
@@ -1339,9 +1325,7 @@ export default defineComponent({
 				} else {
 					const filename = filenameToast(result);
 					notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename }), 'success');
-					const objectUrl = URL.createObjectURL(result.response?.data as Blob);
-					triggerDownload(objectUrl, filename);
-					window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+					triggerDownload(result.response?.data as Blob, filename);;
 				}
 			} catch (cause) {
 				if (requestId !== actionRequestId) return;
@@ -1378,7 +1362,7 @@ export default defineComponent({
 					: ui('interface.download_failed');
 				const base = cause.serverMessage ?? fallback;
 
-				return cause.status === 404 ? `${base} ${ui('interface.refresh_advisory')}` : base;
+				return withRefreshAdvisory(base, cause.status);
 			}
 
 			return ui('interface.generic_failed');
@@ -1404,6 +1388,8 @@ export default defineComponent({
 			dialogTitle,
 			compactLayout,
 			railOpen,
+			railToggle,
+			railId,
 			findBar,
 			searchOpen,
 			searchQuery,
