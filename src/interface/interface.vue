@@ -102,6 +102,7 @@
 					<span class="visually-hidden">{{ ui('interface.close_preview') }}</span>
 				</v-button>
 			</div>
+			<p v-if="passesWarning" class="preview-warning" role="status">{{ ui('interface.passes_unreadable') }}</p>
 			<div class="preview-body">
 				<nav v-if="hasDocument" ref="previewRail" :id="railId" class="preview-rail" :hidden="compactLayout && !railOpen" :aria-label="ui('interface.thumbnails')">
 					<button
@@ -334,7 +335,7 @@
 <script lang="ts">
 import { useApi } from '@directus/extensions-sdk';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, toRefs, useId, watch, watchEffect } from 'vue';
-import { clickDownload, suggestedFilename, triggerDownload } from '../shared/http/download.ts';
+import { clickDownload, passesUnreadable, suggestedFilename, triggerDownload } from '../shared/http/download.ts';
 import { notifyToast } from '../shared/notify.ts';
 import { useStudioLanguage } from '../shared/studio-language.ts';
 import {
@@ -395,6 +396,8 @@ export default defineComponent({
 		);
 		watch(() => [templateId.value, actionsAvailable.value], resetLanguages);
 		const downloading = ref(false);
+		/** Kept inside the dialog too: its modal layer covers the app's toasts. */
+		const passesWarning = ref(false);
 		const loading = ref(false);
 		const status = ref('');
 		const error = ref('');
@@ -895,6 +898,7 @@ export default defineComponent({
 			status.value = action === 'preview' ? ui('interface.preview_generating') : ui('interface.generating_pdf');
 			if (action === 'download') notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 			if (action === 'preview') {
+				passesWarning.value = false;
 				void loadLanguages();
 				// The dialog opens before the request finishes: the skeleton is the loading state (S6).
 				await viewer.open();
@@ -913,8 +917,10 @@ export default defineComponent({
 					language: language.value,
 				});
 				if (!current.isCurrent()) return;
+				if (passesUnreadable(result.response)) notifyToast(stores, 'PDF Studio', ui('interface.passes_unreadable'), 'warning');
 
 				if (action === 'preview') {
+					passesWarning.value = passesUnreadable(result.response);
 					const isProtected = result.response?.headers?.['x-pdf-studio-protected'] === 'true';
 					await viewer.show(result.response?.data as Blob, filenameToast(result), isProtected);
 				} else {
@@ -970,6 +976,7 @@ export default defineComponent({
 			language,
 			languageItems,
 			downloading,
+			passesWarning,
 			changeLanguage,
 			error,
 			previewUrl,
@@ -1070,6 +1077,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 .dialog-bar :deep(button.button), .dialog-bar :deep(a.button) { flex: 0 0 auto; min-block-size: 2.25rem; min-inline-size: 2.25rem; }
 
 .preview-body { position: relative; flex: 1 1 auto; display: flex; min-block-size: 0; min-inline-size: 0; }
+.actions .preview-warning { flex: none; margin: 0; padding: 0.5rem 1rem; border-block-end: 1px solid var(--theme--warning, #ffa439); background: color-mix(in srgb, var(--theme--warning, #ffa439) 15%, var(--theme--background, #fff)); font-size: 0.875rem; }
 /* The wrapper does not scroll: the dock and the loading and error cards stay over the visible stage. */
 .preview-stage-wrap { position: relative; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }
 

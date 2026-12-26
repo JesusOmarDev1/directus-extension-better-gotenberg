@@ -1271,3 +1271,18 @@ test('S17: a merge cancelled while waiting sends no request and holds no place',
 	await releaseAll(engine, runs);
 	assert.equal(engine.state.merges, 3);
 });
+
+test('S19: unreadable passes mark the result only when the optimizer runs, for one PDF, merged and ZIP', async () => {
+	const records = [{ id: 'r1', title: 'Uno' }, { id: 'r2', title: 'Dos' }];
+	const run = async (overrides, ids, output) => {
+		const { data, http } = deps({ config: { settings: settings(overrides), records } });
+
+		return generate({ collection: 'invoices', ids, output }, { data, http });
+	};
+
+	for (const [ids, output] of [[['r1'], null], [['r1'], 'preview'], [['r1', 'r2'], 'merged'], [['r1', 'r2'], 'zip']]) {
+		assert.equal((await run({ optimize: true, unreadable_passes: true }, ids, output)).unreadablePasses, true, String(output));
+		assert.equal('unreadablePasses' in await run({ optimize: false, unreadable_passes: true }, ids, output), false, String(output));
+		assert.equal('unreadablePasses' in await run({ optimize: true }, ids, output), false, String(output));
+	}
+});

@@ -1,4 +1,4 @@
-import { narrowedPasses } from '../shared/passes.ts';
+import { narrowedPasses, unreadablePasses } from '../shared/passes.ts';
 import { DEFAULT_IMAGE_PIXELS, IMAGE_DENSITY, MAX_IMAGE_BYTES, MAX_LOGO_BYTES } from '../shared/limits.ts';
 import { collectionTemplateId } from '../shared/template-assignment.ts';
 import type { Choice, FieldChoices, TemplateReads } from '../render/index.ts';
@@ -187,6 +187,8 @@ export function createDataPort(context: DataContext): DataPort {
 				color_mode: text(record.color_mode) as SettingsRow['color_mode'],
 				optimize: booleanOrNull(record.optimize),
 				optimize_passes: narrowedPasses(record.optimize_passes),
+				// Narrowing turns an unreadable value into null, so that fact is kept beside it.
+				...(unreadablePasses(record.optimize_passes) && { unreadable_passes: true as const }),
 			};
 		},
 

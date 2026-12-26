@@ -47,6 +47,11 @@ export async function requestDownload(
 	}
 }
 
+/** Whether the server ran every optimizer pass because the stored ones could not be read. */
+export function passesUnreadable(response: ApiResponse): boolean {
+	return response.headers?.['x-pdf-studio-warning'] === 'optimize-passes-unreadable';
+}
+
 export function suggestedFilename(disposition: string | null): string {
 	if (!disposition) return 'document.pdf';
 

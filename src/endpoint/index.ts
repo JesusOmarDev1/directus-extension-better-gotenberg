@@ -185,7 +185,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
-			send(response, result);
+			send(response, result, log);
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
@@ -220,7 +220,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
-			send(response, result);
+			send(response, result, log);
 		} catch (error) {
 			if (controller.signal.aborted || isDestroyed(response)) return;
 
@@ -265,7 +265,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
  * the end, with an explicit `Content-Length`: a truncated response is a transport
  * error for the caller instead of a document that looks complete.
  */
-function send(response: Response, result: GenerateResult): void {
+function send(response: Response, result: GenerateResult, log: (message: string) => void): void {
 	if (isDestroyed(response)) return;
 
 	const body = Buffer.from(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
@@ -276,6 +276,11 @@ function send(response: Response, result: GenerateResult): void {
 	response.setHeader('Content-Disposition', contentDisposition(result.filename));
 	// Tells the Studio dialog that its unencrypted copy is not the file to hand out.
 	if (result.protected) response.setHeader('X-PDF-Studio-Protected', 'true');
+	// A fixed token, never the stored value: Studio words the warning itself.
+	if (result.unreadablePasses) {
+		response.setHeader('X-PDF-Studio-Warning', 'optimize-passes-unreadable');
+		log('[pdf-studio] the stored optimize_passes cannot be read; all optimization passes ran');
+	}
 	response.setHeader('X-Content-Type-Options', 'nosniff');
 	response.setHeader('Cache-Control', 'no-store');
 	response.end(body);

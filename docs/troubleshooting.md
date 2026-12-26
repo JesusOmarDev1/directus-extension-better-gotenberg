@@ -148,6 +148,19 @@ a cached app extension: hard-refresh Studio (`Ctrl+Shift+R`, or `Cmd+Shift+R` on
 again. On a mounted build, restart the Directus container first so the served app extensions
 bundle is regenerated from the new `dist/`.
 
+## The Studio warns about the optimization passes
+
+"The saved optimization passes could not be read" means `pdf_settings.optimize_passes` holds
+something that is not a list of names, an object or empty, for example a text written through the
+API or SQL. The PDF is generated normally with all five passes. An administrator fixes it by
+changing the passes in the sidebar's **PDF settings** and saving, or by saving the checkboxes in
+the **PDF Settings** singleton. The log holds one `[pdf-studio]` line per affected request. Nothing
+warns while `optimize` is off.
+
+The preview, preview download and sidebar downloads read this from the
+[`X-PDF-Studio-Warning` header](usage.md#warning-header). A Studio served from another origin than
+the API only sees it when Directus exposes it (`CORS_EXPOSED_HEADERS`); the PDF is unaffected.
+
 ## The preview dialog and the HTML preview route
 
 The Studio **Preview** dialog renders the generated PDF through the same engine path as

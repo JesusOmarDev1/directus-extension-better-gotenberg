@@ -44,6 +44,15 @@ export function activePasses(value: unknown): OptimizePass[] {
 }
 
 /**
+ * True for a stored value that is none of a list, the earlier object or empty: the case
+ * `activePasses` answers with every pass without anyone having asked for that. A list with
+ * unknown names, or an object with non-boolean flags, keeps its own meaning.
+ */
+export function unreadablePasses(value: unknown): boolean {
+	return value !== null && value !== undefined && !isList(value) && !isRecord(value);
+}
+
+/**
  * The list that replaces an empty or old-shape stored value, or `null` to leave the value
  * as it is: already a list, or holding something a rewrite would lose.
  */

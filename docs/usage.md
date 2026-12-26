@@ -252,6 +252,14 @@ script in a template would not load there, and composition already refuses it.
 
 Nothing on this path is persisted: there is no Files write, and a failed request sends no bytes.
 
+### Warning header
+
+A `/document/…` answer carries `X-PDF-Studio-Warning: optimize-passes-unreadable` when `optimize`
+is on and the stored `optimize_passes` could not be read, so all five passes ran. The status and the
+body are those of a normal answer, and the stored value is never sent. Cross-origin browser code can
+read the header only if Directus lists it in `CORS_EXPOSED_HEADERS`. See
+[troubleshooting](troubleshooting.md#the-studio-warns-about-the-optimization-passes).
+
 ## Filenames
 
 A single-record PDF keeps the readable record suffix (`{prefix}{title}.pdf`, falling back through

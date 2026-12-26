@@ -56,6 +56,8 @@ export type SettingsRow = {
 	optimize?: boolean | null;
 	/** The optimizer's five lossless passes; absent passes mean true (S33). */
 	optimize_passes?: OptimizePasses | string[] | null;
+	/** Set when the stored passes could not be read, so every pass runs (S19). */
+	unreadable_passes?: true;
 };
 
 /** A Directus translations field a template reads through, as the schema describes it. */
@@ -156,4 +158,6 @@ export type GenerateResult = {
 	count: number;
 	/** Set when the template names a password field. */
 	protected?: true;
+	/** Set when the optimizer ran every pass because the stored passes could not be read. */
+	unreadablePasses?: true;
 };

@@ -99,6 +99,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
 	const quality = qualityStages(settings);
+	// Only a run that optimizes reads the passes, so only that run reports them.
+	const warned = settings.optimize === true && row.unreadable_passes === true ? { unreadablePasses: true as const } : {};
 	const prefix = settings.filename_prefix;
 	const override = request.filenameSuffix;
 
@@ -235,6 +237,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			contentType: 'application/pdf',
 			count: 1,
 			...guarded,
+			...warned,
 		};
 	}
 
@@ -254,12 +257,14 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			filename,
 			contentType: 'application/pdf',
 			count: files.length,
+			...warned,
 		};
 	}
 
 	return {
 		bytes: createZip(files),
 		...guarded,
+		...warned,
 		filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/zip' }),
 		contentType: 'application/zip',
 		count: files.length,
