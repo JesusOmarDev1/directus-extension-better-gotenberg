@@ -62,6 +62,20 @@ test('S3: a block cannot open or close a <style> element', () => {
 	assert.doesNotThrow(() => validateTemplate('<style>{{#if $c}}p{}{{/if}}</style>{{#if $c}}<style></style>{{/if}}'));
 });
 
+test('S3: deeply nested brackets are checked in one pass', () => {
+	const value = '('.repeat(200_000) + ')'.repeat(200_000);
+	const started = performance.now();
+
+	assert.equal(css('<style>.a{x:{{ $c }}}</style>', value), `<style>.a{x:${value}}</style>`);
+	assert.ok(performance.now() - started < 2_000, 'time grows with the length, not its square');
+});
+
+test('S3: an open quote or mismatched brackets are escaped', () => {
+	for (const value of ['(")', "[']", '([)]', '(', ')(']) {
+		assert.doesNotMatch(css('<style>.a{x:{{ $c }}}</style>', value), /["'()[\]]/, value);
+	}
+});
+
 test('S3: markers stay rejected in style attributes', () => {
 	assert.throws(() => validateTemplate('<p style="color:{{ $c }}">x</p>'), /inside HTML attributes/);
 });

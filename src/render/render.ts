@@ -194,15 +194,15 @@ const CSS_COLOR = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%, /+-]*\)$
 function staysInCssCode(value: string): boolean {
 	if (/[{};<>\\`@\n\r\f]|\/\*|\*\//.test(value)) return false;
 
-	let rest = value.replace(/"[^"]*"|'[^']*'/g, '');
-	let previous: string;
+	const open: string[] = [];
 
-	do {
-		previous = rest;
-		rest = rest.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, '');
-	} while (rest !== previous);
+	// One pass over the quotes and brackets, so a deeply nested value costs its length.
+	for (const [mark] of value.replace(/"[^"]*"|'[^']*'/g, '').matchAll(/["'()[\]]/g)) {
+		if (mark === '(' || mark === '[') open.push(mark);
+		else if (open.pop() !== (mark === ')' ? '(' : mark === ']' ? '[' : null)) return false;
+	}
 
-	return !/["'()[\]]/.test(rest);
+	return open.length === 0;
 }
 
 /**
