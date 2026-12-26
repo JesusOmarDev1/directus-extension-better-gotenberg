@@ -719,7 +719,8 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 - foreign content (SVG and MathML) and opaque or embedded markup (`iframe`, `object`, `embed`,
   `applet`, `base`, `meta` refresh, `noscript` and raw-text containers such as `xmp`) is
   refused with `PDF_STUDIO_TEMPLATE_INVALID`. The template is body HTML, not an embedded
-  document;
+  document. If the element also has a remote or missing reference, the code of that error
+  (`PDF_STUDIO_REMOTE_RESOURCE` or `PDF_STUDIO_ASSET_MISSING`) is the one answered;
 - any reference that would make the engine fetch something is refused: a remote URL or a
   missing asset in reference-bearing attributes (`src`, `href`, `poster`, `data`, `action`,
   `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
