@@ -20,13 +20,13 @@ function save(payload) {
 	return handlers.get('collections.update')(payload);
 }
 
-test('S18: saving the PDF Template field, a template or empty, clears the old value in the same write', async () => {
+test('S18: saving the PDF Template field, a template or empty, mirrors it to the old value in the same write', async () => {
 	const stored = { [OLD]: 7, [NEW]: null, pdf_studio_enabled: true };
 
 	for (const [value, assigned] of [[null, null], [ref(9), 9]]) {
 		const written = await save({ [NEW]: value });
 
-		assert.deepEqual(written, { [NEW]: value, [OLD]: null });
+		assert.deepEqual(written, { [NEW]: value, [OLD]: assigned });
 		assert.equal(collectionTemplateId({ ...stored, ...written }), assigned);
 	}
 });

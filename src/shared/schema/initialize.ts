@@ -98,7 +98,7 @@ async function initializationPass(port: SchemaPort, options: InitializationOptio
 	const migrated = await optionalStep('optimization passes migration', () => port.migrateOptimizePasses(), logger);
 	const assigned = await optionalStep('template assignment migration', () => port.migrateCollectionTemplates(), logger, 'collections keep using their old template, although the PDF Template field looks empty, until it is saved. Choosing a template, or saving it empty, replaces the old one for good. The next start tries again');
 	markReady();
-	if (assigned) logger?.info(`${PREFIX} moved the template assignment of ${assigned} collection(s).`);
+	if (assigned) logger?.info(`${PREFIX} copied the template assignment of ${assigned} collection(s).`);
 	if (migrated) logger?.info(`${PREFIX} stored the optimization passes of ${migrated} settings row(s) as a list.`);
 	if (renamed) logger?.info(`${PREFIX} renamed ${renamed} translation label(s).`);
 	logger?.info(`${PREFIX} schema ready: ${summarize(plan)}.`);

@@ -4,7 +4,7 @@
  */
 
 export const COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template_ref';
-/** The integer column earlier releases wrote. Its values are moved to the field above and it is never dropped. */
+/** The integer column earlier releases read. It mirrors the field above and is never dropped. */
 export const LEGACY_COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template';
 
 const TEMPLATES = 'pdf_templates';
@@ -40,7 +40,7 @@ export function templateAssignmentId(value: unknown): number | null {
 /**
  * The template a collection's metadata assigns. The earlier integer counts only while the
  * new value is empty, so an assignment the startup migration could not move keeps working.
- * The hook clears it whenever the new field is saved, so emptying the field unassigns.
+ * The hook mirrors every save of the new field to it, so emptying the field unassigns.
  */
 export function collectionTemplateId(meta: unknown): number | null {
 	if (meta === null || typeof meta !== 'object') return null;

@@ -375,9 +375,10 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		},
 
 		/**
-		 * Moves each integer assignment into the json field. Both are columns of one
-		 * `directus_collections` row and go in one update, so the old value is never left
-		 * beside its copy to restore a value cleared later. An unreadable new value keeps both.
+		 * Copies each integer assignment into the json field. The integer stays, so an earlier
+		 * release still works. Every save writes both alike (see `hook/collection-template.ts`),
+		 * so an integer that differs was saved by an earlier release later on, and it wins.
+		 * An unreadable new value keeps both.
 		 */
 		async migrateCollectionTemplates(): Promise<number> {
 			const collections = new services.CollectionsService(options());
@@ -390,17 +391,14 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 
 				const current = meta?.[COLLECTION_TEMPLATE_FIELD];
 
-				const copy = current === null || current === undefined;
+				if (current !== null && current !== undefined) {
+					const assigned = templateAssignmentId(current);
 
-				if (!copy && templateAssignmentId(current) === null) continue;
+					if (assigned === null || assigned === legacy) continue;
+				}
 
-				await collections.updateOne(collection, {
-					meta: {
-						...(copy ? { [COLLECTION_TEMPLATE_FIELD]: templateAssignmentValue(legacy) } : {}),
-						[LEGACY_COLLECTION_TEMPLATE_FIELD]: null,
-					},
-				});
-				if (copy) migrated += 1;
+				await collections.updateOne(collection, { meta: { [COLLECTION_TEMPLATE_FIELD]: templateAssignmentValue(legacy) } });
+				migrated += 1;
 			}
 
 			return migrated;

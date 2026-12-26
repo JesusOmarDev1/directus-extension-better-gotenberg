@@ -14,7 +14,7 @@ collection of the requested records.
   assignment is `PDF_STUDIO_INVALID_CONFIGURATION`, even when it holds exactly one template; never
   pick one silently, never merge two.
 - **Initialization never chooses a template.** It only moves an integer assignment an earlier release
-  saved in `pdf_studio_template` into the json field: one write copies it and clears the old value, and the column is never dropped. Every save of the PDF Template field, with a template or empty, clears the old value too (hook `collections.update`). Assignments are explicit and saved by an administrator:
+  saved in `pdf_studio_template` into the json field: the old column is kept, never dropped, and every save of the PDF Template field, with a template or empty, writes the same assignment to it (hook `collections.update`), so a downgrade keeps working. Assignments are explicit and saved by an administrator:
   on Directus 12.2 updating collection configuration requires an admin identity.
 - **Absent assignment, unreadable assignment and unreadable assigned template share one public
   refusal** — a uniform `PDF_STUDIO_INVALID_CONFIGURATION` diagnostic and status, so the assignment

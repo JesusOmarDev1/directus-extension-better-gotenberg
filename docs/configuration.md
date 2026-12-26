@@ -123,10 +123,11 @@ both saved with the native **Save** button in the collection configuration:
   **Preview**, **Download PDF**, merge and ZIP are disabled with a localized explanation of what
   an administrator has to change. Nothing is generated and no request is made.
 - **Existing assignments are retained.** Releases before this one stored an integer in
-  `pdf_studio_template`. On startup each such value is copied into `pdf_studio_template_ref`, and the
-  old value is cleared in the same write. The old column stays, hidden. If that write
-  fails, the old value is kept and still used, the failure is logged and the next start tries again.
-  Meanwhile the field looks empty. Saving it, with a template or empty, removes the old value for good;
+  `pdf_studio_template`. On startup each such value is copied into `pdf_studio_template_ref`. The
+  old column stays, hidden, and every save writes the same assignment to it, so going back to an
+  earlier release keeps the assignments. If the copy fails, the old value is still used, the failure
+  is logged and the next start tries again.
+  Meanwhile the field looks empty. Saving it, with a template or empty, replaces the old value for good;
   to unassign, choose a template, save, then clear it and save.
   After an upgrade the actions stay off until each collection is turned on explicitly,
   one collection at a time — initialization never turns a collection on.

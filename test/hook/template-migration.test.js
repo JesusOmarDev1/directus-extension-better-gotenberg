@@ -33,29 +33,24 @@ function host(metas, { fail } = {}) {
 	return { port, writes };
 }
 
-test('S2: one write copies an integer assignment and clears it; a second run writes nothing', async () => {
+test('S2: an integer assignment is copied and kept; a second run writes nothing', async () => {
 	const metas = { invoices: { [OLD]: 7, [NEW]: null }, plain: { [OLD]: null, [NEW]: null }, table: null };
 	const { port, writes } = host(metas);
 
 	assert.equal(await port.migrateCollectionTemplates(), 1);
-	assert.deepEqual(writes, [['invoices', { [NEW]: ref(7), [OLD]: null }]]);
+	assert.deepEqual(writes, [['invoices', { [NEW]: ref(7) }]]);
 	assert.equal(await port.migrateCollectionTemplates(), 0);
 	assert.equal(writes.length, 1);
-
-	// S2: an assignment cleared in the new field never comes back.
-	metas.invoices[NEW] = null;
-	assert.equal(await port.migrateCollectionTemplates(), 0);
-	assert.equal(metas.invoices[NEW], null);
+	assert.equal(metas.invoices[OLD], 7, 'an earlier release still finds its assignment');
 });
 
-test('S2: an existing new value wins over a leftover old one', async () => {
+test('S2: an integer that differs was saved by an earlier release after a downgrade, and wins', async () => {
 	const metas = { invoices: { [OLD]: 7, [NEW]: ref(9) } };
 	const { port, writes } = host(metas);
 
-	await port.migrateCollectionTemplates();
-
-	assert.deepEqual(writes, [['invoices', { [OLD]: null }]]);
-	assert.deepEqual(metas.invoices[NEW], ref(9));
+	assert.equal(await port.migrateCollectionTemplates(), 1);
+	assert.deepEqual(writes, [['invoices', { [NEW]: ref(7) }]]);
+	assert.deepEqual(metas.invoices[NEW], ref(7));
 });
 
 test('S2: the old value stays when the new one is unreadable or the write is refused', async () => {

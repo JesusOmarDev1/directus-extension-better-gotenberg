@@ -78,7 +78,7 @@ Each risk below names what limits it, in the code or in your deployment; the poi
 | A variable font embeds as Type3 | That is Chromium's path for a variable TTF, observed on the test host. The PDF stays self-contained, but a Type3 face is not the same compact form as the CIDFontType2 a static face yields; no size comparison between the two was measured here. If output size matters, ship a static file per weight. |
 | The link to Gotenberg is plain HTTP by default: the document content, and the PDF password in the `encrypt` stage, travel to `pdf_settings.gotenberg_url` | Encryption stays in Gotenberg by decision. Keep Gotenberg on a private network. If it runs on another host, put a TLS reverse proxy in front of it and use an `https` URL (set `NODE_EXTRA_CA_CERTS` on Directus for a private CA). |
 | Limits are per API process: the queues and readiness are not shared, so several Directus instances using one Gotenberg multiply the limits | There is no cross-instance coordination (the compose file runs one instance); Gotenberg's own queue is the shared bound. |
-| Going back to an earlier release shows migrated collections without a template: that release reads the old value, which the migration cleared | Assign the templates again after going back. |
+| A template removed in an earlier release after a downgrade is assigned again when you upgrade: an empty old value cannot be told apart from one that never existed | Clear the "PDF Template" field again after upgrading. |
 
 ## Known limitations
 
