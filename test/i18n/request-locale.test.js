@@ -11,7 +11,7 @@ import { PNG_BYTES, fakeFontTree, fakeHttp, settings } from '../generate/support
  * request, also while requests of other locales are in flight.
  */
 
-const TEMPLATE = { id: 7, html: '<p>{{ $title }}</p>', theme: 3 };
+const TEMPLATE = { id: 7, html: '<p>{{ $title }}</p>', theme: 3, pdf_password_field: null };
 const LOGO = '11111111-1111-1111-1111-111111111111';
 
 /** Yields to the event loop, so concurrent requests interleave at every read. */

@@ -17,6 +17,8 @@ export type CompiledTemplate = readonly TemplateNode[];
  */
 export type RenderOptions = {
 	logo?: string | null;
+	/** Text output for a value that is not HTML: nothing is escaped and `{{logo}}` prints nothing. */
+	plain?: boolean;
 };
 
 type Scope = {
@@ -24,6 +26,7 @@ type Scope = {
 	item: unknown;
 	hasItem: boolean;
 	logo: string | null;
+	plain: boolean;
 	/** Innermost source block, or `null` outside every block. */
 	block: number | null;
 };
@@ -46,7 +49,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, block: null });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, plain: options.plain === true, block: null });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -71,7 +74,8 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 			case 'value': {
 				const text = printValue(resolveValue(node.path, scope, node), node);
 
-				html += node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code');
+				if (scope.plain) html += text;
+				else html += node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code');
 				break;
 			}
 
@@ -80,7 +84,7 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				break;
 
 			case 'logo':
-				html += renderLogo(scope.logo);
+				if (!scope.plain) html += renderLogo(scope.logo);
 				break;
 
 			case 'if': {

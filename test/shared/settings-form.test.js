@@ -218,7 +218,7 @@ test('S28: generation honors the list, the old object and survives a malformed v
 test('S28: cmyk and rgb are accepted and sent to convert-colors', async () => {
 	for (const mode of ['cmyk', 'rgb']) {
 		assert.equal(parsePdfSettings(settings({ color_mode: mode })).color_mode, mode);
-		assert.deepEqual(await stagesFor({ color_mode: mode }), [{ op: 'convert-colors', target: mode }]);
+		assert.deepEqual(await stagesFor({ color_mode: mode }), [{ op: 'convert-colors', target: mode }, { op: 'set-metadata', title: 'acme-r1' }]);
 	}
 });
 

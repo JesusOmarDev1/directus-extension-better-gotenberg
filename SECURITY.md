@@ -14,8 +14,8 @@ This is a pre-release line. Only the current line receives security fixes.
 | `0.1.x` (this cycle) | yes |
 | anything else | no — no earlier release exists |
 
-Host versions this line is verified against: Directus `^12.2.0` (tested on 12.2.0 and 12.6.1),
-PostgreSQL, Gotenberg 9.x. Anything outside that is unsupported, not merely
+Host versions this line is verified against: Directus `^12.2.0` (tested on every release from 12.2.0 to 12.8.0),
+PostgreSQL, Gotenberg 9.16.0. Anything outside that is unsupported, not merely
 untested.
 
 ## Reporting a vulnerability
@@ -76,6 +76,16 @@ vulnerability; a report that asks for a different design is a feature request.
   record id that comes back empty is `403`, a field the requester cannot read fails the generation
   instead of rendering as empty, and a template logo is read through Directus `AssetsService` with
   the request accountability (never a null/system fallback or an HTTP `/assets` request).
+- **PDF passwords come from the record.** `pdf_templates.pdf_password_field` names a field read
+  with the requester's accountability; an unreadable or empty value fails closed. The value is
+  sent only in the `encrypt` stage, the last one, to `pdf_settings.gotenberg_url` (keep that link
+  private, because it is plain HTTP by default). It is not stored, cached, logged, or put in a
+  filename, title or diagnostic; engine and transport text is withheld for an encrypted request.
+  The Studio preview dialog, `output=preview` and the HTML preview are unencrypted, and a
+  template that prints the field prints the password. The password protects the delivered file,
+  not the data from users who can read it, and is only as strong as the field's value.
+  A role's `pdf_templates` field permissions cannot switch protection off: which field protects
+  the PDF, and the watermark, are read as system configuration.
 - **The template logo is bounded and validated.** `pdf_templates.logo` is optional; when set, its
   Directus Files asset is read once per request with a 512 KiB cap while streaming, the stream is
   closed on every exit, the declared MIME must be PNG or JPEG and match the image signature, and
@@ -85,15 +95,18 @@ vulnerability; a report that asks for a different design is a feature request.
 - **Nothing is written to Directus Files.** No code path creates files in `directus_files` or
   folders in `directus_folders`; every deliverable is built in memory and returned in the
   response. There is no Flow operation to configure or grant.
-- **System reads are limited to four places:** `pdf_settings` and the assigned template identifier
-  (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
+- **System reads are limited to these places:** `pdf_settings`, the assigned template identifier,
+  and the template's `pdf_password_field` and `pdf_watermark` after the requester has read that
+  template (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
   `pdf_templates` — the last one on purpose, so refusing a delete does not depend on the caller's
   grants. None of them reads user content into a response.
 - **Template resources are checked before conversion.** The bundle parses markup, inline CSS,
   and stylesheets. Detected references must resolve to a delivered asset, a fragment, or a
   validated `data:` image (PNG, JPEG, GIF, WEBP, AVIF). A template logo is PNG or JPEG only and
   never yields a public asset URL. As defense in depth, restrict outbound connections from the
-  Gotenberg deployment independently of the extension.
+  Gotenberg deployment independently of the extension. The compose file denies private addresses
+  to Chromium and turns off JavaScript, download-from and webhooks
+  ([flags](docs/installation.md)). Public addresses are not denied by the engine.
 - **Executable markup is filtered.** The HTML parser removes `<script>` elements and inline
   `on*` handlers from the body, header, and footer, and rejects embedded documents and foreign
   content. Field values are escaped. The HTML preview also uses a Content Security Policy that

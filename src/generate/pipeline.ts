@@ -3,7 +3,15 @@ import { invalidConfiguration } from '../shared/errors.ts';
 import { MAX_BATCH_PDF_BYTES, MAX_BATCH_RECORDS, MAX_CONCURRENT_CONVERSIONS, MAX_PROCESS_CONVERSIONS, MAX_QUEUED_CONVERSIONS } from '../shared/limits.ts';
 import { wording } from '../shared/i18n/index.ts';
 import { parsePdfSettings } from '../shared/validation.ts';
-import { batchTooLarge, batchTooLargePdf, noRecords, recordUnreadable } from './diagnostics.ts';
+import {
+	batchTooLarge,
+	batchTooLargePdf,
+	noRecords,
+	passwordEmpty,
+	passwordMergeRefused,
+	passwordUnreadable,
+	recordUnreadable,
+} from './diagnostics.ts';
 import { createDocumentComposer } from './document.ts';
 import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
@@ -34,8 +42,11 @@ export type GenerateRequest = {
 	ids: readonly string[];
 	/** The template query value; empty resolves from the record collection. */
 	templateId?: string | null;
-	/** `zip` (default) keeps one PDF per record; `merged` asks the engine to merge. */
-	output?: 'zip' | 'merged' | string | null;
+	/**
+	 * `zip` (default) keeps one PDF per record; `merged` asks the engine to merge;
+	 * `preview` is one record for the Studio dialog, never encrypted.
+	 */
+	output?: 'zip' | 'merged' | 'preview' | string | null;
 	/** The operator's filename suffix override. */
 	filenameSuffix?: string | null;
 };
@@ -85,13 +96,15 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	const baseUrl = resolveBaseUrl(settings.gotenberg_url);
 	const timeoutMs = requestTimeoutMs(settings.timeout_seconds);
-	// The engine stages the validated settings ask for (S34). Default settings ask for
-	// none, so every request stays exactly what it was before the settings existed.
-	const settingsStages = qualityStages(settings);
-	const conversionStages = settingsStages.length === 0 ? undefined : JSON.stringify(settingsStages);
+	const quality = qualityStages(settings);
+	const prefix = settings.filename_prefix;
+	const override = request.filenameSuffix;
 
 	const template = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
 	const theme = await loadTheme(dependencies.data, template.theme);
+	const { passwordField } = template;
+
+	if (passwordField !== null && ids.length > 1 && request.output === 'merged') throw passwordMergeRefused();
 
 	const rows = await dependencies.data.readRecords(collection, ids);
 	const missing = ids.filter((id, index) => rows[index] === null || rows[index] === undefined);
@@ -108,11 +121,22 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	// Compose every document before converting any of them: a template or asset mistake
 	// costs nothing, and the engine is not called for a run that cannot complete.
-	const renderRecord = createRecordRenderer(template);
+	const renderRecord = createRecordRenderer(template, { watermark: true });
 	const rendered = records.map((record, index) => {
 		const recordIdentifier = recordId(record, ids[index], index);
 
-		return { label: `record ${recordIdentifier}`, ...renderRecord(record, recordIdentifier) };
+		// Read for a preview too: it must not open for someone who cannot read the password.
+		const password = passwordField === null ? null : readPassword(record, passwordField, recordIdentifier);
+		const named = withoutField(record, passwordField);
+		// An entry of a ZIP is titled as it would be if downloaded alone.
+		const title = pdfTitle(documentFilename({ prefix, override, record: named, count: 1, contentType: 'application/pdf' }));
+
+		return {
+			label: `record ${recordIdentifier}`,
+			title,
+			password: request.output === 'preview' ? null : password,
+			...renderRecord(record, recordIdentifier),
+		};
 	});
 
 	const themeCss = theme?.css ?? null;
@@ -128,8 +152,10 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		language: template.language,
 	});
 
-	const documents = rendered.map(({ label, ...body }, index) => ({
+	const documents = rendered.map(({ label, title, watermark, password, ...body }, index) => ({
 		label,
+		stages: JSON.stringify(recordStages(quality, title, watermark, password)),
+		secret: password !== null,
 		name: internalName(index + 1, records.length),
 		...compose(body),
 	}));
@@ -146,7 +172,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 				html: document.html,
 				assets: document.assets,
 				fonts: document.fonts,
-				stages: conversionStages,
+				stages: document.stages,
+				secret: document.secret,
 				tagged: template.tagged,
 				bookmarks: template.bookmarks,
 				label: document.label,
@@ -159,6 +186,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			document.assets = [];
 			document.fonts = [];
 			document.label = '';
+			document.stages = '';
 
 			const bytes = await pending;
 
@@ -177,34 +205,35 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		bytes: converted[index] as Uint8Array,
 	}));
 
-	const prefix = settings.filename_prefix;
-	const override = request.filenameSuffix;
+	const guarded = passwordField === null ? {} : { protected: true as const };
+	const first = withoutField(records[0] as RecordRow, passwordField);
 
 	if (files.length === 1) {
 		const only = files[0] as (typeof files)[number];
 
 		return {
 			bytes: only.bytes,
-			filename: documentFilename({ prefix, override, record: records[0], count: 1, contentType: 'application/pdf' }),
+			filename: documentFilename({ prefix, override, record: first, count: 1, contentType: 'application/pdf' }),
 			contentType: 'application/pdf',
 			count: 1,
+			...guarded,
 		};
 	}
 
 	if (request.output === 'merged') {
+		const filename = documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/pdf' });
 		const merged = await mergePdfs({
 			http: dependencies.http,
 			baseUrl,
 			timeoutMs,
 			files,
-			// The merge stage first, then the same settings stages (S34).
-			stages: JSON.stringify([{ op: 'merge' }, ...settingsStages]),
+			stages: JSON.stringify(mergeStages(quality, pdfTitle(filename))),
 			signal: dependencies.signal,
 		});
 
 		return {
 			bytes: merged,
-			filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/pdf' }),
+			filename,
 			contentType: 'application/pdf',
 			count: files.length,
 		};
@@ -212,20 +241,70 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 	return {
 		bytes: createZip(files),
+		...guarded,
 		filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/zip' }),
 		contentType: 'application/zip',
 		count: files.length,
 	};
 }
 
+/** The watermark drawn over every page: gray, translucent and diagonal. */
+const WATERMARK_STYLE = { position: 'center', rotation: 45, opacity: 0.2, color: '#808080', fontSize: 48 };
+
 /**
- * The engine stages the validated settings ask for (S34).
- *
- * Only what the settings name is sent: `convert-colors` for a `color_mode` other than
- * "color", and `optimize` for `optimize: true`, with the passes `shared/passes.ts`
- * reads from the row. A default row yields an empty list, so the engine request carries no
- * stage field at all.
+ * The engine stages after one conversion (S34). The order is the engine's: color
+ * conversion, optimizer, metadata, stamp. The watermark is stamped here, per record,
+ * because its text is the record's own; the engine prints it literally.
  */
+function recordStages(
+	quality: readonly EngineStage[],
+	title: string,
+	watermark: string | undefined,
+	password: string | null,
+): EngineStage[] {
+	const stages: EngineStage[] = [...quality, { op: 'set-metadata', title }];
+
+	if (watermark) stages.push({ op: 'stamp-text', text: watermark, ...WATERMARK_STYLE });
+	// Always last: the engine lets nothing that changes the file follow it.
+	if (password !== null) stages.push({ op: 'encrypt', userPassword: password });
+
+	return stages;
+}
+
+/**
+ * The stages over the merged file, starting with the merge itself. The quality stages
+ * run again on purpose: after a merge, `optimize` still deduplicates what the separate
+ * documents repeat. The pages already carry their watermark.
+ */
+function mergeStages(quality: readonly EngineStage[], title: string): EngineStage[] {
+	return [{ op: 'merge' }, ...quality, { op: 'set-metadata', title }];
+}
+
+/**
+ * The record's own password. A field the requester may not read is absent from the row,
+ * and a concealed one arrives masked: encrypting with the mask would protect nothing.
+ */
+function readPassword(record: RecordRow, field: string, id: string): string {
+	const value = Object.hasOwn(record, field) ? record[field] : undefined;
+
+	if (value === undefined || value === '**********') throw passwordUnreadable(id, field);
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+	if (typeof value === 'string' && value.trim() !== '') return value;
+
+	throw passwordEmpty(id, field);
+}
+
+/** The record as filenames and titles may see it: without its password. */
+function withoutField(record: RecordRow, field: string | null): RecordRow {
+	return field === null ? record : Object.fromEntries(Object.entries(record).filter(([name]) => name !== field));
+}
+
+/** The PDF title is the download filename without its extension (S3). */
+function pdfTitle(filename: string): string {
+	return filename.replace(/\.pdf$/, '');
+}
+
+/** Only what the settings name: a color conversion, and the optimizer with its passes. */
 function qualityStages(settings: PdfSettings): EngineStage[] {
 	const stages: EngineStage[] = [];
 

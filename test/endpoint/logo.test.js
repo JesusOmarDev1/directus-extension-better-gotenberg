@@ -10,6 +10,7 @@ const LOGO_ID = 'b0f7f8a4-7d4e-4a2e-8a2e-1f7b3c2d4e5f';
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 const LOGO_URI = `data:image/png;base64,${PNG_BASE64}`;
 const TEMPLATE = {
+	pdf_password_field: null,
 	id: 7,
 	html: '<p class="brand">{{logo}}</p><h1>{{ $title }}</h1>',
 	header_html: null,

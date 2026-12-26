@@ -58,8 +58,8 @@ logo is configured per template, never globally.
 
 ## Accessible PDF (per template)
 
-The **Accessibility** group of a template is off and empty by default; such a template is sent
-to the engine exactly as before.
+The **Accessibility** group of a template is off and empty by default and then adds nothing to
+the engine request.
 
 | Field | Effect |
 | --- | --- |
@@ -73,6 +73,35 @@ to the engine exactly as before.
 - Observed with Gotenberg 9: tags, language and bookmarks were still present after merge,
   optimization and `gray`, `cmyk` and `rgb` conversion. This checked that the structures exist;
   it is not a PDF/UA validation or certification.
+
+## PDF title, watermark and password (per template)
+
+Every generated PDF carries a title in its metadata: the download filename without `.pdf`. A
+ZIP entry is titled as that record's single download would be; a merged PDF takes the merged
+filename.
+
+| Field | Effect |
+| --- | --- |
+| `pdf_watermark` | Text drawn diagonally, gray and translucent, over every page. It takes the [template markers](template-syntax.md#watermark). Empty, or blank after rendering, means no watermark. |
+| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means no password. |
+
+With a password field:
+
+- The value must be non-blank text or a number. Anything else is
+  `PDF_STUDIO_PASSWORD_EMPTY` (422), and nothing is generated for any record.
+- The requester must be able to read the field, or the answer is
+  `PDF_STUDIO_RECORD_UNREADABLE` (403). A concealed or hashed field reads as a mask and is refused.
+- Encryption is the last stage, applied to a single PDF and to each ZIP entry; the ZIP itself
+  is not encrypted. A merged PDF of several records is refused (`PDF_STUDIO_REQUEST_INVALID`,
+  400): one file cannot have several passwords.
+- The value is left out of filenames and titles: with `pdf_password_field` set to `title`, the
+  file is named after `description` or the record id.
+- The Studio **Preview** dialog and the HTML preview are not encrypted. The dialog's
+  **Download** requests the encrypted file again, and offers no new-tab link.
+- A template that prints the field (body, header, footer or watermark) prints the password.
+
+The protection applies to the delivered file. It does not restrict a user who can already read
+the record.
 
 ## Per-collection opt-in
 
@@ -128,7 +157,7 @@ network address). Saving it applies to the next generation with no restart.
 
 | Field | Type | Behavior |
 | --- | --- | --- |
-| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with `stages=[{"op":"merge"}]`. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
+| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with a `merge` stage. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
 | `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. The settings form accepts 1 to 300 when saving; a larger value already stored keeps working, up to a maximum of 3600 (anything higher is applied as 3600). Gotenberg has its own limit, `--api-timeout` (30 seconds by default): a value above it has no effect. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
@@ -190,9 +219,10 @@ also the largest number of conversion requests a single run can make.
 **One run is bounded; runs are not.** The records of one run are converted with at most
 four `POST /forms/chromium/convert/html` requests in flight at once, plus one
 `POST /forms/pdf/pipe` after the last conversion when several records are selected in
-`merged` mode. When `color_mode` is not `color` or `optimize` is true the conversion requests
-also carry a `stages` field (`convert-colors`, `optimize`, or both in that order), and the
-merge request runs `merge` followed by the same tail stages. `optimize` never lowers image
+`merged` mode. Every conversion request carries a `stages` field, in this order: `convert-colors` and
+`optimize` when the settings ask for them, `set-metadata` (the title), then `stamp-text` and
+`encrypt` when the template asks for them. The merge request runs `merge`, the same color and
+optimizer stages, and `set-metadata`. `optimize` never lowers image
 quality; converting colors is not guaranteed to shrink the file. Results keep selection
 order and the internal filenames stay zero-padded.
 Runs in one
@@ -312,7 +342,7 @@ The assets are sent as multipart form data under `files`, in the order `global.c
 A theme cannot define `@page`; generation fails with an actionable `PDF_STUDIO_TEMPLATE_INVALID`
 diagnostic so page rules belong to template CSS. A template that omits `@page` inherits the
 A4 portrait and 12 mm defaults. A merge sends the converted PDFs to
-`POST {gotenberg_url}/forms/pdf/pipe` with `stages=[{"op":"merge"}]`; inputs retain their
+`POST {gotenberg_url}/forms/pdf/pipe` with a `merge` stage followed by the tail stages; inputs retain their
 zero-padded filenames so page order follows selection order.
 
 Two safety rules apply to the template body before it is sent:

@@ -46,8 +46,9 @@ only place allowed to make that decision.
 
 - **Configuration is read as system** — `pdf_settings` (administrator-owned operational
   configuration, never granted to a content role) and the collection's template assignment
-  (`directus_collections.pdf_studio_template`). Both reads live in one function so they can be
-  found, reviewed and tested.
+  (`directus_collections.pdf_studio_template`). A template's `pdf_password_field` and
+  `pdf_watermark` are also read as system, only after the requester has read that template.
+  `accountable.ts` documents all of them.
 - **User data is read with the requester's accountability** — records (including related items),
   the assigned template and its theme. No fallback to a system read, ever: an absent identity is
   refused, and an empty result is "not readable", not "empty record".

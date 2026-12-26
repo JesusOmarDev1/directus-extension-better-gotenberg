@@ -25,6 +25,10 @@ export type TemplateRow = {
 	pdf_bookmarks?: boolean | null;
 	/** Language tag of the document; empty means none (S29). */
 	pdf_language?: string | null;
+	/** Text stamped on every page, with the body syntax; empty means none (S3). */
+	pdf_watermark?: string | null;
+	/** Name of the record field whose value encrypts the PDF; empty means none (S4). */
+	pdf_password_field?: string | null;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */
@@ -81,9 +85,10 @@ export type LogoAsset =
 /**
  * Everything the pipeline reads. User data goes through the requesting user's
  * accountability, so "not readable" is expressed as `null` and never as a system read
- * or a silently empty field. The two configuration reads are the exception and are
- * named as such: `readSettings` (`pdf_settings`) and `readCollectionTemplate` (the
- * collection's assigned template id, nothing else).
+ * or a silently empty field. The configuration reads are the exception:
+ * `readSettings` (`pdf_settings`), `readCollectionTemplate` (the collection's assigned
+ * template id, nothing else) and, inside `readTemplateById`, the template's
+ * `pdf_password_field` and `pdf_watermark`.
  */
 export type DataPort = {
 	readSettings(): Promise<SettingsRow | null>;
@@ -110,4 +115,6 @@ export type GenerateResult = {
 	filename: string;
 	contentType: string;
 	count: number;
+	/** Set when the template names a password field. */
+	protected?: true;
 };

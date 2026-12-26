@@ -1001,7 +1001,8 @@ before(async () => {
 	await setLanguage(api, 'es-MX');
 
 	tag = uniqueTag();
-	const compactTag = tag.replace(/[^a-z0-9]/gi, '');
+	// No "x" in PDF text markers: between digits the font draws it as a multiplication sign, and extraction drops it.
+	const compactTag = tag.replace(/[^a-z0-9]/gi, '').replace(/x/gi, 'q');
 	themeId = await firstThemeId(api);
 	const base = { theme: themeId };
 	const templateA = await createTemplate(api, { ...base, name: `E2E Support A ${tag}`, html: `<p>{{ $name }}</p><p>E2E-A-${tag}</p>` });

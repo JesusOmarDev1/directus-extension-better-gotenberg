@@ -107,7 +107,10 @@ export type DocumentRequest = {
 	literalId?: boolean;
 	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
-	/** `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs. */
+	/**
+	 * `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs.
+	 * `preview`, on the one-record route only, is the unencrypted copy the Studio dialog shows.
+	 */
 	output?: unknown;
 };
 
@@ -142,20 +145,20 @@ export async function streamDocument(
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
-			output: parseOutput(request.output),
+			output: parseOutput(request.output, request.literalId === true),
 			filenameSuffix: null,
 		},
 		dependencies,
 	);
 }
 
-function parseOutput(value: unknown): 'zip' | 'merged' | null {
+function parseOutput(value: unknown, single: boolean): 'zip' | 'merged' | 'preview' | null {
 	if (value === null || value === undefined) return null;
 
 	const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
 
 	if (text === '') return null;
-	if (text === 'zip' || text === 'merged') return text;
+	if (text === 'zip' || text === 'merged' || (single && text === 'preview')) return text;
 
 	throw requestInvalid('request.invalid.output');
 }

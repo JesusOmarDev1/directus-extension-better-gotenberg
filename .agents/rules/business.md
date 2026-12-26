@@ -97,6 +97,18 @@ collection of the requested records.
   separate header/footer parts, so a run stays one conversion per record and `@page` margins keep
   controlling the content area.
 
+## Watermark and password
+
+- **The password is a record value, never stored settings.** The template names a field of the
+  record; it is read with the requester's accountability and an unreadable, concealed or empty
+  value fails the whole run.
+- **Encryption is the last engine stage.** One merged file of several protected records is
+  refused. The value never reaches a filename, title or diagnostic.
+- **`output=preview` (one record) and the HTML preview are unencrypted**, and still require
+  reading the password field.
+- **A role's field permissions cannot drop protection or watermark**: both template settings are
+  read as system after the requester has read the template.
+
 ## Defaults and naming
 
 - **A4 portrait, 12 mm margins on every side**, from `global.css`. A template overrides page

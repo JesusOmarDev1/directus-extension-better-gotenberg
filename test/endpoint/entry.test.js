@@ -9,7 +9,7 @@ const ROUTES = ['/preview/:collection/:id', '/thumbnail/:id', '/document/:collec
 
 const ACCOUNTABILITY = { user: 'u1', role: 'editor', admin: false };
 
-const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3 };
+const TEMPLATE = { id: 7, html: '<h1>{{ $title }}</h1>', css: 'h1{color:red}', theme: 3, pdf_password_field: null };
 
 /** A router that keeps the registered handlers instead of matching requests. */
 function fakeRouter() {
@@ -96,7 +96,8 @@ function fakeHost(config = {}) {
 		constructor(collection, options) {
 			this.collection = collection;
 			this.options = options;
-			created.push({ collection, options });
+			this.entry = { collection, options };
+			created.push(this.entry);
 		}
 
 		async readByQuery(query) {
@@ -125,8 +126,13 @@ function fakeHost(config = {}) {
 			return [];
 		}
 
-		async readOne(key) {
-			readOneCalls.push(`${this.collection}:${String(key)}`);
+		async readOne(key, query) {
+			// The one system read of a template: its two administrator-owned settings.
+			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+			}
+
+			readOneCalls.push(`${this.collection}:${String(key)}${this.entry.configuration ? ':settings' : ''}`);
 
 			if (this.collection === 'pdf_templates') {
 				const listed = (config.templates ?? []).find((row) => String(row.id) === String(key));
@@ -308,7 +314,7 @@ test('S6/S7: the preview answers text/html, reads with the request accountabilit
 	assert.ok(host.created.length > 0);
 	assert.ok(
 		host.created
-			.filter((entry) => entry.collection !== 'directus_collections')
+			.filter((entry) => entry.collection !== 'directus_collections' && !entry.configuration)
 			.every((entry) => entry.options.accountability === ACCOUNTABILITY),
 		'every user data read carries the authenticated request accountability',
 	);
@@ -355,7 +361,7 @@ test('S7: an editor without pdf_settings access can still generate and stream a 
 	markReady();
 
 	const host = fakeHost({
-		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: 3 }],
+		templates: [{ id: 11, collection: 'pdf_probe', html: '<h1>{{ $title }}</h1>', css: null, theme: 3, pdf_password_field: null }],
 		records: { 1: { title: 'Probe' } },
 		settingsRequiresSystem: true,
 	});
@@ -396,7 +402,7 @@ test('S7: settings and the assignment are read as system while every user data r
 
 	assert.equal(res.statusCode, 200);
 
-	const created = (collection) => host.created.filter((entry) => entry.collection === collection);
+	const created = (collection) => host.created.filter((entry) => entry.collection === collection && !entry.configuration);
 
 	assert.ok(created('pdf_settings').length > 0, 'the settings singleton is read once');
 
@@ -508,7 +514,7 @@ test('S7/S2: an API-only editor without directus_collections access still previe
 	for (const collection of ['pdf_templates', 'pdf_themes', 'invoices']) {
 		assert.ok(
 			host.created
-				.filter((entry) => entry.collection === collection)
+				.filter((entry) => entry.collection === collection && !entry.configuration)
 				.every((entry) => entry.options.accountability === ACCOUNTABILITY),
 			`${collection} keeps the request accountability`,
 		);
@@ -600,7 +606,7 @@ test('S2/S6: the collection assignment selects the template and reads its requir
 
 	assert.equal(res.statusCode, 200);
 	assert.deepEqual(host.collectionReads, ['invoices'], 'the collection configuration is read with its accountability');
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings', 'pdf_themes:3']);
 });
 
 test('S2: a template query value that matches the assignment is accepted', async () => {
@@ -619,7 +625,7 @@ test('S2: a template query value that matches the assignment is accepted', async
 	);
 
 	assert.equal(res.statusCode, 200);
-	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_themes:3']);
+	assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings', 'pdf_themes:3']);
 });
 
 test('S2: every route authorizes the assigned template before refusing a conflicting template parameter', async () => {
@@ -647,7 +653,7 @@ test('S2: every route authorizes the assigned template before refusing a conflic
 		assert.equal(JSON.parse(res.body).errors[0].extensions.code, 'PDF_STUDIO_REQUEST_INVALID', path);
 		assert.match(JSON.parse(res.body).errors[0].message, /template query parameter "9" is refused/, path);
 		assert.doesNotMatch(res.body, /\b7\b/, `${path} never reveals the configured template id`);
-		assert.deepEqual(host.readOneCalls, ['pdf_templates:7'], `${path} authorizes the assigned template and fetches no conflicting template`);
+		assert.deepEqual(host.readOneCalls, ['pdf_templates:7', 'pdf_templates:7:settings'], `${path} authorizes the assigned template and fetches no conflicting template`);
 	}
 });
 
@@ -1180,4 +1186,34 @@ test('S22: a thumbnail answers with an ETag and 304 when the browser already hol
 	assert.equal(second.statusCode, 304);
 	assert.equal(second.body, undefined);
 	assert.equal(calls, 1);
+});
+
+test('S4: a protected document is marked, preview is one record only, and the password is never logged', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost({
+		templates: [{ ...TEMPLATE, pdf_password_field: 'pin' }],
+		records: { r1: { title: 'Uno', pin: 'r1-s3cret' }, r2: { title: 'Dos', pin: '' } },
+	});
+	const router = fakeRouter();
+	const engine = fakeHttp();
+
+	mountEndpoint(router, host.context, { http: engine.http, fonts: emptyFonts() });
+
+	const one = { params: { collection: 'invoices', id: 'r1' } };
+	const preview = await call(router, '/document/:collection/:id', request({ ...one, query: { output: 'preview' } }));
+
+	assert.equal(preview.statusCode, 200);
+	assert.equal(preview.headers['x-pdf-studio-protected'], 'true');
+
+	const selection = { params: { collection: 'invoices' }, query: { id: 'r1', output: 'preview' } };
+	const refused = await call(router, '/document/:collection', request(selection));
+
+	assert.equal(refused.statusCode, 400);
+
+	const failed = await call(router, '/document/:collection', request({ params: { collection: 'invoices' }, query: { id: 'r1,r2' } }));
+
+	assert.equal(failed.statusCode, 422);
+	assert.doesNotMatch(`${failed.body} ${host.logged.join('\n')}`, /s3cret/);
 });

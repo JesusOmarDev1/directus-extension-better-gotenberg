@@ -28,6 +28,10 @@ export type LoadedTemplate = {
 	/** Rendered footer markup, or `null` when the template has none (S10). */
 	footerHtml: string | null;
 	css: string | null;
+	/** Watermark markup, or `null` when the template has none (S3). */
+	watermark: string | null;
+	/** The record field holding the PDF password, or `null` when the PDF is open (S4). */
+	passwordField: string | null;
 	theme: string | number | null;
 	/** The validated template logo, read once per request (S2); `null` when none is assigned. */
 	logo: LoadedLogo | null;
@@ -111,6 +115,10 @@ function validated(template: TemplateRow): LoadedTemplate {
 	if (headerHtml !== null) assertRenderable(template.id, headerHtml, 'header_html');
 	if (footerHtml !== null) assertRenderable(template.id, footerHtml, 'footer_html');
 
+	const watermark = optionalMarkup(template.pdf_watermark);
+
+	if (watermark !== null) assertRenderable(template.id, watermark, 'pdf_watermark');
+
 	const language = typeof template.pdf_language === 'string' ? template.pdf_language.trim() : '';
 
 	if (language !== '' && !isLanguageTag(language)) {
@@ -127,6 +135,8 @@ function validated(template: TemplateRow): LoadedTemplate {
 		html,
 		headerHtml,
 		footerHtml,
+		watermark,
+		passwordField: optionalMarkup(template.pdf_password_field)?.trim() ?? null,
 		css: typeof template.css === 'string' ? template.css : null,
 		theme: template.theme ?? null,
 		logo: null,
@@ -136,7 +146,7 @@ function validated(template: TemplateRow): LoadedTemplate {
 function assertRenderable(
 	id: string | number,
 	source: string,
-	field: 'header_html' | 'footer_html' | null,
+	field: 'header_html' | 'footer_html' | 'pdf_watermark' | null,
 ): void {
 	try {
 		validateTemplate(source);

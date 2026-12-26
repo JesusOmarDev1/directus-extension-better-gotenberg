@@ -1,4 +1,4 @@
-# Supported host for this bundle: Directus 12.2.0 (floor) + PostgreSQL + Gotenberg 9.13.
+# Supported host for this bundle: Directus 12.8.0 (floor 12.2.0) + PostgreSQL + Gotenberg 9.16.0.
 #
 # The extension is not baked into an image. It is built locally with `npm run build`
 # and mounted into the Directus container, which is the documented install path for
@@ -31,7 +31,7 @@ services:
       retries: 10
 
   directus:
-    image: directus/directus:${DIRECTUS_VERSION:-12.2.0}
+    image: directus/directus:${DIRECTUS_VERSION:-12.8.0}
     restart: unless-stopped
     ports:
       - '${DIRECTUS_PORT:-8055}:8055'
@@ -63,8 +63,8 @@ services:
       - ./fonts:/directus/fonts:ro
 
   gotenberg:
-    # Pinned to the verified minor; bump only together with the integration checks.
-    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9.13}
+    # Always pin the exact latest Gotenberg release, and re-run E2E on each bump.
+    image: gotenberg/gotenberg:${GOTENBERG_VERSION:-9.16.0}
     restart: unless-stopped
     command:
       # Keep the engine ceiling above pdf_settings.timeout_seconds (30 by default) so a
@@ -73,6 +73,22 @@ services:
       - --api-timeout=60s
       - --chromium-auto-start
       - --gotenberg-hide-banner
+      # Documents are self-contained, so the engine needs no private network, no script,
+      # no remote download and no webhook.
+      - --chromium-deny-private-ips
+      - --chromium-disable-javascript
+      - --api-disable-download-from
+      - --webhook-disable
+      # Above the 128 MiB a merged batch may upload; a full queue answers 429 (engine busy).
+      - --api-body-limit=200MB
+      - --chromium-max-queue-size=32
+      - --chromium-max-memory=1500MB
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   db_data:

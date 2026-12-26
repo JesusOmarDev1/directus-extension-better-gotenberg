@@ -12,9 +12,9 @@ valibot = "1.6.0"             # boundary validation, bundled at runtime
 
 [host]
 docker-engine = "29.10.1"     # compose fixtures
-directus = ["12.2.0", "12.6.1"] # verified fixtures; ^12.2.0 is the declared host range
+directus = ["12.2.0", "12.3.0", "12.3.1", "12.4.0", "12.4.1", "12.5.0", "12.5.1", "12.6.0", "12.6.1", "12.7.0", "12.8.0"] # verified fixtures; ^12.2.0 is the declared host range
 postgres = "16-alpine"
-gotenberg = "9.13.0"          # image tag gotenberg/gotenberg:9
+gotenberg = "9.16.0"          # image tag gotenberg/gotenberg:9.16.0
 
 [probes]
 pdftotext = "4.06"            # xpdf 4.06, optional local PDF inspection

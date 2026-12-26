@@ -716,6 +716,13 @@ export default defineComponent({
 			const url = previewUrl.value;
 			if (url === '' || !actionsAvailable.value) return;
 
+			// The shown copy is open; a protected template is downloaded encrypted.
+			if (viewer.state.protectedPreview) {
+				void run('download');
+
+				return;
+			}
+
 			const filename = previewFilename.value;
 			notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename }), 'success');
 			clickDownload(url, filename);
@@ -865,11 +872,13 @@ export default defineComponent({
 					id: String(props.primaryKey),
 					locale,
 					signal: current.signal,
+					preview: action === 'preview',
 				});
 				if (!current.isCurrent()) return;
 
 				if (action === 'preview') {
-					await viewer.show(result.response?.data as Blob, filenameToast(result));
+					const isProtected = result.response?.headers?.['x-pdf-studio-protected'] === 'true';
+					await viewer.show(result.response?.data as Blob, filenameToast(result), isProtected);
 				} else {
 					const filename = filenameToast(result);
 					notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename }), 'success');

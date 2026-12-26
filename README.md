@@ -1,7 +1,7 @@
 # directus-extension-better-gotenberg
 
 [![Directus ^12.2.0](https://img.shields.io/badge/directus-%5E12.2.0-6644ff)](#requirements)
-[![Gotenberg 9.x](https://img.shields.io/badge/gotenberg-9.x-orange)](#requirements)
+[![Gotenberg 9.16.0](https://img.shields.io/badge/gotenberg-9.16.0-orange)](#requirements)
 [![tests: Node test suite](https://img.shields.io/badge/tests-node%3Atest-blue)](CONTRIBUTING.md)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](package.json)
 [![docs: 8 pages](https://img.shields.io/badge/docs-8%20pages-informational)](docs/)
@@ -16,13 +16,22 @@ uploads anything in Directus Files or Directus Folders.
 Every path runs the same generation pipeline: same template resolution, same permission
 checks, same diagnostics.
 
+## Features
+
+- One PDF, a merged PDF or a ZIP from the records of any collection, from Studio or the HTTP endpoint.
+- HTML templates with field markers, conditionals and loops; editable themes; header, footer and logo.
+- PDF metadata title, and optionally tags, bookmarks and a language for accessibility.
+- A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
+- Color conversion and lossless optimization.
+- Preview in Studio; messages in English and Spanish.
+
 ## Requirements
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
+| Directus | `^12.2.0` (tested on every release from 12.2.0 to 12.8.0) |
 | Database | PostgreSQL only |
-| Gotenberg | 9.x, pinned |
+| Gotenberg | 9.16.0, pinned |
 | Web SQL engines | not supported |
 
 ## What the bundle contains
@@ -41,7 +50,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, plus hidden audit fields |
 
@@ -66,8 +75,8 @@ npm run build
 docker compose up -d
 ```
 
-`docker-compose.yml` runs Directus 12.2.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
-default `9.13`). It mounts `package.json` and `dist/` at
+`docker-compose.yml` runs Directus 12.8.0, PostgreSQL 16 and Gotenberg (`GOTENBERG_VERSION`,
+default `9.16.0`). It mounts `package.json` and `dist/` at
 `/directus/extensions/directus-extension-better-gotenberg/`, and `fonts/` at `/directus/fonts`. It requires `SECRET`,
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment or in a local `.env` file.
 
@@ -107,7 +116,8 @@ explanation of what an administrator has to change:
   dialog with a local PDF.js viewer: every page in one continuous scroll with selectable text,
   a thumbnail rail, and a floating dock with page navigation, zoom and a Page|Width fit switch,
   plus 90-degree rotation, text search, and download and new tab over the same blob; the server HTML
-  preview route stays available to API clients. The interface declares no field options and
+  preview route stays available to API clients. A PDF protected with a password is previewed
+  unencrypted, **Download PDF** fetches the encrypted file, and there is no new-tab link. The interface declares no field options and
   writes nothing. Setup and removal are documented in [Item actions](docs/item-actions.md).
 - **Collection sidebar** — the **PDF** section of the native collection sidebar downloads the
   selected records as one merged PDF or as a ZIP, using the collection's assigned template. It
@@ -249,10 +259,10 @@ Not in this cycle:
 
 ## Documentation
 
-- [Installation](docs/installation.md) — compose host, build, mounts, Marketplace trust, recovery
+- [Installation](docs/installation.md) — compose host, build, mounts, upgrading, Marketplace trust, recovery
 - [Configuration](docs/configuration.md) — settings, batch limit, themes, filenames
 - [Permissions](docs/permissions.md) — roles, collections, schema initialization, theme references
-- [Usage](docs/usage.md) — the endpoint, Studio actions and sidebar, template names, error codes
+- [Usage](docs/usage.md) — watermark and password, the endpoint, Studio actions and sidebar, template names, error codes
 - [Template syntax](docs/template-syntax.md) — every supported form
 - [Troubleshooting](docs/troubleshooting.md) — error codes, trace ids, recovery
 - [Item actions](docs/item-actions.md) — optional alias field and collection sidebar, preview and download

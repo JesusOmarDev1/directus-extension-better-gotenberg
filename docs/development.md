@@ -97,10 +97,12 @@ their actions.
 | --- | --- | --- |
 | `GET /pdf-studio/preview/:collection/:id` | `template` | HTML |
 | `GET /pdf-studio/thumbnail/:id` | `:id` is a positive integer template id | JPEG with `ETag` |
-| `GET /pdf-studio/document/:collection/:id` | `template`, `output` | PDF |
+| `GET /pdf-studio/document/:collection/:id` | `template`, `output` (also `preview`) | PDF |
 | `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `output` | PDF or ZIP |
 
-`output` is `zip` (default) or `merged`. `template` may only repeat the assigned id. The
+`output` is `zip` (default) or `merged`; the one-record route also takes `preview`, the
+unencrypted copy the Studio dialog shows. Document responses of a template with a password
+field carry `X-PDF-Studio-Protected: true` (merged selections are refused). `template` may only repeat the assigned id. The
 `Directus-Locale` header selects `en-US` (default) or `es-MX`. Details and errors are in
 [Usage](usage.md). The fixed limits are in `src/shared/limits.ts`:
 
@@ -122,7 +124,7 @@ nothing when it finds a conflict.
 
 | Collection | Contents |
 | --- | --- |
-| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
+| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
 | `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
 | `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer |
 | `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template` |

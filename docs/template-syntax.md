@@ -50,6 +50,21 @@ placed before and after it in every document. An empty field means "no header" o
   in the body.
 - Page counters (page numbers, "page X of Y") are **not** available in this cycle.
 
+## Watermark
+
+`pdf_templates.pdf_watermark` is one line of text stamped over every page of the PDF. It takes the
+value markers, conditionals and loops of this page, with the same record and permissions as the
+body:
+
+```html
+COPY {{ $number }}
+```
+
+The result is plain text, not HTML: a value prints exactly as stored, with no escaping and no
+second reading of markers inside it, and `{{logo}}` prints nothing. The engine draws the text
+literally. Surrounding blank space is removed; a blank result means no watermark. The HTML
+preview does not show it.
+
 ## Markers
 
 ### Field values

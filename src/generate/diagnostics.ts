@@ -87,6 +87,21 @@ export function fieldUnavailable(recordId: string, cause: Error): PdfStudioError
 	);
 }
 
+/** A protected record whose password field is not readable; the value is never named. */
+export function passwordUnreadable(recordId: string, field: string): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_RECORD_UNREADABLE', wording('password.unreadable', { record: recordId, field }), [recordId]);
+}
+
+/** A protected record with nothing usable as a password: the run fails closed. */
+export function passwordEmpty(recordId: string, field: string): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_PASSWORD_EMPTY', wording('password.empty', { record: recordId, field }));
+}
+
+/** One merged file cannot carry the password of several records. */
+export function passwordMergeRefused(): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording('password.merged'));
+}
+
 /** Template content tried to make the engine load something from the network. */
 export function remoteResource(where: string): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_REMOTE_RESOURCE', wording('remote.resource', { where }));

@@ -4,9 +4,9 @@
 
 | Component | Version |
 | --- | --- |
-| Directus | `^12.2.0` (tested on 12.2.0 and 12.6.1) |
+| Directus | `^12.2.0` (tested on every release from 12.2.0 to 12.8.0) |
 | Database | PostgreSQL only |
-| Gotenberg | 9.x, pinned |
+| Gotenberg | 9.16.0, pinned |
 
 SQLite, MySQL and MS SQL are not supported.
 
@@ -28,8 +28,8 @@ interface `collection-template`) are declared under `directus:extension.entries`
 ## Install as a mounted extension
 
 This is the supported path for this cycle. `docker-compose.yml` in this repository is the
-complete host: Directus 12.2.0 (the floor of the supported `^12.2.0` range), PostgreSQL 16 and
-Gotenberg 9.13.
+complete host: Directus 12.8.0 (the supported range is `^12.2.0`), PostgreSQL 16 and
+Gotenberg 9.16.0.
 
 ```sh
 npm install && npm run build
@@ -45,8 +45,8 @@ Required environment (compose refuses to start without the first three):
 | `ADMIN_PASSWORD` | First administrator password |
 | `PUBLIC_URL` | Public base URL, default `http://localhost:8055` |
 | `DIRECTUS_PORT` | Host port for Directus, default `8055` |
-| `DIRECTUS_VERSION` | Directus image tag, default `12.2.0` |
-| `GOTENBERG_VERSION` | Gotenberg tag, default `9.13` |
+| `DIRECTUS_VERSION` | Directus image tag, default `12.8.0` |
+| `GOTENBERG_VERSION` | Gotenberg tag, default `9.16.0` |
 | `MARKETPLACE_TRUST` | Directus Marketplace trust, default `all`; see [Install from the Marketplace](#install-from-the-marketplace) |
 | `DB_DATABASE`, `DB_USER`, `DB_PASSWORD` | PostgreSQL credentials, default `directus` |
 | `TZ` | Container time zone |
@@ -70,6 +70,36 @@ service-to-service at `http://gotenberg:3000`; it is not published to the host.
 
 The compose file starts Gotenberg with `--api-timeout=60s` so the engine ceiling stays above
 `pdf_settings.timeout_seconds` and a slow conversion reports a timeout instead of a transport reset.
+
+It also hardens the engine. Use the same flags when Gotenberg runs outside this file:
+
+| Flag | Effect |
+| --- | --- |
+| `--chromium-deny-private-ips` | Chromium cannot reach loopback, private or link-local addresses. |
+| `--chromium-disable-javascript` | No script runs; templates have none. |
+| `--api-disable-download-from`, `--webhook-disable` | The engine ignores remote downloads and webhooks. |
+| `--api-body-limit=200MB` | Upload ceiling, above the 128 MiB a merged batch may send. |
+| `--chromium-max-queue-size=32` | A full queue is refused, reported as `PDF_STUDIO_ENGINE_BUSY`. |
+| `--chromium-max-memory=1500MB` | Over it, Chromium is restarted and conversions in flight fail with 503. |
+
+The service healthcheck calls `/health`. Do not set `--pdf-disable-stages` (`PDF_DISABLE_STAGES`):
+merging, color conversion and optimization are stages.
+
+## Upgrading
+
+1. Back up the database first. A newer Directus image migrates it, and initialization changes
+   the PDF Studio schema.
+2. Update the repository, then `npm install && npm run build`.
+3. Run `docker compose up -d`. It recreates Gotenberg with the new image and
+   [flags](#install-as-a-mounted-extension). Outside this compose file, recreate your Gotenberg
+   with 9.16.0 and the same flags.
+4. Run `docker compose restart directus` so the new `dist/` is loaded, then hard-refresh Studio.
+
+The compose default is now Directus 12.8.0; set `DIRECTUS_VERSION` to stay on another
+supported release. New fields, such as `pdf_watermark` and `pdf_password_field`, are added on
+startup; no manual schema change is needed. See also the
+[`optimize_passes` migration](configuration.md#pdf_settings-singleton) and check the layout of
+templates that rely on [engine fonts](../RISKS.md#supported-hosts).
 
 ## Install from the Marketplace
 
