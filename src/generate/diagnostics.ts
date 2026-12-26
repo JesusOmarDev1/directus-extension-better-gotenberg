@@ -1,6 +1,7 @@
 import { invalidConfiguration, PdfStudioError } from '../shared/errors.ts';
 import type { Wording } from '../shared/errors.ts';
-import { wording } from '../shared/i18n/index.ts';
+import { t, wording } from '../shared/i18n/index.ts';
+import { TemplateError } from '../render/errors.ts';
 import { MAX_BATCH_PDF_MIB, MAX_DOCUMENT_IMAGE_MIB, MAX_IMAGE_MIB, MAX_RUN_IMAGE_MIB } from '../shared/limits.ts';
 
 /**
@@ -79,12 +80,19 @@ export function recordUnreadable(total: number, missing: readonly string[]): Pdf
 	);
 }
 
-/** The template references a field the record does not carry for this requester. */
-export function fieldUnavailable(recordId: string, cause: Error): PdfStudioError {
-	const error = new PdfStudioError(
-		'PDF_STUDIO_FIELD_UNAVAILABLE',
-		wording('field.unavailable', { record: recordId, cause: cause.message }),
-	);
+/**
+ * A record could not supply what a marker asks for. `part` is the template column it stands
+ * in. Only an unavailable field suggests checking the field and the permissions.
+ */
+export function fieldUnavailable(recordId: string, part: string, cause: Error): PdfStudioError {
+	const { line, column } = cause instanceof TemplateError ? cause : { line: null, column: null };
+	const key = cause.message.startsWith('field not available') ? 'field.unavailable' : 'field.unrenderable_value';
+	const error = new PdfStudioError('PDF_STUDIO_FIELD_UNAVAILABLE', (locale) => t(locale, key, {
+		record: recordId,
+		part: `pdf_templates.${part}`,
+		position: line === null ? '' : t(locale, 'template.position', { line, column: column ?? 0 }),
+		cause: cause.message,
+	}));
 
 	// Keeps the marker's position for a draft check; no response serializes it.
 	error.cause = cause;

@@ -12,9 +12,9 @@ import type { Condition } from './conditions.ts';
  *
  * - `{{ $field }}` reads the selected record; a dot walks into nested values.
  * - `{{ @item.field }}` reads the related item of the enclosing `#each` body.
- * - `{{money $total "MXN"}}` and the other helpers of `format.ts` print a formatted value
+ * - `{{money $total "MXN"}}`, `{{money $total $currency}}` and the other helpers of `format.ts` print a formatted value
  *   in text positions; the list is closed (S7).
- * - `{{ ($a + $b) }}`, `{{sum($lines, qty * price)}}` and `{{count $lines}}` calculate
+ * - `{{ ($a + $b) }}`, `{{round($a, 2)}}`, `{{sum($lines, qty * price)}}` and `{{count $lines}}` calculate
  *   (see `expression.ts`), in text positions only (S9).
  * - `{{#if <condition>}}…{{else}}…{{/if}}` (see `conditions.ts`) and `{{#each <path>}}…{{else}}…{{/each}}`.
  * - Loops nest one level; inside the inner loop `@item` is the innermost element.
@@ -515,6 +515,10 @@ export function parseTemplate(source: string): TemplateNode[] {
 
 			current.push({ kind: 'value', expression: value, css: null, format, line: position.line, column: position.column });
 			return;
+		}
+
+		if (call?.[1] === 'round' && call[2] !== undefined) {
+			throw new TemplateError(TEMPLATE_SYNTAX, 'round is written round(calculation, decimals)', position);
 		}
 
 		if (call?.[2] !== undefined) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown helper', position);

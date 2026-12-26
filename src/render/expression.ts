@@ -12,7 +12,8 @@ import { memberOf } from './translated.ts';
  *
  *     sum        := product (("+" | "-") product)*
  *     product    := unary (("*" | "/") unary)*
- *     unary      := "-" unary | "(" sum ")" | aggregate | number | path
+ *     unary      := "-" unary | "(" sum ")" | round | aggregate | number | path
+ *     round      := "round" "(" sum "," decimals ")"
  *     aggregate  := ("sum" | "avg" | "min" | "max") "(" list "," sum ")" | "count" "(" list ")"
  *
  * Binary operators need a space on both sides, because `-`, `+` and `*` may be part of
@@ -25,6 +26,7 @@ export type Expression =
 	| { kind: 'row'; segments: string[] }
 	| { kind: 'number'; value: string }
 	| { kind: 'negate'; term: Expression }
+	| { kind: 'round'; term: Expression; decimals: number }
 	| { kind: 'binary'; operator: BinaryOperator; left: Expression; right: Expression }
 	| Aggregate;
 
@@ -45,8 +47,11 @@ const MAX_DIGITS = 1000;
 /** A result that went through a division is rounded here, which removes the cut of the quotient. */
 const QUOTIENT_PLACES = 20;
 
-/** Where a calculation starts: a parenthesis or an aggregate call. */
-export const CALCULATION = /\s*(?:\(|(?:sum|avg|min|max|count)\s*\()/y;
+/** The most decimals `round` and `number` take. */
+export const MAX_DECIMALS = 20;
+
+/** Where a calculation starts: a parenthesis, a `round` or an aggregate call. */
+export const CALCULATION = /\s*(?:\(|(?:sum|avg|min|max|count|round)\s*\()/y;
 
 const TOKEN = /\s*(?:([(),])|([^\s(),"']+))/y;
 const NUMBER = /^\d+(?:\.\d+)?$/;
@@ -152,6 +157,8 @@ export function parseExpression(
 
 		cursor = token.end;
 
+		if (token.text === 'round' && peek()?.text === '(') return round(row);
+
 		if (/^(?:sum|avg|min|max|count)$/.test(token.text) && peek()?.text === '(') {
 			if (row) throw fail(totalRefused ?? 'a total cannot hold another total');
 
@@ -159,6 +166,25 @@ export function parseExpression(
 		}
 
 		return operand(token.text, row);
+	};
+
+	const round = (row: boolean): Expression => {
+		const refused = () => fail(`round needs its decimals, from 0 to ${MAX_DECIMALS}`);
+
+		operate();
+		open();
+		const term = sum(row);
+
+		if (peek()?.text !== ',') throw refused();
+		expect(',');
+
+		const decimals = peek();
+
+		if (decimals === null || !/^\d+$/.test(decimals.text) || Number(decimals.text) > MAX_DECIMALS) throw refused();
+		cursor = decimals.end;
+		close();
+
+		return { kind: 'round', term, decimals: Number(decimals.text) };
 	};
 
 	const operand = (text: string, row: boolean): Expression => {
@@ -314,6 +340,14 @@ function evaluate(
 			const term = required(expression.term);
 
 			return { number: term.number.negated(), divided: term.divided };
+		}
+
+		case 'round': {
+			const term = required(expression.term);
+			// The cut of a quotient is removed first, so 0.005 / 7 * 7 rounds as 0.005.
+			const exact = term.divided ? term.number.decimalPlaces(QUOTIENT_PLACES) : term.number;
+
+			return bounded(exact.decimalPlaces(expression.decimals, Decimal.ROUND_HALF_UP), false);
 		}
 
 		case 'binary': {

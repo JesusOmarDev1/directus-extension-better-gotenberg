@@ -195,8 +195,8 @@ Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
 - `money`, `number` and `percent` read numbers and numeric strings such as Directus decimals
   (digits, an optional leading `-` and decimal part; no exponent, separators or spaces). Strings
   keep every digit. Rounding is half away from zero.
-- `money` needs a quoted ISO 4217 code in capitals that the server knows (`"MXN"`, `"USD"`); the
-  currency decides the decimals. The code cannot come from a field.
+- `money` needs a currency: a quoted ISO 4217 code in capitals that the server knows (`"MXN"`,
+  `"USD"`), or a [field that holds one](#currency-per-record). The currency decides the decimals.
 - `number` needs its number of decimals, from 0 to 20, and prints exactly that many.
 - `percent` reads a fraction: `0.16` prints `16%`. It shows up to two decimals.
 - Date styles are `short`, `medium` (default), `long` and `full`. `datetime` uses the style for the
@@ -207,6 +207,33 @@ Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
 - `datetime` on a date-only value is an error, and so are a time-only value and a day that does
   not exist, such as `2026-02-31`.
 - A plain marker such as `{{ $due }}` still prints the value as stored.
+
+### Currency per record
+
+The second argument of `money` may be a field with the record's own currency code:
+
+```html
+<p>{{money $total $currency}} · {{money $total $customer.currency}}</p>
+<ul>{{#each $lines}}<li>{{money (@item.quantity * @item.unit_price) @item.currency}}</li>{{/each}}</ul>
+<p>{{money sum($lines, round(quantity * unit_price, 2)) $currency}}</p>
+```
+
+With `total: '1250.50'`, `currency: 'MXN'`, `customer: { currency: 'USD' }`, one line of
+`{ quantity: 2, unit_price: '10', currency: 'JPY' }` and `en-US`:
+
+```text
+<p>MX$1,250.50 · $1,250.50</p>
+<ul><li>¥20</li></ul>
+<p>MX$20.00</p>
+```
+
+- The field is `$path` or `@item.path` inside a loop, through to-one relations. A relation to a
+  currencies collection is not a code: name its code field (`$currency.code`).
+- The value must be exactly what a quoted code would be: three capitals the server knows.
+  `mxn` or `MXN ` are refused rather than adjusted; fix the stored value.
+- `null`, empty or any other value fails with `PDF_STUDIO_FIELD_UNAVAILABLE`, also when the
+  amount is empty. No other currency is ever used instead. A missing or unreadable field is an
+  error as everywhere.
 
 ### Labels and badges
 
@@ -279,11 +306,12 @@ a condition. Totals run over a list.
 {{money sum($lines, qty * price) "MXN"}}
 {{count $lines}}
 {{avg($lines, qty)}} {{min($lines, price)}} {{max($lines, price)}}
+{{round($a / 3, 2)}}
 ```
 
 The first line needs a loop. With `{ a: '80', b: '40.5', lines: [{ qty: 2, price: '10.50' }, { qty: 3, price: '0.10' }] }`
 and `en-US`, the lines print `MX$21.00` and `MX$0.30` (one per row), `120.50`, `39.5`, `large`,
-`MX$21.30`, `2` and `2.5 0.1 10.5`.
+`MX$21.30`, `2`, `2.5 0.1 10.5` and `26.67`.
 
 **Operators.** `+`, `-`, `*`, `/`, a leading minus (`-$a`) and parentheses. `*` and `/` bind
 tighter than `+` and `-`; operators of the same level apply left to right.
@@ -317,17 +345,44 @@ and `$a-1` names a field called `a-1`.
 - Operands are numbers or numeric strings (digits, an optional leading `-` and decimal part).
 - `+`, `-` and `*` are exact. A division keeps 40 decimal places, and a result that involved a
   division (`avg` included) is rounded to 20, so `(0.005 / 7 * 7)` is `0.005`.
-- Nothing else is rounded until it is printed: `money` and `number` round half away from zero.
-  Each printed row is rounded on its own, so printed rows may not add up to the printed total.
+- Otherwise nothing is rounded until it is printed: `money` and `number` round half away from
+  zero. Each printed row is rounded on its own, so printed rows may not add up to the printed
+  total; [`round`](#rounding) makes them add up.
 - Without a helper the exact result prints as a plain number (`21.3`, not `21.30`).
 - A calculation as a condition operand compares as a number.
+
+### Rounding
+
+`round(calculation, decimals)` rounds half away from zero, on exact decimals. Round each line
+inside the total when the printed lines must add up to it:
+
+```html
+<ul>{{#each $lines}}<li>{{money round(@item.qty * @item.price, 2) "USD"}}</li>{{/each}}</ul>
+<p>Lines rounded first: {{money sum($lines, round(qty * price, 2)) "USD"}}</p>
+<p>Sum rounded once: {{money sum($lines, qty * price) "USD"}}</p>
+```
+
+With three lines of `{ qty: 1, price: '0.335' }`:
+
+```text
+<ul><li>$0.34</li><li>$0.34</li><li>$0.34</li></ul>
+<p>Lines rounded first: $1.02</p>
+<p>Sum rounded once: $1.01</p>
+```
+
+- It works wherever a calculation does: on its own, in helpers and parentheses, in totals and
+  their rows, in `#if` and `where`, and inside another `round`.
+- `decimals` is a whole number from 0 to 20, written in the template.
+- Without a helper the result prints as a plain number (`2.5`, not `2.50`).
+- `round` alone is still a field name: `$round`, `@item.round`, or `round` inside a total.
 
 **Errors.** `null`, an empty or non-numeric operand, and division by zero fail the document with
 `PDF_STUDIO_FIELD_UNAVAILABLE`; inside a total the message names the row by its position. So does
 a total over something that is not a list, and an operand or result over 1000 digits.
 
-**Limits.** Parentheses nest 20 levels at most and one calculation holds at most 100 operations.
-Calculations are refused inside `<style>` and HTML attributes.
+**Limits.** Parentheses, `round` included, nest 20 levels at most and one calculation holds at
+most 100 operations.
+Calculations and totals are refused inside `<style>` and HTML attributes.
 
 ### Values inside `<style>`
 
@@ -344,6 +399,9 @@ Calculations are refused inside `<style>` and HTML attributes.
   a quoted string it reads as the original text (`O'Brien & <x>`); outside one it is a single
   inert name.
 - A remote URL from a record is still refused.
+- The stylesheet is parsed after values are printed: a value that is not valid CSS where it
+  stands (a lone `:` as a color) fails the whole document with `PDF_STUDIO_TEMPLATE_INVALID`.
+- Calculations and totals are refused inside `<style>`.
 - Markers are not allowed in `style` attributes.
 
 ### HTML comments
@@ -630,9 +688,10 @@ A template is validated **before any record is read**, so a structural mistake c
 - an unreadable calculation: a missing space around an operator, unbalanced or too deeply nested
   parentheses, parentheses around only a field or a number (`($a)`; around a total, as in
   `(count($lines))`, they are accepted), or a total without its list;
+- `round` outside a calculation form, or without decimals from 0 to 20;
 - an unreadable or repeated `where` or `sort`, including an empty one;
 - an unknown helper name, or a helper with arguments it cannot use (such as a missing or unknown
-  currency code);
+  currency code, or a currency that is neither quoted nor a field);
 - a block that opens or closes a `<style>` element without containing all of it;
 - `@item` outside the real branch of a loop;
 - loops nested more than one level;
@@ -660,7 +719,8 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
 - foreign content (SVG and MathML) and opaque or embedded markup (`iframe`, `object`, `embed`,
   `applet`, `base`, `meta` refresh, `noscript` and raw-text containers such as `xmp`) is
   refused with `PDF_STUDIO_TEMPLATE_INVALID`. The template is body HTML, not an embedded
-  document;
+  document. If the element also has a remote or missing reference, the code of that error
+  (`PDF_STUDIO_REMOTE_RESOURCE` or `PDF_STUDIO_ASSET_MISSING`) is the one answered;
 - any reference that would make the engine fetch something is refused: a remote URL or a
   missing asset in reference-bearing attributes (`src`, `href`, `poster`, `data`, `action`,
   `formaction`, `background`, `srcset` and the other HTML URL attributes), in a `style`
@@ -677,6 +737,9 @@ re-serialized as well-formed HTML, and every stylesheet is parsed as CSS:
   GIF, WEBP or AVIF. The template logo uses the same validator: its PNG or JPEG bytes are read
   under the request's accountability, capped at 512 KiB, checked against the declared MIME and
   embedded only as a `data:` URI.
+
+A `@page` `size` with `auto`, such as `80mm auto`, is not refused but prints A4: give both
+dimensions (`size: 80mm 200mm`).
 
 The template `@page` rule still controls page geometry; the theme CSS may not define `@page`.
 HTML comments and the template's own whitespace are preserved by the re-serialization.

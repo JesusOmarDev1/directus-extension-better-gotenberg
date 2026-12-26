@@ -49,7 +49,9 @@ const enUS = {
 	'records.unreadable':
 		'{missing} of {total} records could not be read with this request\'s permissions ({list}). A record must be readable to be generated, and nothing was generated.',
 	'field.unavailable':
-		'The template could not read a field of record {record}: {cause}. The field may not exist on the collection, or the request\'s permissions may hide it; a hidden field is never rendered as empty.',
+		'The template could not read a field of record {record} in {part}{position}: {cause}. The field may not exist on the collection, or the request\'s permissions may hide it; a hidden field is never rendered as empty.',
+	'field.unrenderable_value':
+		'The template could not read a field of record {record} in {part}{position}: {cause}.',
 	'password.unreadable':
 		'The PDF password field "{field}" of record {record} could not be read with this request\'s permissions, or it does not exist. Grant read access to that field or correct its name in the template; nothing was generated.',
 	'password.empty':
@@ -302,7 +304,9 @@ const esMX: Record<MessageKey, string> = {
 	'records.unreadable':
 		'No se pudieron leer {missing} de {total} registros con los permisos de esta solicitud ({list}). Un registro debe ser legible para poder generarse, y no se generó nada.',
 	'field.unavailable':
-		'La plantilla no pudo leer un campo del registro {record}: {cause}. Puede que el campo no exista en la colección o que los permisos de esta solicitud lo oculten; un campo oculto nunca se renderiza vacío.',
+		'La plantilla no pudo leer un campo del registro {record} en {part}{position}: {cause}. Puede que el campo no exista en la colección o que los permisos de esta solicitud lo oculten; un campo oculto nunca se renderiza vacío.',
+	'field.unrenderable_value':
+		'La plantilla no pudo leer un campo del registro {record} en {part}{position}: {cause}.',
 	'password.unreadable':
 		'El campo de contraseña "{field}" del registro {record} no se pudo leer con los permisos de esta solicitud, o no existe. Da acceso de lectura a ese campo o corrige su nombre en la plantilla; no se generó nada.',
 	'password.empty':

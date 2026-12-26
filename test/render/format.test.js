@@ -128,7 +128,7 @@ test('S7: helper output is escaped', () => {
 test('S7: helper mistakes are structural errors before any record is read', () => {
 	for (const source of [
 		'{{total $v}}', '{{ upper $v }}', '{{money}}', '{{money $v}}', '{{money $v MXN}}', '{{money $v "mxn"}}',
-		'{{money $v "MXM"}}', '{{money $v $currency}}', '{{money $v "MXN" 2}}', '{{money 5 "MXN"}}',
+		'{{money $v "MXM"}}', '{{money $v currency}}', '{{money $v "MXN" 2}}', '{{money 5 "MXN"}}',
 		'{{number $v}}', '{{number $v 21}}', '{{number $v -1}}', '{{number $v 1.5}}', '{{number $v "2"}}',
 		'{{percent $v 2}}', '{{date $v huge}}', '{{date $v "long"}}', '{{datetime $v long short}}', '{{date @item.due}}',
 		'<a title="{{money $v "MXN"}}">x</a>', '<style>p::after { content: "{{number $v 2}}"; }</style>',

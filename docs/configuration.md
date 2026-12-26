@@ -136,8 +136,8 @@ both saved with the native **Save** button in the collection configuration:
   an administrator has to change. Nothing is generated and no request is made.
 - **Existing assignments are retained.** Releases before this one stored an integer in
   `pdf_studio_template`. On startup each such value is copied into `pdf_studio_template_ref`. The
-  old column stays, hidden, and every save writes the same assignment to it, so going back to an
-  earlier release keeps the assignments. If the copy fails, the old value is still used, the failure
+  old column stays, hidden, and every save writes the same assignment to it, so an
+  earlier release still reads the assignments, but see [going back](installation.md#going-back). If the copy fails, the old value is still used, the failure
   is logged and the next start tries again.
   Meanwhile the field looks empty. Saving it, with a template or empty, replaces the old value for good;
   to unassign, choose a template, save, then clear it and save.
@@ -215,7 +215,7 @@ refused at generation. A validation rule an administrator already set on either 
 **Upgrading.** Initialization turns the JSON editor of `optimize_passes` into checkboxes and
 rewrites the stored object (`{"dedup": false, …}`, or an empty value) as the list of passes that
 were active. A value holding unknown keys or non-boolean entries is left as stored. An earlier
-release cannot read the list, so restore the object before downgrading.
+release refuses to start on the changed field: see [going back](installation.md#going-back).
 
 Initialization also replaces the URL rule and the message that an earlier release seeded on
 `gotenberg_url`, only while each still holds exactly that text; customized ones are kept. A stored

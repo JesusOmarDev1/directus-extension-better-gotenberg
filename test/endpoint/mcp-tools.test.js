@@ -494,7 +494,8 @@ test('S5: money fields never suggest a currency; an obvious currency field is of
 	try {
 		const { text } = await tool('describe_collection', { collection: 'orders' });
 
-		assert.ok(text.includes('{{number $total 2}} {{ $currency }}'), text);
+		assert.ok(text.includes('{{money $total $currency}}'), text);
+		assert.doesNotMatch(text, /\{\{number \$total/);
 	} finally {
 		delete FIELDS.orders.currency;
 		delete SCHEMA.collections.orders.fields.currency;
