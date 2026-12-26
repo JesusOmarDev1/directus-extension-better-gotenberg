@@ -44,13 +44,13 @@ test('S2: an integer assignment is copied and kept; a second run writes nothing'
 	assert.equal(metas.invoices[OLD], 7, 'an earlier release still finds its assignment');
 });
 
-test('S2: an integer that differs was saved by an earlier release after a downgrade, and wins', async () => {
+test('S2: initialization never replaces a stored new value, even when the integer differs', async () => {
 	const metas = { invoices: { [OLD]: 7, [NEW]: ref(9) } };
 	const { port, writes } = host(metas);
 
-	assert.equal(await port.migrateCollectionTemplates(), 1);
-	assert.deepEqual(writes, [['invoices', { [NEW]: ref(7) }]]);
-	assert.deepEqual(metas.invoices[NEW], ref(7));
+	assert.equal(await port.migrateCollectionTemplates(), 0);
+	assert.deepEqual(writes, []);
+	assert.deepEqual(metas.invoices, { [OLD]: 7, [NEW]: ref(9) });
 });
 
 test('S2: the old value stays when the new one is unreadable or the write is refused', async () => {

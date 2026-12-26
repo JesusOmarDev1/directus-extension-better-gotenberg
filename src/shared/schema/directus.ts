@@ -3,7 +3,6 @@ import {
 	COLLECTION_TEMPLATE_FIELD,
 	LEGACY_COLLECTION_TEMPLATE_FIELD,
 	normalizeTemplateId,
-	templateAssignmentId,
 	templateAssignmentValue,
 } from '../template-assignment.ts';
 import { RETIRED_TRANSLATIONS } from './definition.ts';
@@ -375,10 +374,8 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 		},
 
 		/**
-		 * Copies each integer assignment into the json field. The integer stays, so an earlier
-		 * release still works. Every save writes both alike (see `hook/collection-template.ts`),
-		 * so an integer that differs was saved by an earlier release later on, and it wins.
-		 * An unreadable new value keeps both.
+		 * Copies each integer assignment into an empty json field, and never replaces a stored
+		 * value. The integer stays, so an earlier release still works.
 		 */
 		async migrateCollectionTemplates(): Promise<number> {
 			const collections = new services.CollectionsService(options());
@@ -387,15 +384,9 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			for (const { collection, meta } of await collections.readByQuery()) {
 				const legacy = normalizeTemplateId(meta?.[LEGACY_COLLECTION_TEMPLATE_FIELD]);
 
-				if (legacy === null) continue;
-
 				const current = meta?.[COLLECTION_TEMPLATE_FIELD];
 
-				if (current !== null && current !== undefined) {
-					const assigned = templateAssignmentId(current);
-
-					if (assigned === null || assigned === legacy) continue;
-				}
+				if (legacy === null || (current !== null && current !== undefined)) continue;
 
 				await collections.updateOne(collection, { meta: { [COLLECTION_TEMPLATE_FIELD]: templateAssignmentValue(legacy) } });
 				migrated += 1;
