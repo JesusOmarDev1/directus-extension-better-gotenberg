@@ -105,6 +105,16 @@ startup; no manual schema change is needed. See also the
 [`optimize_passes` migration](configuration.md#pdf_settings-singleton) and check the layout of
 templates that rely on [engine fonts](../RISKS.md#supported-hosts).
 
+### Going back
+
+To return to an earlier release, restore the backup from step 1 together with the old image and
+`dist/`. An earlier release started on the upgraded database keeps the data but refuses to generate:
+initialization stops because the interface of `pdf_settings.optimize_passes` changed, and every
+request answers 503. Starting the newer release again works, with nothing lost.
+
+Do not stop Directus while it migrates. A Directus migration cut halfway may not resume; restore the
+backup then.
+
 ## Install from the Marketplace
 
 Installing this package from the Marketplace requires `MARKETPLACE_TRUST=all`.
