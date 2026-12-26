@@ -281,7 +281,33 @@ claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mc
 
 | Tool | Answers |
 | --- | --- |
+| `template_guide` | The [template skill](../skills/pdf-studio-templates/SKILL.md) by topic; without a topic, the list of topics. |
+| `describe_collection` | The fields you may read, as markers to copy: format helpers by type, choice values and colors, relations one hop deep, translations. `language` sets the choice texts. |
 | `list_templates` | The templates and themes you can read: id, name, language, theme, and the collections that use each template when you can read `directus_collections` (app users can). |
+| `validate_template` | `OK`, or each problem of an unsaved body and CSS with its code, message and position. Gotenberg is not called. |
+| `preview_template` | One page of the real PDF of an unsaved draft with one real record, as a PNG image, and the page count. |
+
+The recommended order, which the server also gives the assistant: `template_guide`,
+`describe_collection`, `validate_template`, `preview_template`, your OK, save through Directus's
+MCP server, and an administrator assigns the template to the collection.
+
+**Drafts.** `validate_template` and `preview_template` take `collection`, `body` (up to 200,000
+characters), `css` (up to 100,000), `theme` and `language`; `preview_template` also takes `id` and
+`page`. Any other argument is refused, so a draft has no password, watermark, header, footer, logo
+or time zone (timestamps print in UTC). Without `id` the first record you can read is used, and
+without `theme` the first theme you can read; the answer names both. A draft goes through the same
+checks, limits and conversion queue as generation; the optimizer and color settings are not applied.
+
+A check runs one record: a field used only in a branch or loop that record does not run is not
+checked. Without any readable record, `validate_template` checks syntax, theme and CSS only.
+
+**The preview image.** Gotenberg converts the draft as generation would, and
+[PDFium](https://pdfium.googlesource.com/pdfium/) inside the Directus process turns the page asked
+for (`page`, default 1, one per call) into a PNG on white, so page breaks, repeated table headers
+and `@page` margin boxes are the real ones. A page past the end answers the page count. The image
+is at 108 dpi (892 × 1262 for A4), and a larger page is scaled down to at most 1.2 megapixels and
+1568 pixels on a side. Drawing a page blocks the Directus process for a moment (about 0.3 s for an
+A4 page on the development machine); PDFium is loaded only when a preview is asked for.
 
 The server is stateless: no session and no stream, and each answer is plain JSON. It speaks the
 protocol revisions 2025-03-26 to 2026-07-28. `GET` and `DELETE` answer 405. The body limit is

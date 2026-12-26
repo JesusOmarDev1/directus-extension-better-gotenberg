@@ -92,6 +92,28 @@ export type Language = { code: string; name: string | null };
 /** One record as the request accountability sees it. */
 export type RecordRow = Record<string, unknown>;
 
+/** One field the requester may read, as the schema and its metadata describe it. */
+export type FieldInfo = {
+	name: string;
+	type: string;
+	special: readonly string[];
+	/** Decimal places of a numeric column. */
+	scale: number | null;
+	/** Whether the field offers choices to `{{label}}` and `{{badge}}`. */
+	choices: boolean;
+	primary: boolean;
+	relation?: {
+		/** `any` is many-to-any, which templates cannot follow. */
+		kind: 'one' | 'many' | 'any';
+		/** The related collection; the junction for a many-to-many. */
+		collection: string;
+		/** The field of the related collection that points back. */
+		parentField?: string;
+		/** The junction field that leads to the other side. */
+		junctionField?: string;
+	};
+};
+
 /**
  * The explicit template assignment a collection carries in its configuration (S1, S2).
  *
@@ -142,6 +164,10 @@ export type DataPort = {
 	readCollectionTemplate(collection: string): Promise<TemplateAssignment>;
 	readTemplateById(id: string | number): Promise<TemplateRow | null>;
 	readThemeById(id: string | number): Promise<ThemeRow | null>;
+	/** The fields the requester may read; `null` when none is, or the collection does not exist. */
+	describeFields(collection: string): Promise<FieldInfo[] | null>;
+	/** The id of the first record the requester can read, or `null`. */
+	firstRecordId(collection: string): Promise<string | null>;
 	/**
 	 * The template logo, always under the requester's accountability (S2, S7). A system
 	 * or null-accountability read is refused, never used as a fallback.

@@ -86,6 +86,11 @@ handler would have to track. The API build loads it on first use from `dist/api-
 `zod` in its own chunk so that no chunk imports `api.js` back (an extension reload re-imports only
 `api.js`).
 
+`@hyzyla/pdfium` (pinned, MIT, no dependencies; its wasm is PDFium, BSD-3-Clause and Apache-2.0)
+draws the pages `preview_template` shows: Gotenberg cannot turn a PDF into an image, and a
+screenshot of the HTML shows no page breaks, repeated headers or page numbers. Only a preview loads
+it. The build copies `pdfium.wasm` (5.3 MB) beside the chunk instead of inlining it as base64.
+
 - **No new runtime dependency without a stated reason** in the commit message or pull request, and **a bundle-size check** of the built `dist/api.js` before and after.
 - **Prefer writing the small thing.** The catalog, the ZIP writer and the error class are
   in-repo because the alternative was a package for a few dozen lines.

@@ -13,8 +13,8 @@ import { wording, type MessageKey } from '../shared/i18n/index.ts';
 export type InvalidRequestKey = Extract<MessageKey, `request.invalid.${string}`>;
 
 /** The request itself is unusable: a missing path value or an invalid query. */
-export function requestInvalid(key: InvalidRequestKey): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording(key));
+export function requestInvalid(key: InvalidRequestKey, params?: Record<string, string | number>): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording(key, params));
 }
 
 /**

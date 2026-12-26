@@ -142,7 +142,13 @@ test('S1: a 2025 client initializes, lists and calls with plain JSON answers and
 
 	const listed = await send(fakeHost(), { body: rpc('tools/list') });
 
-	assert.deepEqual(listed.json.result.tools.map((tool) => [tool.name, tool.annotations.readOnlyHint]), [['list_templates', true]]);
+	assert.deepEqual(listed.json.result.tools.map((tool) => [tool.name, tool.annotations.readOnlyHint]), [
+		['template_guide', true],
+		['describe_collection', true],
+		['list_templates', true],
+		['validate_template', true],
+		['preview_template', true],
+	]);
 });
 
 test('S1: a 2026-07-28 client discovers, lists and calls with plain JSON answers', async () => {

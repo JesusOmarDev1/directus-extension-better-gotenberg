@@ -63,6 +63,8 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 		listTemplates: () => requester.listTemplates(),
 		readTemplateById: (id) => requester.readTemplateById(id),
 		readThemeById: (id) => requester.readThemeById(id),
+		describeFields: (collection) => requester.describeFields(collection),
+		firstRecordId: (collection) => requester.firstRecordId(collection),
 		readLogoById: (id) => requester.readLogoById(id),
 		readImageById: (id, size) => requester.readImageById(id, size),
 		readChoices: (collection, paths, languages) => requester.readChoices(collection, paths, languages),

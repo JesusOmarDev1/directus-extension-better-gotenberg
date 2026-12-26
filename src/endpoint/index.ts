@@ -134,6 +134,9 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 	mountMcp(router, {
 		requesterFor,
 		dataFor,
+		http,
+		fonts,
+		watch: watchDisconnect,
 		publicUrl: context.env?.PUBLIC_URL,
 		log,
 		fail: (response, error, locale) => fail(response, error, locale, log),

@@ -3,6 +3,8 @@ import { assertReady, describeFailure } from '../handler.ts';
 import type { Requester } from '../handler.ts';
 import { mcpOff, mcpRefused, requestInvalid, unidentifiedRequest } from '../diagnostics.ts';
 import type { DataPort } from '../../generate/types.ts';
+import type { HttpPort } from '../../generate/gotenberg.ts';
+import type { FontsDependencies } from '../../generate/pipeline.ts';
 import type { Router, Request as HostRequest, Response as HostResponse } from 'express';
 
 export type McpRequest = {
@@ -16,6 +18,10 @@ export type McpRequest = {
 export type McpRoute = {
 	requesterFor(request: McpRequest): Requester;
 	dataFor(request: McpRequest): DataPort;
+	http: HttpPort;
+	fonts: FontsDependencies | null;
+	/** Calls `abort` when the client disconnects; answers the function that stops watching. */
+	watch(request: McpRequest, response: HostResponse, abort: () => void): () => void;
 	/** `PUBLIC_URL`, the only browser origin that may call the route. */
 	publicUrl: unknown;
 	log(message: string): void;
@@ -38,6 +44,8 @@ export function mountMcp(router: Router, route: McpRoute): void {
 		}
 
 		const requester = route.requesterFor(request);
+		const controller = new AbortController();
+		const stopWatching = route.watch(request, response, () => controller.abort());
 
 		try {
 			const origin = header(request, 'origin');
@@ -75,6 +83,9 @@ export function mountMcp(router: Router, route: McpRoute): void {
 				body,
 				{
 					data,
+					http: route.http,
+					fonts: route.fonts,
+					signal: controller.signal,
 					describeError: (error) => {
 						const [entry] = describeFailure(error, requester.locale).body.errors;
 						const code = entry!.extensions.code;
@@ -86,9 +97,15 @@ export function mountMcp(router: Router, route: McpRoute): void {
 				},
 			);
 
-			send(response, answer.status, answer.headers.get('content-type'), await answer.text());
+			const text = await answer.text();
+
+			if (controller.signal.aborted) return;
+
+			send(response, answer.status, answer.headers.get('content-type'), text);
 		} catch (error) {
-			route.fail(response, error, requester.locale);
+			if (!controller.signal.aborted) route.fail(response, error, requester.locale);
+		} finally {
+			stopWatching();
 		}
 	});
 }

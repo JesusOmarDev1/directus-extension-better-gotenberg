@@ -1,22 +1,25 @@
 import { listTemplates } from './tools/list-templates.ts';
-import type { McpTool } from './tools/types.ts';
-import type { DataPort } from '../../generate/types.ts';
+import { describeCollection } from './tools/describe-collection.ts';
+import { templateGuide } from './tools/template-guide.ts';
+import { previewTemplate, validateTemplateTool } from './tools/draft-tools.ts';
+import { textAnswer } from './tools/types.ts';
+import type { McpContext, McpTool } from './tools/types.ts';
 
-const TOOLS: readonly McpTool[] = [listTemplates];
+const TOOLS: readonly McpTool[] = [templateGuide, describeCollection, listTemplates, validateTemplateTool, previewTemplate];
 
 /** Kept equal to `package.json` by a test. */
 const VERSION = '0.1.0';
 
 const INSTRUCTIONS =
 	'PDF Studio helps you author the PDF templates of this Directus instance: inspect what exists and check drafts. ' +
+	'Work in this order: 1) template_guide (read "overview", then "syntax"); 2) describe_collection for the fields ' +
+	'(list_templates for the themes); 3) validate_template until OK; 4) preview_template and look at the image; ' +
+	'5) show the human the result and get an explicit OK; 6) save with the Directus MCP server; 7) ask an ' +
+	'administrator to assign the template to the collection. ' +
 	'It never saves, creates, changes or deletes anything. To save a template or theme, use the Directus MCP server ' +
 	'(or the Directus API), and only after the human has seen the change and explicitly said OK.';
 
-export type McpCall = {
-	data: DataPort;
-	/** The answer for a failed tool: a stable code and a message, never a stack. */
-	describeError(error: unknown): string;
-};
+export type McpCall = McpContext;
 
 /**
  * Serves one POST with the official SDK: a new server per request, no session, plain
@@ -39,12 +42,14 @@ export async function serveMcp(request: Request, body: unknown, call: McpCall): 
 					title: tool.title,
 					description: tool.description,
 					annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+					// The SDK's own validator: unknown arguments are refused, and no schema library is added.
+					inputSchema: inputSchema(sdk, tool),
 				},
-				async () => {
+				async (args) => {
 					try {
-						return { content: [{ type: 'text' as const, text: JSON.stringify(await tool.run(call.data)) }] };
+						return await tool.run(args, call);
 					} catch (error) {
-						return { isError: true, content: [{ type: 'text' as const, text: call.describeError(error) }] };
+						return textAnswer(call.describeError(error), true);
 					}
 				},
 			);
@@ -82,6 +87,33 @@ export async function serveMcp(request: Request, body: unknown, call: McpCall): 
 	} finally {
 		await handler.close();
 	}
+}
+
+/** The SDK's own JSON Schema validator, so no schema library is added. */
+function inputSchema(sdk: typeof import('@modelcontextprotocol/server'), tool: McpTool) {
+	const schema = sdk.fromJsonSchema<Record<string, unknown>>({
+		type: 'object',
+		properties: tool.input,
+		required: tool.required ?? [],
+		additionalProperties: false,
+	});
+	const standard = schema['~standard'];
+
+	return {
+		'~standard': {
+			...standard,
+			// Its own refusal of an unknown argument does not name it.
+			validate: (value: unknown) => {
+				const unknown = Object.keys((value ?? {}) as object).filter((name) => !Object.hasOwn(tool.input, name));
+
+				if (unknown.length === 0) return standard.validate(value);
+
+				const accepted = Object.keys(tool.input).join(', ') || 'none';
+
+				return { issues: [{ message: `unknown argument ${unknown.join(', ').slice(0, 200)}; accepted: ${accepted}` }] };
+			},
+		},
+	};
 }
 
 /** Reads the whole answer before the server that produces it is closed. */

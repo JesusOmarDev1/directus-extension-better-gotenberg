@@ -1,5 +1,8 @@
+import { readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { readSkill } from './src/endpoint/mcp/skill-read.ts';
 
 const require = createRequire(import.meta.url);
 // css-tree's ESM entry (lib/index.js) reads its data files through createRequire, which
@@ -9,6 +12,40 @@ const cssTreeBundle = require.resolve('css-tree/dist/csstree.esm');
 
 export default {
 	plugins: [
+		{
+			// The published package carries no `skills/` folder: the text template_guide answers
+			// is inlined here, into the chunk of the module that reads it when unbuilt.
+			name: 'pdf-studio-skill',
+			load(id) {
+				if (!id.replaceAll('\\', '/').endsWith('/src/endpoint/mcp/skill.ts')) return null;
+
+				const skill = readSkill(new URL('./skills/pdf-studio-templates/', import.meta.url));
+
+				return `export const SKILL = ${JSON.stringify(skill)};`;
+			},
+		},
+		{
+			// PDFium's wasm ships as a file beside the preview's chunk: inlined as base64 it would
+			// be 7.1 MB of JavaScript to parse instead of 5.3 MB of bytes.
+			name: 'pdf-studio-pdfium-wasm',
+			load(id) {
+				if (!id.replaceAll('\\', '/').endsWith('/src/generate/pdfium-wasm.ts')) return null;
+
+				return "import { readFile } from 'node:fs/promises';\n" +
+					"export const readPdfiumWasm = () => readFile(new URL('pdfium.wasm', import.meta.url));";
+			},
+			generateBundle(options) {
+				if (options.entryFileNames !== 'api.js') return;
+
+				const source = readFileSync(require.resolve('@hyzyla/pdfium/pdfium.wasm'));
+
+				this.emitFile({ type: 'asset', fileName: 'api-chunks/pdfium.wasm', source });
+				// The wasm is third party code whose licenses travel with the binary.
+				const notices = path.join(path.dirname(require.resolve('@hyzyla/pdfium/pdfium.wasm')), '../THIRD_PARTY_NOTICES.md');
+
+				this.emitFile({ type: 'asset', fileName: 'api-chunks/pdfium-notices.md', source: readFileSync(notices) });
+			},
+		},
 		{
 			name: 'pdf-studio-css-tree-bundle',
 			resolveId(source) {
@@ -29,6 +66,9 @@ export default {
 				if (name !== 'app.js' && name !== 'api.js') return options;
 
 				const { file, ...rest } = options;
+
+				// Chunk names carry a hash: an earlier build's files would stay and be published.
+				if (name === 'api.js') rmSync(path.join(path.dirname(file), 'api-chunks'), { recursive: true, force: true });
 
 				return {
 					...rest,

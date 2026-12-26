@@ -39,6 +39,10 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 | Many-to-many, deeper relation, list inside a list | Supported: verify each hop and the junction's relation field. Loops nest one level; many-to-any targets are not supported |
 | Updating a template | Read it first and name it (id and name) in the confirmation |
 
+## PDF Studio MCP
+
+If the tools `template_guide`, `describe_collection`, `validate_template` and `preview_template` are connected, prefer them for the guide, the fields, the checks and the preview, then save through the Directus MCP server after the explicit OK: see [PDF Studio MCP](references/mcp-server.md). They are optional; the steps below work without them.
+
 ## Execution Steps
 
 1. Discover fields of the target collection, including related collections. MCP runs with the connected user's permissions, which may exceed those of whoever generates the PDF: that person needs read access to every field used.
@@ -66,6 +70,7 @@ Checklist before delivering:
 ## References
 
 - [Template syntax](references/syntax.md)
+- [PDF Studio MCP server](references/mcp-server.md)
 - [Print CSS, template fields and layout](references/print-css.md)
 - [Error codes](references/errors.md)
 - [Complete example: invoice](references/invoice-example.md)

@@ -58,7 +58,7 @@ Optional variables and mounts are in [Installation](installation.md).
 | Path | Role |
 | --- | --- |
 | `src/hook/` | Initializes the schema on startup, opens the readiness gate, guards theme deletion, drops the old template value when the PDF Template field is saved. |
-| `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. `mcp/` is the MCP server: `route.ts` (access checks), `server.ts` (official SDK, loaded on first use into `dist/api-chunks/`), one module per tool in `tools/`. |
+| `src/endpoint/` | HTTP routes under `/pdf-studio`; a thin adapter over `src/generate/`. `mcp/` is the MCP server: `route.ts` (access checks), `server.ts` (official SDK, loaded on first use into `dist/api-chunks/`), one module per tool in `tools/`. Drafts run through `src/generate/draft.ts`; the build inlines `skills/pdf-studio-templates/` for `template_guide` (`extension.config.js`) copies PDFium's `pdfium.wasm` and its third-party notices into `dist/api-chunks/`, and empties that folder first. A preview draws its page with `src/generate/raster.ts`, loaded on demand; it imports nothing of the bundle, so the entry stays in `api.js`. |
 | `src/generate/` | Template and theme loading, pipeline, one-record rendering and preview (`record.ts`), document composition, Gotenberg, ZIP, naming. |
 | `src/render/` | Template syntax engine; no I/O. |
 | `src/interface/`, `src/layout/` | Studio entries. The preview's viewer state (page, zoom, fit, search, rail, render and request tokens, teardown) is `interface/viewer.ts`, tested with a fake PDF engine; `interface.vue` binds it to the DOM. |
