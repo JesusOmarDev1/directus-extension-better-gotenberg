@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. Human contributors
 [CONTRIBUTING.md](CONTRIBUTING.md); operators want [README.md](README.md).
 
 This is a Directus 12 extension bundle: one HTTP endpoint, one initialization hook, one item
-interface, one collection sidebar layout and one collection settings interface that turn collection records into PDFs through
+interface and one collection sidebar layout that turn collection records into PDFs through
 Gotenberg. It is download-only: there is no Flow operation, and no code path writes to Directus
 Files or Directus Folders.
 
@@ -90,7 +90,6 @@ disposable Directus host configured with `PDF_STUDIO_E2E_URL`, `PDF_STUDIO_E2E_E
 | `src/endpoint/` | `GET /pdf-studio/preview/…` and `GET /pdf-studio/document/…`. |
 | `src/interface/` | The optional alias presentation interface: **Preview** and **Download PDF**; the template comes from the collection configuration. |
 | `src/layout/` | The collection sidebar layout: merged-PDF and ZIP downloads using the collection's assigned template. |
-| `src/collection-template/` | The collection configuration interface: the **PDF Template** selector that saves `directus_collections.pdf_studio_template`. |
 | `src/hook/` | Startup initialization, readiness gate, theme-deletion guard. |
 | `src/shared/` | Schema definition and initialization plan, i18n catalog, Valibot schemas, batch ceiling (`limits.ts`), error codes. |
 | `test/` | Mirrors `src/`; every directory is behavior-level, not unit-per-function. |

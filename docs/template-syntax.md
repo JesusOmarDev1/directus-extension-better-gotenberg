@@ -48,7 +48,26 @@ placed before and after it in every document. An empty field means "no header" o
   template CSS.
 - `@item` needs a loop, so a header or footer that uses it outside one is rejected, exactly as
   in the body.
-- Page counters (page numbers, "page X of Y") are **not** available in this cycle.
+- Page numbers do not go in these fields; see below.
+
+### Page numbers
+
+Write them in the **template CSS**, in a margin box of the `@page` rule:
+
+```css
+@page {
+  margin: 20mm;
+  @bottom-center { content: "Page " counter(page) " of " counter(pages); }
+}
+```
+
+- The number is printed inside the page margin, so the margin must leave room for it.
+- Write `size` and `margin` before the margin boxes; the HTML preview reads its page size only
+  up to the first `}`.
+- The template CSS takes no markers, so a margin box cannot print a record value.
+- The HTML preview does not show margin boxes; check the PDF.
+- In a merged PDF of several records, each record is numbered on its own: a two-page record
+  followed by a three-page one prints 1 of 2, 2 of 2, 1 of 3, 2 of 3, 3 of 3.
 
 ## Watermark
 

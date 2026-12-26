@@ -17,7 +17,7 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
  *   same refusal from a flow triggered by a non-admin user). It is therefore read as
  *   system.
  * - The collection's template assignment is the single configuration key
- *   `directus_collections.meta.pdf_studio_template` (S1, S2). `directus_collections`
+ *   `directus_collections.meta.pdf_studio_template_ref` (S1, S2). `directus_collections`
  *   is granted to app-access roles only, so a caller-scoped read broke every API-only
  *   caller that does hold template, theme and record permissions (and turned a record
  *   denial into a 500). The lookup is therefore read as system like `pdf_settings`,

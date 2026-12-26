@@ -64,7 +64,7 @@ contents of user records.
   embedded. A template that renders a value an operator granted read on is doing what it was
   asked to do.
 - **Data stored by the operator** in `pdf_templates`, `pdf_themes`, `pdf_settings` and the
-  collection template assignment (`directus_collections.pdf_studio_template`).
+  collection template assignment (`directus_collections.pdf_studio_template_ref`).
 
 ## Documented security properties
 

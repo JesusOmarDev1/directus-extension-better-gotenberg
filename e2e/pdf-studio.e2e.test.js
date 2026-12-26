@@ -28,6 +28,7 @@ import {
 	setLanguage,
 	uniqueTag,
 } from './support.js';
+import { templateAssignmentValue } from '../src/shared/template-assignment.ts';
 
 /**
  * S25: real-browser E2E against a disposable Directus 12 host.
@@ -1302,7 +1303,7 @@ test('S1: the Plantilla PDF picker saves a readable template by name with Guarda
 	await page.goto(`${E2E_URL}/admin/settings/data-model/pdf_audit_records`);
 	await ensureStudioReady(page);
 
-	const field = page.locator('[data-field="pdf_studio_template"]');
+	const field = page.locator('[data-field="pdf_studio_template_ref"]');
 	await field.waitFor({ state: 'visible', timeout: 20000 });
 	await field.locator('.interface').first().waitFor({ state: 'visible', timeout: 20000 });
 
@@ -1313,7 +1314,7 @@ test('S1: the Plantilla PDF picker saves a readable template by name with Guarda
 	await divider.waitFor({ state: 'visible', timeout: 20000 });
 	await enabledField.waitFor({ state: 'visible', timeout: 20000 });
 	const order = await page.evaluate(() => {
-		const names = ['pdf_studio_divider', 'pdf_studio_enabled', 'pdf_studio_template'];
+		const names = ['pdf_studio_divider', 'pdf_studio_enabled', 'pdf_studio_template_ref'];
 		const fields = [...document.querySelectorAll('[data-field]')];
 
 		return names.map((name) => fields.findIndex((node) => node.getAttribute('data-field') === name));
@@ -1335,7 +1336,7 @@ test('S1: the Plantilla PDF picker saves a readable template by name with Guarda
 	// hides it and no longer draws its own heading).
 	const label = page.getByText('Plantilla PDF', { exact: true }).filter({ visible: true }).first();
 	await label.waitFor({ state: 'visible', timeout: 10000 });
-	assert.equal(await page.locator('.collection-template h2').count(), 0, 'S1: the interface renders no heading of its own');
+	assert.equal(await page.locator('[data-field="pdf_studio_template"]').count(), 0, 'S2: the retired integer field is hidden');
 
 	assert.equal(await field.locator('input[type="number"]').count(), 0, 'S1: the assignment is no longer a numeric input');
 	const picker = templatePicker(page);
@@ -1343,13 +1344,13 @@ test('S1: the Plantilla PDF picker saves a readable template by name with Guarda
 	await waitForChosenTemplate(page, previewTemplates.short.name);
 	await picker.button.click();
 	await picker.drawer.waitFor({ state: 'visible', timeout: 10000 });
-	const optionTexts = (await picker.drawer.locator('.card strong').allTextContents()).map((text) => text.trim());
+	const optionTexts = (await picker.drawer.locator('tbody tr, .table-row').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
 	assert.ok(optionTexts.some((text) => text.includes(previewTemplates.short.name)), `S1: readable matching template names are listed (${JSON.stringify(optionTexts)})`);
 	assert.ok(optionTexts.some((text) => text.includes(previewTemplates.pages.name)), `S1: every readable matching template is listed (${JSON.stringify(optionTexts)})`);
 	assert.ok(optionTexts.some((text) => text.includes(`E2E Support A ${tag}`)), 'S1: every readable template is offered, including one used by another collection');
 	assert.ok(optionTexts.some((text) => text.includes(singleTemplate.name)), 'S1: every readable template is offered');
-	await picker.drawer.locator('.card', { hasText: previewTemplates.pages.name }).first().click();
-	await page.locator('#dialog-outlet').getByRole('button', { name: /^(Usar plantilla|Use template)$/ }).click();
+	await picker.drawer.getByText(previewTemplates.pages.name, { exact: true }).click();
+	await picker.drawer.getByText(/^(Guardar|Save)$/).first().click();
 	await waitForChosenTemplate(page, previewTemplates.pages.name);
 	assert.equal((await picker.name.innerText()).trim(), previewTemplates.pages.name, 'S1: choosing a name selects that readable template');
 
@@ -1358,7 +1359,7 @@ test('S1: the Plantilla PDF picker saves a readable template by name with Guarda
 	await page.getByRole('button', { name: /^(Guardar|Save)$/ }).first().click();
 	const patchRequest = await patchRequestPromise;
 	const patchBody = patchRequest.postDataJSON();
-	assert.equal(patchBody?.meta?.pdf_studio_template, previewTemplates.pages.id, 'S1: native Guardar sends the selected template id in collection metadata');
+	assert.deepEqual(patchBody?.meta?.pdf_studio_template_ref, templateAssignmentValue(previewTemplates.pages.id), 'S1: native Guardar sends the selected template id in collection metadata');
 	assert.ok((await saveResponsePromise).ok(), 'S1: native Guardar persists the collection metadata');
 	assert.equal(await getCollectionTemplate(api, 'pdf_audit_records'), previewTemplates.pages.id, 'S1: the assignment is saved for the collection');
 
@@ -1537,7 +1538,7 @@ test('S1/S2/S3: an API-only reader without app_access reads assigned preview, PD
 		assert.equal(apiUser.policy?.admin_access, false, 'S3: the temporary policy has no admin access');
 
 		const userToken = await loginApiWith(apiUser.email, apiUser.password);
-		const systemRead = await requestAs(userToken, '/collections/pdf_audit_records?fields=meta.pdf_studio_template');
+		const systemRead = await requestAs(userToken, '/collections/pdf_audit_records?fields=meta.pdf_studio_template_ref');
 		assert.equal(systemRead.status, 403, 'S3: the API-only user cannot read directus_collections');
 		for (const collection of ['pdf_audit_records', 'pdf_templates', 'pdf_themes']) {
 			const read = await requestAs(userToken, `/items/${collection}?limit=1&fields=id`);
@@ -1546,7 +1547,7 @@ test('S1/S2/S3: an API-only reader without app_access reads assigned preview, PD
 
 		const denied = await requestAs(userToken, '/collections/pdf_audit_records', {
 			method: 'PATCH',
-			body: { meta: { pdf_studio_template: previewTemplates.pages.id } },
+			body: { meta: { pdf_studio_template_ref: templateAssignmentValue(previewTemplates.pages.id) } },
 		});
 		assert.equal(denied.status, 403, 'S1/S3: the API-only user cannot change the collection template assignment');
 		assert.equal(await getCollectionTemplate(api, 'pdf_audit_records'), previewTemplates.short.id, 'S1/S3: the denied write leaves the assignment unchanged');
@@ -2336,30 +2337,30 @@ async function setNativeCheckbox(targetPage, fieldName, pressed) {
 	);
 }
 
-const TEMPLATE_FIELD = '[data-field="pdf_studio_template"]';
+const TEMPLATE_FIELD = '[data-field="pdf_studio_template_ref"]';
 
 /** The template picker of the collection settings: chosen name and the button that opens the drawer. */
 function templatePicker(targetPage) {
-	const field = targetPage.locator(TEMPLATE_FIELD);
+	const dropdown = targetPage.locator(`${TEMPLATE_FIELD} .collection-item-dropdown`);
 
 	return {
-		name: field.locator('.chosen-name strong'),
-		button: field.locator('.chosen button').first(),
-		drawer: targetPage.locator('#dialog-outlet .cards'),
+		name: dropdown.locator('.preview'),
+		button: dropdown.locator('button').first(),
+		drawer: targetPage.locator('#dialog-outlet .v-drawer'),
 	};
 }
 
 async function waitForChosenTemplate(targetPage, name) {
 	await targetPage.waitForFunction(
-		(expected) => document.querySelector('[data-field="pdf_studio_template"] .chosen-name strong')?.textContent?.trim() === expected,
+		(expected) => document.querySelector('[data-field="pdf_studio_template_ref"] .collection-item-dropdown .preview')?.textContent?.trim() === expected,
 		name,
 		{ timeout: 10000 },
 	);
 }
 
-/** The picker is settled: its list has loaded, so a disabled button is the field being disabled. */
+/** The native dropdown has replaced its loading skeleton, so a disabled button is the field being disabled. */
 async function waitForPickerLoaded(targetPage) {
-	await targetPage.locator(`${TEMPLATE_FIELD} .collection-template[aria-busy="false"]`).waitFor({ state: 'visible', timeout: 20000 });
+	await targetPage.locator(`${TEMPLATE_FIELD} .collection-item-dropdown button`).first().waitFor({ state: 'visible', timeout: 20000 });
 }
 
 /** Opens the native Directus field label menu through the field label and returns its items (S1). */
@@ -2406,42 +2407,42 @@ test('S2: directus_collections.pdf_studio_enabled defaults to boolean false and 
 	}
 });
 
-test('S1: the native PDF Template label menu copies the raw id, pastes another template and edits the raw id back', async () => {
+test('S1: the native PDF Template label menu copies the raw value, pastes another template and edits it back', async () => {
 	await setCollectionTemplate(api, 'pdf_audit_records', previewTemplates.short.id);
 	await setCollectionEnabled(api, 'pdf_audit_records', true);
 	await page.goto(`${E2E_URL}/admin/settings/data-model/pdf_audit_records`);
 	await ensureStudioReady(page);
 
-	const field = page.locator('[data-field="pdf_studio_template"]');
+	const field = page.locator('[data-field="pdf_studio_template_ref"]');
 	await field.waitFor({ state: 'visible', timeout: 20000 });
 	const label = field.locator('button.field-name');
 	await label.waitFor({ state: 'visible', timeout: 20000 });
 	assert.equal((await label.innerText()).trim(), 'Plantilla PDF', 'S1: the template field shows the native Directus label');
 	await waitForChosenTemplate(page, previewTemplates.short.name);
 
-	const menuItems = await openFieldMenu(page, 'pdf_studio_template');
+	const menuItems = await openFieldMenu(page, 'pdf_studio_template_ref');
 	const menuTexts = (await menuItems.allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim());
 	assert.ok(menuTexts.some((text) => RAW_EDIT_ITEM.test(text)), `S1: the native field menu offers Edit Raw Value (${JSON.stringify(menuTexts)})`);
 	assert.ok(menuTexts.some((text) => COPY_ITEM.test(text)), `S1: the native field menu offers Copy Raw Value (${JSON.stringify(menuTexts)})`);
 	assert.ok(menuTexts.some((text) => PASTE_ITEM.test(text)), `S1: the native field menu offers Paste Raw Value (${JSON.stringify(menuTexts)})`);
 
-	// Copy puts the raw template id on the clipboard, not the display name.
+	// Copy puts the stored value on the clipboard, not the display name.
 	await page.evaluate(() => navigator.clipboard.writeText(''));
 	await menuItems.filter({ hasText: COPY_ITEM }).first().click({ timeout: 5000 });
 	await page.waitForFunction(
-		(id) => navigator.clipboard.readText().then((text) => text.trim() === id),
-		String(previewTemplates.short.id),
+		() => navigator.clipboard.readText().then((text) => text.trim() !== ''),
+		undefined,
 		{ timeout: 5000 },
 	);
-	assert.equal(
-		(await page.evaluate(() => navigator.clipboard.readText())).trim(),
-		String(previewTemplates.short.id),
-		'S1: Copy Raw Value puts the raw template id on the clipboard',
+	assert.deepEqual(
+		JSON.parse(await page.evaluate(() => navigator.clipboard.readText())),
+		templateAssignmentValue(previewTemplates.short.id),
+		'S1: Copy Raw Value puts the stored value on the clipboard',
 	);
 
 	// Paste applies the raw id on the clipboard and selects that template by name.
-	await page.evaluate((value) => navigator.clipboard.writeText(value), String(previewTemplates.pages.id));
-	const pasteItems = await openFieldMenu(page, 'pdf_studio_template');
+	await page.evaluate((value) => navigator.clipboard.writeText(value), JSON.stringify(templateAssignmentValue(previewTemplates.pages.id)));
+	const pasteItems = await openFieldMenu(page, 'pdf_studio_template_ref');
 	await pasteItems.filter({ hasText: PASTE_ITEM }).first().click({ timeout: 5000 });
 	await waitForChosenTemplate(page, previewTemplates.pages.name);
 	assert.equal(
@@ -2451,19 +2452,20 @@ test('S1: the native PDF Template label menu copies the raw id, pastes another t
 	);
 
 	// The raw editor opens in the native dialog; editing the id and confirming selects that template.
-	const rawItems = await openFieldMenu(page, 'pdf_studio_template');
+	const rawItems = await openFieldMenu(page, 'pdf_studio_template_ref');
 	await rawItems.filter({ hasText: RAW_EDIT_ITEM }).first().click({ timeout: 5000 });
 	const rawCard = page.locator('#dialog-outlet .v-card').filter({ hasText: RAW_EDIT_ITEM }).first();
 	await rawCard.waitFor({ state: 'visible', timeout: 10000 });
-	const editor = rawCard.locator('.system-raw-editor .CodeMirror').first();
-	assert.equal(
-		await editor.evaluate((element) => element.CodeMirror?.getValue?.() ?? null),
-		String(previewTemplates.pages.id),
+	const editor = rawCard.locator('.CodeMirror').first();
+	assert.deepEqual(
+		JSON.parse(await editor.evaluate((element) => element.CodeMirror?.getValue?.() ?? 'null')),
+		templateAssignmentValue(previewTemplates.pages.id),
 		'S1: the raw editor shows the raw template id',
 	);
 	await rawCard.locator('.CodeMirror-lines').first().click();
 	await page.keyboard.press('Control+A');
-	await page.keyboard.type(String(previewTemplates.short.id));
+	// Inserted whole, so the editor's bracket completion does not double the braces.
+	await page.keyboard.insertText(JSON.stringify(templateAssignmentValue(previewTemplates.short.id)));
 	await rawCard.locator('.v-card-actions button').filter({ hasText: RAW_CONFIRM }).first().click({ timeout: 5000 });
 	await rawCard.waitFor({ state: 'hidden', timeout: 10000 });
 	await waitForChosenTemplate(page, previewTemplates.short.name);

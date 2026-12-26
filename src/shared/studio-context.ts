@@ -1,7 +1,8 @@
 import { useCollection, useStores } from '@directus/extensions-sdk';
 import { computed } from 'vue';
 import type { StoresLike } from './notify.ts';
-import { COLLECTION_TEMPLATE_FIELD, collectionActionHintKey, collectionActionState } from './collection-actions.ts';
+import { collectionActionHintKey, collectionActionState } from './collection-actions.ts';
+import { collectionTemplateId } from './template-assignment.ts';
 import { collectionConfigurationPath, isAdminUser } from './failure.ts';
 import type { FailureStores } from './failure.ts';
 import { resolveLocale, t } from './i18n/index.ts';
@@ -25,7 +26,7 @@ export function useStudioContext(collection: () => string) {
 	});
 	const admin = computed(() => isAdminUser(stores as FailureStores));
 	const configurationLink = computed(() => collectionConfigurationPath(collection()));
-	const templateId = computed(() => (collectionInfo.value?.meta as Record<string, string | number> | null | undefined)?.[COLLECTION_TEMPLATE_FIELD] ?? null);
+	const templateId = computed(() => collectionTemplateId(collectionInfo.value?.meta));
 	/** A 404 means a cached app extension may be calling old routes, so it says to refresh (S15). */
 	const withRefreshAdvisory = (message: string, status: number | null): string =>
 		status === 404 ? `${message} ${ui('interface.refresh_advisory')}` : message;

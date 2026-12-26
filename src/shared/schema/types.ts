@@ -109,6 +109,8 @@ export type DesiredField = {
 	group?: string;
 	/** Explicit Directus field order, used to place managed fields deterministically. */
 	sort?: number;
+	/** A retired column: an existing one is adopted, a missing one is never created. */
+	onlyExisting?: boolean;
 };
 
 export type DesiredRelation = {

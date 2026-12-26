@@ -2,6 +2,7 @@ import { defineHook } from '@directus/extensions-sdk';
 
 import { markFailed } from '../shared/readiness.ts';
 import { initializeSchema } from '../shared/schema/index.ts';
+import { registerCollectionTemplateGuard } from './collection-template.ts';
 import { registerThemeDeleteGuard } from './theme-guard.ts';
 
 /**
@@ -17,6 +18,7 @@ import { registerThemeDeleteGuard } from './theme-guard.ts';
  */
 export default defineHook(({ init, filter }, context) => {
 	registerThemeDeleteGuard({ filter }, context);
+	registerCollectionTemplateGuard({ filter });
 
 	init('app.after', async () => {
 		try {

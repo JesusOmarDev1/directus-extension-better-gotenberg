@@ -90,7 +90,7 @@ test('S7/S2/S4: only the settings, assignment and two template settings are syst
 		pdf_themes: [{ id: 3, name: 'T', css: '' }],
 		invoices: [{ id: 'r1' }],
 	};
-	const collections = { invoices: { meta: { pdf_studio_template: 7 } } };
+	const collections = { invoices: { meta: { pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } } } };
 
 	// The raw port: the assignment lookup is system-scoped on its own, so no caller can
 	// reach collection metadata with it; user data keeps the context accountability.
@@ -158,7 +158,7 @@ test('S4: settings are the pdf_settings singleton row', async () => {
 });
 
 test('S2: the assignment is read from the collection metadata through CollectionsService, never from directus_collections items', async () => {
-	const fake = fakeContext({ collections: { invoices: { meta: { pdf_studio_template: 7, note: 'Sales' } } } });
+	const fake = fakeContext({ collections: { invoices: { meta: { pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' }, note: 'Sales' } } } });
 
 	const assignment = await createDataPort(fake.context).readCollectionTemplate('invoices');
 
@@ -185,7 +185,7 @@ test('S2: only the assigned template id leaves the metadata read, never the rest
 			invoices: {
 				collection: 'invoices',
 				meta: {
-					pdf_studio_template: 7,
+					pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' },
 					note: 'Internal sales note',
 					icon: 'receipt',
 					translations: [{ language: 'en-US', translation: 'Secret label' }],
@@ -203,7 +203,7 @@ test('S2: only the assigned template id leaves the metadata read, never the rest
 });
 
 test('S2: a collection without an assignment is unassigned, not derived from its templates', async () => {
-	const missing = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template: null } } } }).context);
+	const missing = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template_ref: null } } } }).context);
 	const absent = createDataPort(fakeContext({ collections: { invoices: { meta: {} } } }).context);
 	const unknown = createDataPort(fakeContext({ collections: {} }).context);
 
@@ -212,12 +212,18 @@ test('S2: a collection without an assignment is unassigned, not derived from its
 	assert.deepEqual(await unknown.readCollectionTemplate('invoices'), { state: 'unassigned' });
 });
 
-test('S2: an unreadable or malformed assignment fails closed', async () => {
+test('S2: generation keeps an integer assignment when the startup migration failed', async () => {
+	const data = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template: 7, pdf_studio_template_ref: null } } } }).context);
+
+	assert.deepEqual(await data.readCollectionTemplate('invoices'), { state: 'assigned', templateId: 7 });
+});
+
+test('S2: an unreadable assignment fails closed and a malformed value is not assigned', async () => {
 	const forbidden = createDataPort(fakeContext({ fail: { collections: 'Forbidden' } }).context);
-	const malformed = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template: 'abc' } } } }).context);
+	const malformed = createDataPort(fakeContext({ collections: { invoices: { meta: { pdf_studio_template_ref: { key: 7, collection: 'invoices' } } } } }).context);
 
 	assert.deepEqual(await forbidden.readCollectionTemplate('invoices'), { state: 'unreadable' });
-	assert.deepEqual(await malformed.readCollectionTemplate('invoices'), { state: 'unreadable' });
+	assert.deepEqual(await malformed.readCollectionTemplate('invoices'), { state: 'unassigned' });
 });
 
 test('S7: a template or theme the user cannot read comes back as null instead of an exception', async () => {

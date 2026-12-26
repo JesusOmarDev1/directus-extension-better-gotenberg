@@ -42,7 +42,6 @@ checks, same diagnostics.
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
-| `collection-template` | interface | The collection configuration selector for **PDF Template** (`Plantilla PDF`): a drawer that lists all templates the administrator can read, searchable by name, each shown as a file icon and name, and saves one id as `directus_collections.pdf_studio_template`. |
 
 ## Collections
 
@@ -102,8 +101,8 @@ On a Windows host, `EXTENSIONS_AUTO_RELOAD` does not pick up a rebuilt `dist/` u
 
 ### In the Studio
 
-Two app entries add authenticated actions to Directus Studio, and a third interface — the
-`collection-template` selector — assigns the collection's template in its native configuration
+Two app entries add authenticated actions to Directus Studio, and Directus's own item dropdown
+assigns the collection's template in its native configuration
 (**Settings → Data Model → [collection] → Collection Configuration → PDF Template**). Every read
 they trigger uses the signed-in user's permissions. Both record entries use the assigned template
 and show no template picker; the assignment applies to every user, respecting permissions. They
@@ -241,7 +240,7 @@ Details: [docs/configuration.md](docs/configuration.md).
 | --- | --- | --- |
 | Content editor | endpoint, item interface, collection sidebar | read on the record collection, `pdf_templates`, `pdf_themes`, and `directus_files` for the assigned template logo (read-only) |
 | Operators who manage PDF settings | `pdf_settings` | read/update for the optional sidebar PDF settings only; generation needs no grant |
-| Nobody | `directus_collections` template assignment | never granted: generation reads `directus_collections.pdf_studio_template` as system; only an administrator edits it |
+| Nobody | `directus_collections` template assignment | never granted: generation reads `directus_collections.pdf_studio_template_ref` as system; only an administrator edits it |
 
 No content role is granted `directus_flows`, `directus_folders`, or any write grant on
 `directus_files`: there is no Flow operation and nothing is uploaded. A template with a logo

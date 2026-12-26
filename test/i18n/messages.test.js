@@ -190,16 +190,11 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 		'interface.preview',
 		'interface.download',
 		'interface.save_first',
-		'interface.loading_templates',
 		'interface.loading_preview',
 		'interface.generating_pdf',
 		'interface.dialog_preview_title',
 		'interface.close_preview',
 		'interface.open_new_tab',
-		'interface.choose_template',
-		'interface.template_option',
-		'interface.no_templates',
-		'interface.list_failed',
 		'interface.preview_failed',
 		'interface.download_failed',
 		'interface.generic_failed',
@@ -215,9 +210,23 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 	assert.equal(t('es-MX', 'interface.preview'), 'Vista previa');
 	assert.equal(t('es-MX', 'interface.download'), 'Descargar PDF');
 	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
-	assert.equal(t('es-MX', 'interface.template_option', { id: 7 }), 'Plantilla 7');
 
 	for (const removed of [
+		'interface.loading_templates',
+		'interface.choose_template',
+		'interface.template_change',
+		'interface.template_remove',
+		'interface.template_theme',
+		'interface.template_no_theme',
+		'interface.picker_search',
+		'interface.picker_no_results_title',
+		'interface.picker_no_results',
+		'interface.picker_clear_search',
+		'interface.picker_use',
+		'interface.picker_count',
+		'interface.template_option',
+		'interface.no_templates',
+		'interface.list_failed',
 		'interface.regenerate',
 		'interface.dialog_regenerated_title',
 		'interface.regenerate_failed',
@@ -450,22 +459,3 @@ test('S7: the thumbnail preview copy is catalogued in both locales', async () =>
 	}
 });
 
-test('S3: the collection template selector keeps the shared template-list copy in both catalogs', () => {
-	// The admin collection selector (S1) reuses these keys, so removing the item and
-	// batch pickers must not delete them from the catalog.
-	for (const key of [
-		'interface.loading_templates',
-		'interface.choose_template',
-		'interface.list_failed',
-		'interface.no_templates',
-		'interface.template_option',
-		'interface.save_first',
-	]) {
-		assert.ok(key in enUS, `${key} stays in en-US`);
-		assert.ok(key in esMX, `${key} stays in es-MX`);
-		assert.notEqual(t('es-MX', key), t('en-US', key), `${key} keeps its Spanish translation`);
-	}
-
-	assert.equal(t('en-US', 'interface.no_templates'), 'No readable PDF Studio templates are configured.');
-	assert.equal(t('es-MX', 'interface.no_templates'), 'No hay ninguna plantilla de PDF Studio legible configurada.');
-});

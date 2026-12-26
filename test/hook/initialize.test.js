@@ -121,6 +121,10 @@ function fakeDirectus(initial = {}) {
 				return 0;
 			},
 
+			async migrateCollectionTemplates() {
+				return 0;
+			},
+
 			async ensureThemeDeleteRestricted() {
 				if (failOn === 'ensureThemeDeleteRestricted') throw new Error(failure);
 			},
@@ -832,8 +836,8 @@ test('S9: the retry is bounded and the last error closes the gate', async () => 
 	assert.equal(getFailure(), 'down');
 });
 
-test('S12: a failing translation or passes migration step is logged and does not close the generator', async () => {
-	for (const step of ['ensureTranslations', 'migrateOptimizePasses']) {
+test('S12: a failing translation or migration step is logged and does not close the generator', async () => {
+	for (const step of ['ensureTranslations', 'migrateOptimizePasses', 'migrateCollectionTemplates']) {
 		resetReadiness();
 
 		const { logger, entries } = captureLogger();

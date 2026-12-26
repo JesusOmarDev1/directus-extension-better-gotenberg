@@ -119,7 +119,7 @@ function fakeHost({ template = TEMPLATE, assets = {}, records = { r1: { title: '
 		}
 
 		async readOne() {
-			return { meta: { pdf_studio_template: template.id } };
+			return { meta: { pdf_studio_template_ref: { key: template.id, collection: 'pdf_templates' } } };
 		}
 	}
 

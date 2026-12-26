@@ -81,6 +81,8 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 			const current = existing.fields[field.field];
 
 			if (!current) {
+				if (field.onlyExisting) continue;
+
 				// Additive: the collection keeps its data and gains the missing column.
 				addFields.push({ collection: definition.collection, definition: field });
 				continue;

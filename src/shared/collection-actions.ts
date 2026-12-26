@@ -1,4 +1,4 @@
-import { normalizeTemplateValue } from '../collection-template/selection.ts';
+import { COLLECTION_TEMPLATE_FIELD, collectionTemplateId } from './template-assignment.ts';
 import type { MessageKey } from './i18n/index.ts';
 
 /**
@@ -16,7 +16,7 @@ import type { MessageKey } from './i18n/index.ts';
 
 /** The native collection configuration keys read here (S2, S3). */
 export const COLLECTION_ENABLED_FIELD = 'pdf_studio_enabled';
-export const COLLECTION_TEMPLATE_FIELD = 'pdf_studio_template';
+export { COLLECTION_TEMPLATE_FIELD };
 
 /** Why the actions are offered or withheld for one collection (S3). */
 export type CollectionActionState = 'enabled' | 'disabled' | 'unassigned';
@@ -33,7 +33,7 @@ export function collectionActionState(meta: unknown): CollectionActionState {
 
 	if (!config || config[COLLECTION_ENABLED_FIELD] !== true) return 'disabled';
 
-	return normalizeTemplateValue(config[COLLECTION_TEMPLATE_FIELD]) === null ? 'unassigned' : 'enabled';
+	return collectionTemplateId(config) === null ? 'unassigned' : 'enabled';
 }
 
 /** The catalog key of the explanation shown where the actions are withheld; null when they run. */

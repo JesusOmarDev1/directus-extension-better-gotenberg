@@ -584,11 +584,11 @@ test('S51 follow-up: stale item action outcomes are ignored across context chang
 	assert.match(component, /onBeforeUnmount\(\(\) => \{[\s\S]*?viewer\.destroy\(\)/, 'unmount invalidates the in-flight request');
 });
 
-test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout and collection selector without replacing existing entries', async () => {
+test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout without replacing existing entries', async () => {
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
-		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'], ['interface', 'collection-template'],
+		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
 	]);
 });
 

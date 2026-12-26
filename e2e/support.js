@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
+import { templateAssignmentId, templateAssignmentValue } from '../src/shared/template-assignment.ts';
+
 /**
  * E2E harness helpers for the disposable Directus host (S25).
  *
@@ -165,15 +167,15 @@ export async function countFilesAndFolders(api) {
 /** Reads the collection's saved Plantilla PDF assignment (S1); null when unset. */
 export async function getCollectionTemplate(api, collection) {
 	const response = await api.get(`/collections/${encodeURIComponent(collection)}`);
-	const value = response?.data?.meta?.pdf_studio_template;
-
-	return value === undefined ? null : value;
+	return templateAssignmentId(response?.data?.meta?.pdf_studio_template_ref);
 }
 
 /** Writes the collection's saved Plantilla PDF assignment (S1); null clears it. */
 export async function setCollectionTemplate(api, collection, templateId) {
 	await api.patch(`/collections/${encodeURIComponent(collection)}`, {
-		meta: { pdf_studio_template: templateId === undefined ? null : templateId },
+		meta: {
+			pdf_studio_template_ref: templateId === undefined || templateId === null ? null : templateAssignmentValue(templateId),
+		},
 	});
 }
 

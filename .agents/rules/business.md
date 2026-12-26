@@ -10,11 +10,11 @@ Templates are reusable. Generation resolves the template from the assignment sav
 collection of the requested records.
 
 - **The assignment decides; nothing is guessed.** A collection's template is the one saved in its
-  native configuration (`directus_collections.pdf_studio_template`). A collection with no
+  native configuration (`directus_collections.pdf_studio_template_ref`). A collection with no
   assignment is `PDF_STUDIO_INVALID_CONFIGURATION`, even when it holds exactly one template; never
   pick one silently, never merge two.
-- **No automatic migration.** Initialization never assigns or replaces a template. Assignments
-  are explicit and saved by an administrator:
+- **Initialization never chooses a template.** It only moves an integer assignment an earlier release
+  saved in `pdf_studio_template` into the json field: the old column is kept, never dropped, and every save of the PDF Template field, with a template or empty, writes the same assignment to it (hook `collections.update`), so a downgrade keeps working. Assignments are explicit and saved by an administrator:
   on Directus 12.2 updating collection configuration requires an admin identity.
 - **Absent assignment, unreadable assignment and unreadable assigned template share one public
   refusal** — a uniform `PDF_STUDIO_INVALID_CONFIGURATION` diagnostic and status, so the assignment
@@ -27,8 +27,7 @@ collection of the requested records.
   is `PDF_STUDIO_REQUEST_INVALID` (400) and the requested id is never fetched. It does not fall
   back after a failure.
 - **`pdf_templates.name` is presentation only.** It is required and non-null; the collection
-  configuration selector lists all readable templates by name and falls back to
-  `Template {id}` for legacy or malformed rows. Resolution is always by template id, never by name.
+  configuration selector lists all readable templates by name. Resolution is always by template id, never by name.
 - **Studio opt-in is per collection.** `directus_collections.pdf_studio_enabled` defaults to false;
   disabling it retains the template. Item and batch actions make no request unless enabled and
   assigned. The endpoint never reads the toggle.
@@ -147,7 +146,7 @@ collection of the requested records.
 - **Generation reads `pdf_settings` as system.** Only operators managing the optional **PDF settings**
   panel need direct read/update access.
 - **The template assignment is configuration, read as system.** Generation reads
-  `directus_collections.pdf_studio_template` beside `pdf_settings`, so no editor needs access to
+  `directus_collections.pdf_studio_template_ref` beside `pdf_settings`, so no editor needs access to
   `directus_collections`; only an administrator can change it.
 - **Every user data read carries the requester's accountability.** The assigned template, its
   theme and the records are read as the caller; a hidden field fails the generation instead of

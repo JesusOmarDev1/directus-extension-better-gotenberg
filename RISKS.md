@@ -78,6 +78,7 @@ Each risk below names what limits it, in the code or in your deployment; the poi
 | A variable font embeds as Type3 | That is Chromium's path for a variable TTF, observed on the test host. The PDF stays self-contained, but a Type3 face is not the same compact form as the CIDFontType2 a static face yields; no size comparison between the two was measured here. If output size matters, ship a static file per weight. |
 | The link to Gotenberg is plain HTTP by default: the document content, and the PDF password in the `encrypt` stage, travel to `pdf_settings.gotenberg_url` | Encryption stays in Gotenberg by decision. Keep Gotenberg on a private network. If it runs on another host, put a TLS reverse proxy in front of it and use an `https` URL (set `NODE_EXTRA_CA_CERTS` on Directus for a private CA). |
 | Limits are per API process: the queues and readiness are not shared, so several Directus instances using one Gotenberg multiply the limits | There is no cross-instance coordination (the compose file runs one instance); Gotenberg's own queue is the shared bound. |
+| After a downgrade, a template changed or removed in the earlier release is not carried forward when you upgrade: startup never replaces the stored "PDF Template" | Set the field again after upgrading. |
 
 ## Known limitations
 
@@ -87,8 +88,9 @@ Details live in the docs; this page only names them.
   protection, and the Studio preview is not encrypted. [SECURITY.md](SECURITY.md)
 - **No record image markers.** A template can embed a literal `data:` image (PNG, JPEG, GIF, WEBP,
   AVIF) and its own logo with `{{logo}}`; there is no syntax for an image field of a record. [README.md](README.md#status-and-limitations)
-- **No page counters.** "Page X of Y" is not available.
-  [docs/template-syntax.md](docs/template-syntax.md)
+- **Page numbers are per record.** They come from `@page` margin boxes in template CSS, cannot
+  print record values, are not shown by the HTML preview, and restart for each record of a merged
+  PDF. [docs/template-syntax.md](docs/template-syntax.md#page-numbers)
 - **The HTML preview does not render the delivered fonts.** The preview route composes HTML and
   inlines the stylesheets, but a browser in the Studio cannot resolve a multipart font part, and
   inlining ~4 MB into a preview response is not a trade this bundle makes. A preview can therefore

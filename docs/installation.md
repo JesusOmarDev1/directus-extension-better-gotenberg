@@ -21,9 +21,9 @@ The build writes `dist/` with `app.js`, the lazily loaded PDF engine chunk under
 `dist/chunks/`, and `api.js`. Directus rolls every app extension into one bundle and serves
 each emitted chunk from `/extensions/sources/`, so Studio downloads the PDF engine only when a
 preview opens. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
-(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`,
-interface `collection-template`) are declared under `directus:extension.entries`.
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
+(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`)
+are declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
 
@@ -124,9 +124,8 @@ up -d` is the stricter choice if you install nothing non-sandboxed from the Mark
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and exactly five entries: `preview` (endpoint), `initialize`
-  (hook), `pdf-studio-actions` (interface), `pdf-sidebar` (layout) and `collection-template`
-  (interface). There is no Flow operation entry.
+  `enabled: true`, `host: ^12.2.0` and exactly four entries: `preview` (endpoint), `initialize`
+  (hook), `pdf-studio-actions` (interface) and `pdf-sidebar` (layout). There is no Flow operation entry.
 - The API log shows the initialization line a few seconds after start:
 
   ```
@@ -157,9 +156,8 @@ up -d` is the stricter choice if you install nothing non-sandboxed from the Mark
 
 ## Optional Studio entries
 
-The bundle registers the **PDF Studio actions** interface, the **PDF** collection sidebar layout
-and the `collection-template` interface (`pdf-studio-collection-template`), the selector behind a
-collection's **PDF Template** field. To place the item actions on a record page, add an alias
+The bundle registers the **PDF Studio actions** interface and the **PDF** collection sidebar layout.
+A collection's **PDF Template** field uses Directus's own item dropdown. To place the item actions on a record page, add an alias
 field under **Settings → Data Model → [collection] → Add Field → Presentation** and select the
 interface. The sidebar section appears in the native tabular collection sidebar without adding
 fields. The template selector appears in the collection's own configuration. See

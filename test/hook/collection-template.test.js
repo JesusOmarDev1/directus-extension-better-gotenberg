@@ -15,8 +15,9 @@ import { isReady, resetReadiness } from '../../src/shared/readiness.ts';
 const COLLECTION = 'directus_collections';
 const DIVIDER = 'pdf_studio_divider';
 const ENABLED = 'pdf_studio_enabled';
-const FIELD = 'pdf_studio_template';
-const INTERFACE = 'pdf-studio-collection-template';
+const FIELD = 'pdf_studio_template_ref';
+const LEGACY = 'pdf_studio_template';
+const INTERFACE = 'collection-item-dropdown';
 const TEMPLATE_CONDITION = {
 	name: ENABLED,
 	rule: { [ENABLED]: { _neq: true } },
@@ -47,6 +48,11 @@ function t1Field(overrides = {}) {
 		sort: 32,
 		...overrides,
 	};
+}
+
+/** The assignment field as it exists after installation. */
+function jsonField(overrides = {}) {
+	return t1Field({ type: 'json', special: ['cast-json'], interface: INTERFACE, ...overrides });
 }
 
 function systemFields() {
@@ -90,7 +96,9 @@ test('S1–S2: a clean install plans the divider, toggle and assignment in that 
 	assert.equal(enabled.translations.find((entry) => entry.language === 'es-MX')?.translation, 'Activar PDF Studio');
 	assert.equal(enabled.translations.find((entry) => entry.language === 'en-US')?.translation, 'Enable PDF Studio');
 
-	assert.equal(template.type, 'integer');
+	assert.equal(template.type, 'json');
+	assert.deepEqual(template.special, ['cast-json']);
+	assert.deepEqual(template.options, { selectedCollection: 'pdf_templates', template: '{{name}}' });
 	assert.equal(template.interface, INTERFACE);
 	assert.equal(template.nullable, true);
 	assert.equal(template.translations.find((entry) => entry.language === 'es-MX')?.translation, 'Plantilla PDF');
@@ -103,7 +111,7 @@ test('S1–S2: a clean install plans the divider, toggle and assignment in that 
 test('S1: the presentation divider is above both fields and its title has es-MX and en-US seeds', () => {
 	const fields = SYSTEM_SCHEMA[0].fields;
 
-	assert.deepEqual(fields.map((field) => field.field), [DIVIDER, ENABLED, FIELD]);
+	assert.deepEqual(fields.map((field) => field.field), [DIVIDER, ENABLED, LEGACY, FIELD]);
 	assert.equal(fields[0].interface, 'presentation-divider');
 	assert.equal(fields[0].options?.icon, 'picture_as_pdf');
 
@@ -136,13 +144,12 @@ test('S1: a system collection the host does not expose is skipped instead of rec
 	assert.deepEqual(plan.skip.collections, [COLLECTION]);
 });
 
-test('S1–S2: the T1 input field is adopted while the new divider and toggle are added before it and its metadata survives', () => {
+test('S1–S2: the integer column is hidden in place and keeps its metadata while the json field is added', () => {
 	const snapshot = systemSnapshot({
-		[FIELD]: t1Field({
+		[LEGACY]: t1Field({
 			options: { iconRight: 'description' },
 			note: 'Operator note',
 			width: 'half',
-			hidden: true,
 			translations: [
 				{ language: 'es-MX', translation: 'Plantilla PDF' },
 				{ language: 'en-US', translation: 'PDF Template' },
@@ -156,16 +163,16 @@ test('S1–S2: the T1 input field is adopted while the new divider and toggle ar
 	assert.deepEqual(plan.conflicts, [], 'an interface adoption is an update, not a conflict');
 	assert.deepEqual(
 		plan.addFields.map((addition) => addition.definition.field),
-		[DIVIDER, ENABLED],
-		'the existing template stays in declared order behind the new fields',
+		[DIVIDER, ENABLED, FIELD],
+		'the integer column is not recreated',
 	);
 	assert.equal(plan.updateFields.length, 1);
 
 	const update = plan.updateFields[0];
 
 	assert.equal(update.collection, COLLECTION);
-	assert.equal(update.definition.field, FIELD);
-	assert.equal(update.definition.interface, INTERFACE);
+	assert.equal(update.definition.field, LEGACY);
+	assert.equal(update.definition.interface, 'input');
 	assert.equal(update.schema, false, 'the column is not altered, so its stored assignment survives');
 	assert.equal(update.definition.note, 'Operator note');
 	assert.equal(update.definition.width, 'half');
@@ -173,8 +180,7 @@ test('S1–S2: the T1 input field is adopted while the new divider and toggle ar
 	assert.deepEqual(update.definition.options, { iconRight: 'description' });
 	assert.deepEqual(update.definition.special, []);
 	assert.equal(update.definition.nullable, true);
-	assert.equal(update.definition.sort, 102, 'the existing template gets an explicit sort after the new fields');
-	assert.deepEqual(update.definition.conditions, [TEMPLATE_CONDITION]);
+	assert.equal(update.definition.sort, 32);
 	assert.ok(
 		update.definition.translations.some((entry) => entry.language === 'fr-FR' && entry.translation === 'Modèle PDF'),
 		'labels in other languages are kept',
@@ -191,7 +197,7 @@ test('S1–S2: existing operator conditions on the assignment field survive next
 		clear_hidden_value_on_save: true,
 	};
 	const snapshot = systemSnapshot({
-		[FIELD]: t1Field({ interface: INTERFACE, conditions: [operatorCondition] }),
+		[FIELD]: jsonField({ conditions: [operatorCondition] }),
 	});
 
 	const plan = planSchema(snapshot, SYSTEM_SCHEMA);
@@ -206,7 +212,7 @@ test('S1–S2: only the three managed fields are ordered; unrelated fields are n
 	const unrelated = t1Field({ type: 'string', interface: 'input', sort: 40 });
 	const snapshot = systemSnapshot({
 		collection: t1Field({ type: 'string', interface: 'input', sort: 2 }),
-		[FIELD]: t1Field({ interface: INTERFACE, sort: 32 }),
+		[FIELD]: jsonField({ sort: 32 }),
 		unrelated,
 	});
 
@@ -249,12 +255,13 @@ test('S1–S2: a second run after the system fields match plans nothing', () => 
 	assert.deepEqual(plan.skip.fields.slice().sort(), [
 		`${COLLECTION}.${DIVIDER}`,
 		`${COLLECTION}.${ENABLED}`,
+		`${COLLECTION}.${LEGACY}`,
 		`${COLLECTION}.${FIELD}`,
 	].sort());
 });
 
 test('S1: a mismatched type on the system field conflicts instead of being replaced', () => {
-	const snapshot = systemSnapshot({ [FIELD]: t1Field({ type: 'text' }) });
+	const snapshot = systemSnapshot({ [FIELD]: jsonField({ type: 'text' }) });
 
 	const plan = planSchema(snapshot, SYSTEM_SCHEMA);
 
@@ -409,12 +416,12 @@ test('S1–S2: startup adds the divider, toggle and assignment to directus_colle
 	assert.equal(isReady(), true);
 });
 
-test('S1–S2: startup upgrades the T1 template field, adds the toggle and divider, preserves metadata and repeats nothing', async () => {
+test('S1–S2: startup upgrades an integer assignment field: hides it, adds the json field, preserves metadata and repeats nothing', async () => {
 	resetReadiness();
 
 	const state = installedState({
 		collection: { ...fieldState({ field: 'collection', type: 'string', interface: 'input' }), width: 'half' },
-		[FIELD]: t1Field({ note: 'Operator note', width: 'half', options: { iconRight: 'description' } }),
+		[LEGACY]: t1Field({ note: 'Operator note', width: 'half', options: { iconRight: 'description' } }),
 	});
 	const writes = [];
 
@@ -425,14 +432,18 @@ test('S1–S2: startup upgrades the T1 template field, adds the toggle and divid
 		[
 			`createField:${COLLECTION}.${DIVIDER}`,
 			`createField:${COLLECTION}.${ENABLED}`,
-			`updateField:${COLLECTION}.${FIELD}`,
+			`createField:${COLLECTION}.${FIELD}`,
+			`updateField:${COLLECTION}.${LEGACY}`,
 		],
-		'the existing template is kept and updated after the new fields',
+		'the integer column is kept and only its metadata changes',
 	);
 	assert.equal(state.collections[COLLECTION].fields[FIELD].interface, INTERFACE);
-	assert.equal(state.collections[COLLECTION].fields[FIELD].note, 'Operator note');
-	assert.equal(state.collections[COLLECTION].fields[FIELD].width, 'half');
-	assert.deepEqual(state.collections[COLLECTION].fields[FIELD].options, { iconRight: 'description' });
+	assert.equal(state.collections[COLLECTION].fields[LEGACY].interface, 'input');
+	assert.equal(state.collections[COLLECTION].fields[LEGACY].hidden, true);
+	assert.equal(state.collections[COLLECTION].fields[LEGACY].type, 'integer');
+	assert.equal(state.collections[COLLECTION].fields[LEGACY].note, 'Operator note');
+	assert.equal(state.collections[COLLECTION].fields[LEGACY].width, 'half');
+	assert.deepEqual(state.collections[COLLECTION].fields[LEGACY].options, { iconRight: 'description' });
 	assert.deepEqual(state.collections[COLLECTION].fields[FIELD].conditions, [TEMPLATE_CONDITION]);
 	assert.deepEqual(state.items[COLLECTION], [{ collection: 'invoices' }], 'the collection meta rows are untouched');
 	assert.equal(isReady(), true);
@@ -656,10 +667,10 @@ test('S1–S2: an upgrade sends explicit meta.sort for the three managed fields 
 			{ field: 'collection', type: 'string', meta: { interface: 'input', sort: 2, special: null }, schema: { is_nullable: true } },
 			{
 				field: FIELD,
-				type: 'integer',
+				type: 'json',
 				meta: {
 					interface: 'input',
-					special: null,
+					special: ['cast-json'],
 					options: { iconRight: 'description' },
 					note: 'Operator note',
 					width: 'half',

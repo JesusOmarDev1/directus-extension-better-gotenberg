@@ -1,4 +1,10 @@
 import { migratedPasses } from '../passes.ts';
+import {
+	COLLECTION_TEMPLATE_FIELD,
+	LEGACY_COLLECTION_TEMPLATE_FIELD,
+	normalizeTemplateId,
+	templateAssignmentValue,
+} from '../template-assignment.ts';
 import { RETIRED_TRANSLATIONS } from './definition.ts';
 import type { FieldCondition, FieldTranslation, CollectionTranslation } from './types.ts';
 import type { SchemaPort } from './apply.ts';
@@ -96,7 +102,7 @@ type FieldRecord = {
 
 type CollectionRecord = {
 	collection: string;
-	meta?: { note?: string | null; translations?: unknown; sort_field?: string | null } | null;
+	meta?: ({ note?: string | null; translations?: unknown; sort_field?: string | null } & Record<string, unknown>) | null;
 };
 
 type CollectionsApi = {
@@ -362,6 +368,28 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 					await settings.updateOne(entry.id, { optimize_passes: passes });
 					migrated += 1;
 				}
+			}
+
+			return migrated;
+		},
+
+		/**
+		 * Copies each integer assignment into an empty json field, and never replaces a stored
+		 * value. The integer stays, so an earlier release still works.
+		 */
+		async migrateCollectionTemplates(): Promise<number> {
+			const collections = new services.CollectionsService(options());
+			let migrated = 0;
+
+			for (const { collection, meta } of await collections.readByQuery()) {
+				const legacy = normalizeTemplateId(meta?.[LEGACY_COLLECTION_TEMPLATE_FIELD]);
+
+				const current = meta?.[COLLECTION_TEMPLATE_FIELD];
+
+				if (legacy === null || (current !== null && current !== undefined)) continue;
+
+				await collections.updateOne(collection, { meta: { [COLLECTION_TEMPLATE_FIELD]: templateAssignmentValue(legacy) } });
+				migrated += 1;
 			}
 
 			return migrated;
