@@ -152,10 +152,11 @@ bundle is regenerated from the new `dist/`.
 
 "The saved optimization passes could not be read" means `pdf_settings.optimize_passes` holds
 something that is not a list of names, an object or empty, for example a text written through the
-API or SQL. The PDF is generated normally with all five passes. An administrator fixes it by
-changing the passes in the sidebar's **PDF settings** and saving, or by saving the checkboxes in
-the **PDF Settings** singleton. The log holds one `[pdf-studio]` line per affected request. Nothing
-warns while `optimize` is off.
+API or SQL. The PDF is generated normally with all five passes. An administrator fixes it in the
+sidebar's **PDF settings**: **Save** is already enabled there, with all five passes ticked; change
+them if needed and save. In the **PDF Studio Settings** singleton, the Directus checkboxes can drop
+the first tick on such a value, so tick at least two passes, check the ticks and save. The log holds
+one `[pdf-studio]` line per affected request. Nothing warns while `optimize` is off.
 
 The preview, preview download and sidebar downloads read this from the
 [`X-PDF-Studio-Warning` header](usage.md#warning-header). A Studio served from another origin than

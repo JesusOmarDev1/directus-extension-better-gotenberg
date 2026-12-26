@@ -110,3 +110,12 @@ test('the section is a native sidebar section and the nested header follows its 
 	assert.match(style, /summary:hover \.pdf-section-chevron path \{\s*fill: var\(--theme--sidebar--section--toggle--foreground-hover\)/);
 	assert.match(style, /summary \.pdf-section-chevron path \{\s*fill: var\(--theme--foreground-subdued\)/);
 });
+
+test('S19: the sidebar keeps the unreadable-passes warning inline, where a phone drawer does not hide it', async () => {
+	const source = await component();
+
+	assert.match(source, /<p v-if="passesWarning" class="pdf-warning" role="status">\{\{ ui\('interface\.passes_unreadable'\) \}\}<\/p>/);
+	assert.match(source, /passesWarning\.value = result\.unreadablePasses === true;/);
+	// Cleared by a new run and by a collection or selection change.
+	assert.equal((source.match(/passesWarning\.value = false;/g) ?? []).length, 3);
+});

@@ -30,8 +30,18 @@ Closed list; any other name is an error. Text positions only, never in attribute
 
 - `money`: quoted ISO 4217 code in capitals. `number`: decimals 0–20, required. `percent`: `0.16` prints `16%`, up to two decimals. Numbers or numeric strings; rounding is half away from zero.
 - `date`, `datetime`: style `short`, `medium` (default), `long` or `full`.
-- Language from `pdf_language`, else `en-US`. A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
+- Language: `?lang=` when it is a language tag, else `pdf_language`, else `en-US` (also used when the tag is unknown). A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
 - `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
+- The currency is always a literal; a field there is rejected. For a per-record currency, print the code and the number, or branch over the known codes. Never let the `else` name a currency: another code would print as the wrong money.
+
+```html body
+<p>{{ $currency }} {{#if $total}}{{number $total 2}}{{/if}}</p>
+{{#if $total}}<p>{{#if $currency == 'USD'}}{{money $total "USD"}}{{else}}{{ $currency }} {{number $total 2}}{{/if}}</p>{{/if}}
+```
+
+```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
+<p>{{money $total $currency}}</p>
+```
 
 ## Labels and badges
 
@@ -47,7 +57,12 @@ positions only.
 
 - Multi-value fields print every value. No matching choice, or unreadable field metadata, prints
   the stored value. Empty prints nothing.
-- `$t:` choice texts follow `pdf_language`, then `en-US`.
+- A choice text written as `$t:key` is looked up for `?lang=`, then `pdf_language`, then `en-US`. A plain choice text prints in the one language it was written in. For another language, ask an administrator to use `$t:` keys, or write your own words from the stored value:
+
+```html body
+{{#if $status == 'paid'}}<p>Paid</p>{{else}}{{#if $status}}<p>{{badge $status}}</p>{{/if}}{{/if}}
+```
+
 - Restyle with `.pdf-badge` and `.pdf-badge--<value>` (lower case, other characters become `-`).
 - Comparisons use the stored value, not the label.
 
@@ -58,7 +73,14 @@ positions only.
 {{#if $paid}}<p>Paid</p>{{/if}}
 ```
 
-Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if`, negation or grouping of tests.
+Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else, including `0`. There is no `else if` (nest an `{{#if}}` in `{{else}}`), negation or grouping of tests.
+
+There is no default value for `null`; write both branches:
+
+```html body
+<p>{{#if $total != null}}{{number $total 2}}{{else}}—{{/if}}</p>
+{{#if $paid}}<p>Paid</p>{{else}}{{#if $total > 0}}<p>Due</p>{{else}}<p>Nothing due</p>{{/if}}{{/if}}
+```
 
 ## Comparisons
 
@@ -88,7 +110,8 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 - `sum`, `avg`, `min`, `max` take a list (`$list` or `@item.list`) and a calculation where bare names are row fields; `count` takes a list.
 - Outside a total, a calculation goes in parentheses: `{{money ($total - $paid) "MXN"}}`.
 - `null`, non-numeric operands and division by zero are errors; guard nullable fields with `{{#if}}`. Empty list: `sum` and `count` give `0`, the others print nothing.
-- Exact decimals; rounding only when a helper prints (half away from zero).
+- Exact decimals; rounding only when a helper prints (half away from zero). There is no rounding function, so rounded line amounts can differ by a cent from the rounded sum. If the lines must add up, ask for a field holding the rounded line amount and sum that.
+- There is no time-only format: `{{ }}` prints a time field as stored, and `datetime` always includes the date.
 
 ## Loops
 
@@ -114,8 +137,28 @@ Hidden: `null`, `false`, empty or blank string, empty list. Shown: anything else
 
 - Inside `where` and `sort` a bare name is a field of the row. In `where`, `$field` reads the record and `@item` the enclosing loop's row; `true`, `false`, `null`, `and`, `or` are not field names.
 - `where` takes comparisons with `and` / `or` and calculations, but no total. Guard a nullable relation first: `where(product and product.active == true)`.
-- `sort` takes fields, `-` for descending. Numeric strings compare as numbers, text by `pdf_language`; numbers, then text, then booleans; empty values last either way.
+- `sort` takes row fields separated by commas, `-` for descending, dotted through a many-to-one (`course.code`); no `$`, `@item` or calculation. Numeric strings compare as numbers, text by the document language (`?lang=`, else `pdf_language`); numbers, then text, then booleans; empty values last either way.
 - Each at most once, any order, with `padTo` (counts the rows that pass). Totals accept `where`, not `sort`.
+- Dotted names also work in totals and `where` (`sum($lines, product.price)`). A `null` relation on the way is an error, in `sort` too: filter those rows out with `where` (they are then not printed) or sort by the row's own field.
+
+```html body
+<ul>{{#each $lines where(course) sort(term, -course.code)}}<li>{{ @item.term }} {{ @item.course.code }}</li>{{/each}}</ul>
+```
+
+```html body rejected=PDF_STUDIO_FIELD_UNAVAILABLE
+<ul>{{#each $lines sort(course.code)}}<li>{{ @item.term }}</li>{{/each}}</ul>
+```
+
+## Grouping
+
+A list cannot be grouped by a field value. Either sort by that field and print it in a column, or, when the values are known in advance, write one loop per value (rows with any other value do not print):
+
+```html body
+{{#if count($lines where(term == 'Fall')) > 0}}<h2>Fall</h2>
+<ul>{{#each $lines where(term == 'Fall')}}<li>{{ @item.product }}</li>{{/each}}</ul>{{/if}}
+{{#if count($lines where(term == 'Spring')) > 0}}<h2>Spring</h2>
+<ul>{{#each $lines where(term == 'Spring')}}<li>{{ @item.product }}</li>{{/each}}</ul>{{/if}}
+```
 
 ## Many-to-many and one nested loop
 
@@ -154,7 +197,7 @@ One loop may sit inside another. In the inner loop `@item` is the inner element 
 <div>{{image $photo width=200 alt="Photo"}}</div>
 ```
 
-A record's file field (also `@item.photo`, `$a.photo`) or a quoted file id. `width` and `height` are CSS pixels, 1 to 2000, optional; both fit the image inside that box. Empty prints nothing. PNG, JPEG, GIF, WEBP or AVIF; no SVG. The reader needs read access to the file. Not allowed in attributes or `<style>`. Limits: 4 MiB per image after resizing, 16 MiB per document, 64 MiB per request.
+A record's file field (also `@item.photo`, `$a.photo`) or a quoted file id. `width` and `height` are CSS pixels, 1 to 2000, optional; both fit the image inside that box. They become an inline `style`, so template CSS needs `!important` to change the size; without them the image is at most as wide as its container and CSS sizes it freely (class `pdf-image`). Empty prints nothing. PNG, JPEG, GIF, WEBP or AVIF; no SVG. The reader needs read access to the file. Not allowed in attributes or `<style>`. Limits: 4 MiB per image after resizing, 16 MiB per document, 64 MiB per request.
 
 ## Logo
 
@@ -199,7 +242,7 @@ Every `{{` starts a marker, also in comments; there is no escape. Write characte
 | boolean | Prints `true`/`false`; prefer `{{#if}}` with your own words |
 | decimal, float | Raw with `{{ }}`; format with `money`, `number` or `percent` |
 | date, dateTime, timestamp | Raw stored/API value with `{{ }}`; format with `date` or `datetime` |
-| dropdown | Prints the stored value, not the label |
+| dropdown, radio, checkboxes | `{{ }}` prints the stored value; `{{label}}` or `{{badge}}` print the choice text |
 | JSON object / array, CSV | Dotted path / `{{#each}}` |
 | many-to-one | `{{#if $rel}}{{ $rel.field }}{{/if}}` |
 | one-to-many | `{{#each $rel}}{{ @item.field }}{{/each}}` |
@@ -242,4 +285,17 @@ only the row of the active language: `{{ $translations.name }}`,
 - Match: exact code, then same base language, then `pdf_language`. No match is
   `PDF_STUDIO_FIELD_UNAVAILABLE`.
 - `{{#each $translations}}`, `count($translations)` and `$translations.0.name` see every row.
+- In Studio, the preview dialog and the collection sidebar offer a language selector (default "Template language") when the assigned template prints translated fields.
 - Fixed text of the template is not translated.
+
+### Fixed labels per language
+
+Test the language code of the active row, with the default language in `{{else}}`:
+
+```html body
+<h2>{{#if $translations.languages_code == 'es-MX'}}Agenda{{else}}Schedule{{/if}}</h2>
+```
+
+- It needs a Translations field with at least one matching row; with none, rendering fails as above. A collection without one has no way to read the language.
+- Verify the junction's language field name (often `languages_code`) and the exact codes: the comparison is case-sensitive.
+- The row can be a fallback (`?lang=es` reads `es-MX`; an untranslated language reads the `pdf_language` row). Labels then match the translated content, while dates and numbers still follow `?lang=`.

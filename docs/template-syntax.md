@@ -188,7 +188,8 @@ Mar 4, 2026, 6:00 PM · March 4, 2026 at 6:00 PM
   and `datetime`, a [calculation or a total](#calculations).
 - Helpers work where a value prints as text: body, header, footer and watermark. They are refused
   inside HTML attributes and inside `<style>`. The output is escaped like any value.
-- The language is the template's `pdf_language`, or `en-US` when it is empty or unknown.
+- The language is the request's `?lang=` when it is a language tag, else the template's
+  `pdf_language`; `en-US` when that is empty or unknown.
 - `null` and an empty string print nothing. A missing field is an error, and so is a value the
   helper cannot read (`PDF_STUDIO_FIELD_UNAVAILABLE`).
 - `money`, `number` and `percent` read numbers and numeric strings such as Directus decimals
@@ -244,8 +245,8 @@ With `status: 'paid'` (choice "Pagado", color `#2e7d32`), `channels: ['web', 'st
 - A missing field is an error, and so is an object or a relation
   (`PDF_STUDIO_FIELD_UNAVAILABLE`): name the field of the related record.
 - `{{#if}}` still compares the stored value: `$status == "paid"`, not `"Pagado"`.
-- A text written as `$t:key` is looked up in the translation strings for `pdf_language`
-  (`en-US` when empty), then in `en-US`; with neither, the stored value prints.
+- A text written as `$t:key` is looked up in the translation strings for `?lang=`,
+  then `pdf_language`, then `en-US`; with neither, the stored value prints.
 - The field configuration and the translation strings are read with the requesting user's
   permissions. What cannot be read prints the stored value, without color, and is logged.
 
@@ -561,7 +562,7 @@ calculations.
 
 - Later fields break ties; rows that still tie keep the record's order.
 - Numbers and numeric strings compare as exact decimals. Other text follows the collation of the
-  template's `pdf_language` (`en-US` when empty or unknown). ISO dates are text, so they order by
+  document's language (`?lang=`, else `pdf_language`; `en-US` when empty or unknown). ISO dates are text, so they order by
   date when written the same way; time zones are not converted.
 - Ascending, numbers come before text and text before booleans (`false`, then `true`);
   descending reverses this.

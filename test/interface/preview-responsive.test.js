@@ -255,3 +255,10 @@ test('the rail toggle reports its state and focus follows the rail', async () =>
 	assert.match(component, /function toggleRail\(\)[\s\S]{0,300}focusRail\(/);
 	assert.match(component, /function closeRail\(\)[\s\S]{0,200}focusRail\(false/);
 });
+
+test('S19: with enlarged text the dialog scrolls instead of letting the dock cover the warning', async () => {
+	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.match(source, /\ndialog \{[^}]*overflow: auto; \}/);
+	assert.match(source, /\.preview-body \{[^}]*min-block-size: 10rem;/);
+});

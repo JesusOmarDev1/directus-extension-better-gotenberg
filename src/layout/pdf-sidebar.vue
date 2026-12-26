@@ -24,6 +24,7 @@
 				{{ ui('layout.pdf.zip') }}
 			</v-button>
 			<p v-if="zipNeedsMore" class="pdf-hint">{{ ui('layout.pdf.zip_hint') }}</p>
+			<p v-if="passesWarning" class="pdf-warning" role="status">{{ ui('interface.passes_unreadable') }}</p>
 			<failure-state
 				v-if="error && failure"
 				compact
@@ -206,6 +207,7 @@ export default defineComponent({
 		);
 		const busy = ref<CollectionDocumentOutput | null>(null);
 		const error = ref('');
+		const passesWarning = ref(false);
 		const failure = ref<ApiFailure | null>(null);
 		/** The output of the failed download, which retry and "download the others" repeat. */
 		const failedOutput = ref<CollectionDocumentOutput>('merged');
@@ -263,6 +265,7 @@ export default defineComponent({
 				runController?.abort();
 				busy.value = null;
 				error.value = '';
+				passesWarning.value = false;
 			},
 			{ immediate: true, flush: 'sync' },
 		);
@@ -272,6 +275,7 @@ export default defineComponent({
 			runController?.abort();
 			busy.value = null;
 			error.value = '';
+			passesWarning.value = false;
 		}, { flush: 'sync' });
 
 		const advancedDirty = computed(() => advancedSettingsDirty(advancedBaseline.value, advancedSettings.value));
@@ -400,6 +404,7 @@ export default defineComponent({
 			busy.value = output;
 			error.value = '';
 			failure.value = null;
+			passesWarning.value = false;
 			notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 
 			try {
@@ -414,6 +419,7 @@ export default defineComponent({
 				if (requestId !== runRequestId) return;
 				notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename: result.filename }), 'success');
 				triggerDownload(result.blob, result.filename);
+				passesWarning.value = result.unreadablePasses === true;
 				if (result.unreadablePasses) notifyToast(stores, 'PDF Studio', ui('interface.passes_unreadable'), 'warning');
 			} catch (cause) {
 				if (requestId !== runRequestId) return;
@@ -454,6 +460,7 @@ export default defineComponent({
 			overCeiling,
 			busy,
 			error,
+			passesWarning,
 			actionsAvailable,
 			unavailableHint,
 			ui,

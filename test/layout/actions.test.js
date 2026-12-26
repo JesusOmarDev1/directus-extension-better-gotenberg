@@ -226,7 +226,7 @@ test('S35: malformed settings fields fall back to null instead of failing the pa
 
 	assert.deepEqual(
 		await loadAdvancedSettings(row({ color_mode: 'sepia', optimize: 'yes', optimize_passes: 'nope' })),
-		{ colorMode: null, optimize: null, passes: EMPTY_PASSES },
+		{ colorMode: null, optimize: null, passes: EMPTY_PASSES, unreadablePasses: true },
 	);
 	assert.deepEqual(
 		await loadAdvancedSettings(row({
@@ -246,7 +246,7 @@ test('S35: malformed settings fields fall back to null instead of failing the pa
 	);
 	assert.deepEqual(
 		await loadAdvancedSettings(row({ color_mode: 'color', optimize: true, optimize_passes: [true] })),
-		{ colorMode: 'color', optimize: true, passes: EMPTY_PASSES },
+		{ colorMode: 'color', optimize: true, passes: EMPTY_PASSES, unreadablePasses: true },
 	);
 });
 
@@ -523,4 +523,20 @@ test('S35: an unset optimize shows as off, an untouched form writes nothing and 
 	await saveAdvancedSettings(api, advancedSettingsForm(empty), loaded);
 	await saveAdvancedSettings(api, { ...loaded, optimize: true }, loaded);
 	assert.deepEqual(bodies, [{}, { optimize: true }]);
+});
+
+test('S19: an unreadable stored pass value can be saved again as the passes shown', async () => {
+	const patches = [];
+	const api = {
+		async get() { return { data: { data: { color_mode: 'color', optimize: true, optimize_passes: 'all' } } }; },
+		async patch(url, body) { patches.push(body); return { data: {} }; },
+	};
+	const loaded = advancedSettingsForm(await loadAdvancedSettings(api));
+
+	assert.equal(advancedSettingsDirty(loaded, loaded), true, 'Save is offered without any toggle');
+	await saveAdvancedSettings(api, loaded, loaded);
+	assert.deepEqual(patches, [{ optimize_passes: ['object_streams', 'dedup', 'recompress_images', 'compress_streams', 'subset_fonts'] }]);
+
+	const off = { ...loaded, optimize: false };
+	assert.equal(advancedSettingsDirty({ ...loaded, optimize: false }, off), false, 'nothing warns while optimize is off');
 });

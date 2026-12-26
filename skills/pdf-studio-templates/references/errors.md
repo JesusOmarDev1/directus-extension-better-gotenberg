@@ -8,14 +8,17 @@ Syntax errors report line and column. Messages depend on the requester's locale;
 | `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object, a value a format helper cannot read | Check the name and permissions; guard with `{{#if}}` |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | No theme, or unreadable theme | Select a readable theme |
 | `PDF_STUDIO_REMOTE_RESOURCE` | URL in an attribute or stylesheet | Remove it or embed a `data:` image |
-| `PDF_STUDIO_ASSET_INVALID` | `{{image}}` file unreadable, missing, not a raster image or too large | Grant read on `directus_files`, pick another file or print it smaller |
+| `PDF_STUDIO_ASSET_INVALID` | `{{image}}` file unreadable, missing, not a raster image, not resizable or too large; or a bad `data:` URI or type (SVG included) | Grant read on `directus_files`, pick another file or print it smaller; use base64 PNG, JPEG, GIF, WEBP or AVIF |
 | `PDF_STUDIO_ASSET_MISSING` | Relative file name such as `logo.png` | Use `{{logo}}` or a `data:` image |
-| `PDF_STUDIO_ASSET_INVALID` | Bad `data:` URI or type (SVG included) | Base64 PNG, JPEG, GIF, WEBP or AVIF |
 | `PDF_STUDIO_INVALID_CONFIGURATION` | No readable template assigned to the collection, unusable logo, or missing settings | Administrator assigns the template or grants read; fix the logo |
 | `PDF_STUDIO_RECORD_UNREADABLE` | Record or password field not readable or not existing | Grant read; check the id and `pdf_password_field` |
 | `PDF_STUDIO_PASSWORD_EMPTY` | The record's password field is empty | Fill it, or clear `pdf_password_field` |
 | `PDF_STUDIO_REQUEST_INVALID` | Merge of password-protected records, or a `template` query differing from the assignment | Download as ZIP; drop the query |
 | `PDF_STUDIO_FONT_CONFLICT` | Two installed font files share a name | Server operator renames one |
+| `PDF_STUDIO_ENGINE_BUSY` | Gotenberg or the server's conversion queue is full or unavailable, or the engine's own time limit was exceeded | Choose **Retry**; if it repeats, select fewer records or lighten the document, and have the operator check Gotenberg |
+| `PDF_STUDIO_ENGINE_TIMEOUT` | Conversion exceeded the configured timeout | Lighten the document or select fewer records; administrator raises the timeout |
+| `PDF_STUDIO_ENGINE_FAILED` | Gotenberg unreachable, rejected the document, or returned a PDF over 64 MiB | Administrator checks the Gotenberg URL and logs; reduce images and length |
+| `PDF_STUDIO_BATCH_TOO_LARGE` | Too many records, or the resulting PDFs are too large | Select fewer records |
 
 Examples of refused markup:
 

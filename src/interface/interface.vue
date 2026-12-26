@@ -1059,7 +1059,7 @@ export default defineComponent({
 /* S10: the same hidden-label box, revealed as visible text on large screens. */
 .control-label { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 
-dialog { inset: 0; margin: auto; width: 96%; height: 94vh; max-width: 100%; max-height: 100dvh; box-sizing: border-box; border: 0; border-radius: var(--theme--border-radius, 8px); background: var(--theme--background, #fff); color: var(--theme--foreground, #18202a); padding: 0; overflow: hidden; }
+dialog { inset: 0; margin: auto; width: 96%; height: 94vh; max-width: 100%; max-height: 100dvh; box-sizing: border-box; border: 0; border-radius: var(--theme--border-radius, 8px); background: var(--theme--background, #fff); color: var(--theme--foreground, #18202a); padding: 0; overflow: auto; }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 
@@ -1076,7 +1076,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 /* S10: header controls never shrink below their hit area; the title gives way instead. */
 .dialog-bar :deep(button.button), .dialog-bar :deep(a.button) { flex: 0 0 auto; min-block-size: 2.25rem; min-inline-size: 2.25rem; }
 
-.preview-body { position: relative; flex: 1 1 auto; display: flex; min-block-size: 0; min-inline-size: 0; }
+.preview-body { position: relative; flex: 1 1 auto; display: flex; min-block-size: 10rem; min-inline-size: 0; }
 .actions .preview-warning { flex: none; margin: 0; padding: 0.5rem 1rem; border-block-end: 1px solid var(--theme--warning, #ffa439); background: color-mix(in srgb, var(--theme--warning, #ffa439) 15%, var(--theme--background, #fff)); font-size: 0.875rem; }
 /* The wrapper does not scroll: the dock and the loading and error cards stay over the visible stage. */
 .preview-stage-wrap { position: relative; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }

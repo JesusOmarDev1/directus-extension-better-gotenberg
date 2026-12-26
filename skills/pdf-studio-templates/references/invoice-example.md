@@ -57,7 +57,7 @@ list, so each line stores its `tax_amount`. Fixed text stays as written in every
 ```
 
 ```css css
-@page { size: A4; margin: 15mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 9px; } }
+@page { size: A4; margin: 15mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: Arial, sans-serif; font-size: 9px; } }
 .head-space { height: 12mm; }
 .foot-space { height: 10mm; }
 .page-head, .page-foot { font-size: 10px; color: #555; }
