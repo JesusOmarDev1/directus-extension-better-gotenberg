@@ -27,7 +27,8 @@ read-only without clearing the saved assignment.
   assignment, or an assigned template that is missing or unreadable for the requester answers one
   uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message, so the assignment state is not
   disclosed before the assigned template is authorized. The server reads the assignment and
-  `pdf_settings` as instance configuration; the caller's permissions still decide which records,
+  `pdf_settings` as instance configuration, and the template's `pdf_password_field` and
+  `pdf_watermark` after the caller has read that template; the caller's permissions still decide which records,
   templates and themes are readable.
 
 ## Template logo
@@ -157,12 +158,12 @@ network address). Saving it applies to the next generation with no restart.
 
 | Field | Type | Behavior |
 | --- | --- | --- |
-| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL; trailing slashes are removed. It is used to call `/forms/chromium/convert/html` and `/forms/pdf/pipe` with a `merge` stage. Empty or malformed: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
-| `filename_prefix` | string | Prepended verbatim to the generated filename. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
+| `gotenberg_url` | string, required | Base URL of the Gotenberg service, for example `http://gotenberg:3000`. Must be an absolute `http`/`https` URL without a user name or password; trailing slashes are removed. It is used to call `/forms/chromium/convert/html`, `/forms/chromium/screenshot/html` (thumbnails) and `/forms/pdf/pipe` with a `merge` stage. Empty, malformed or carrying credentials: `PDF_STUDIO_SETTINGS_INVALID` naming the field, nothing is generated. |
+| `filename_prefix` | string | Prepended to the generated filename after sanitizing: characters other than letters, digits, `.`, `_` and `-` become `-`, repeated dashes collapse, surrounding spaces are trimmed, it is cut at 80 characters and leading dots are removed. `acme-` produces `acme-OS-104.pdf` for one record and `acme-3-documents.pdf` for a three-record merged PDF. |
 | `batch_size` | integer | Maximum records per request. Whole number from 1 to 100; it can only lower the hard ceiling of 100 (`MAX_BATCH_RECORDS`). Empty means the hard ceiling of 100 applies. Above the effective limit: `PDF_STUDIO_BATCH_TOO_LARGE` (413 on the endpoint) and nothing is read or converted. Below 1 or above 100: `PDF_STUDIO_SETTINGS_INVALID`. |
 | `timeout_seconds` | integer | How long one conversion (or the merge) may take. Empty falls back to 30 seconds; zero or negative is `PDF_STUDIO_SETTINGS_INVALID`. The settings form accepts 1 to 300 when saving; a larger value already stored keeps working, up to a maximum of 3600 (anything higher is applied as 3600). Gotenberg has its own limit, `--api-timeout` (30 seconds by default): a value above it has no effect. A timeout raises `PDF_STUDIO_ENGINE_TIMEOUT`, which names the setting to raise. |
 | `color_mode` | string | `color` (default when empty) keeps the document colors; `gray` (**Gray** / **Grises**), `cmyk` (for print; vivid colors may look duller) and `rgb` (for screens) convert the generated PDF through the engine's convert-colors stage. Anything else is `PDF_STUDIO_SETTINGS_INVALID`. |
-| `optimize` | boolean | When true (the default when empty), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. |
+| `optimize` | boolean | When true (the seeded value), a lossless `optimize` stage runs after each conversion and after the merge: packed object streams, deduplicated identical streams, recompressed images, compressed streams and font subsetting. It never lowers image quality; recompressing large images takes time. Empty does not optimize, and the sidebar's **PDF settings** panel shows the toggle as off. |
 | `optimize_passes` | json | The list of active optimizer passes, shown as five checkboxes while `optimize` is on: `object_streams`, `dedup`, `recompress_images`, `compress_streams`, `subset_fonts`. An empty list turns all five off; an empty value (`null`) or an unusable one runs all five. Only applies when `optimize` is true. |
 
 **Where to edit these.** The collection sidebar's **PDF settings** section edits `color_mode`, `optimize` and `optimize_passes` directly from the collection view, in the Studio, with the current row values as starting point. Values an administrator or editor without permission on `pdf_settings` writes are refused by the API (403) and the panel asks them to contact an administrator; the download actions keep working. Edit the remaining fields (`gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`) in the **PDF Settings** singleton. See [Permissions](permissions.md#pdf_settings).
@@ -178,7 +179,7 @@ step is logged and does not close the generator. A pass that fails, for example 
 instance is installing into the same database, is retried up to four times (about 8 seconds).
 
 The row is validated on every run, before any template or record is read, and nothing is coerced.
-`gotenberg_url` must be a required absolute `http`/`https` URL with a host; `filename_prefix` is at
+`gotenberg_url` must be a required absolute `http`/`https` URL with a host and without a user name or password; `filename_prefix` is at
 most 64 characters; `batch_size` is a whole number from 1 to 100 when set; `timeout_seconds` is a
 positive whole number when set; `color_mode` is `color`, `gray`, `cmyk` or `rgb` when set; `optimize`
 is a boolean. `optimize_passes` is never refused: an unusable value runs every pass. A value that fails is refused with
@@ -188,13 +189,19 @@ never the validator's own error. Correcting the row applies to the next run; not
 restart.
 
 **Form validation.** When saving, the Studio form also requires `gotenberg_url` to start with
-`http://` or `https://` and `timeout_seconds` to be empty or from 1 to 300. A validation rule an
-administrator already set on either field is kept.
+`http://` or `https://` with no user name or password, and `timeout_seconds` to be empty or from 1
+to 300. The URL rule accepts a port of up to five digits, so a port above 65535 saves but is
+refused at generation. A validation rule an administrator already set on either field is kept.
 
 **Upgrading.** Initialization turns the JSON editor of `optimize_passes` into checkboxes and
 rewrites the stored object (`{"dedup": false, …}`, or an empty value) as the list of passes that
 were active. A value holding unknown keys or non-boolean entries is left as stored. An earlier
 release cannot read the list, so restore the object before downgrading.
+
+Initialization also replaces the URL rule and the message that an earlier release seeded on
+`gotenberg_url`, only while each still holds exactly that text; customized ones are kept. A stored
+URL with a user name or password now fails with `PDF_STUDIO_SETTINGS_INVALID` until you remove
+them from the row.
 
 What one run asks of the Gotenberg service, and how to size it, is in
 [engine capacity](#engine-capacity).
@@ -226,7 +233,7 @@ optimizer stages, and `set-metadata`. `optimize` never lowers image
 quality; converting colors is not guaranteed to shrink the file. Results keep selection
 order and the internal filenames stay zero-padded.
 Runs in one
-API process share the conversion limit described below; several API processes each have their
+API process share the limits described below; several API processes each have their
 own. The
 preview route (`GET /pdf-studio/preview/…`) renders HTML locally and never calls the engine,
 so it consumes no engine capacity.
@@ -240,10 +247,15 @@ discarded and nothing is returned. Raise `timeout_seconds` when a single convers
 legitimately slow — a large template, many fonts, a small engine container. It is not a fix
 for concurrent load, which appears as every request in flight timing out at once.
 
-**One API process converts at most six documents at once** (a single run keeps at most four in
-flight) and lets 32 more wait. A conversion that finds the queue full fails its run with
-`PDF_STUDIO_ENGINE_BUSY` (`503`). The wait does not count against `timeout_seconds`, and closing
-the preview or leaving the page gives the place up.
+**One API process runs at most six document conversions at once** (a single run keeps at most
+four in flight), and up to 32 more wait.
+
+**Merges have their own limit:** two run at once per API process and eight more wait (log when
+full: `merge queue full`). A waiting merge holds its run's converted PDFs in memory, up to 128 MiB
+per run.
+
+Work that finds its queue full fails with `PDF_STUDIO_ENGINE_BUSY` (`503`). The wait does not
+count against `timeout_seconds`, and closing the preview or leaving the page gives the place up.
 
 **Engine-side limits are outside this bundle.** How many conversions the engine accepts at a
 time, and its own request ceiling, belong to Gotenberg's configuration, not to
@@ -333,8 +345,8 @@ PDF Studio writes the shell; the template supplies the body:
 - `global.css` — PDF Studio's print defaults: A4 portrait with 12 mm margins on every side.
 - `theme.css` — the theme's `css`, when the template has a readable theme.
 - `template.css` — the template's `css` field, when it is not empty.
-- `fonts.css` — one `:root` block naming every delivered family plus one `@font-face` per font
-  file, when the operator's font directory holds at least one font (see [Fonts](#fonts)).
+- `fonts.css` — one `:root` block naming every sent family plus one `@font-face` per font
+  file, when the CSS or markup names at least one delivered family (see [Fonts](#fonts)).
 
 The assets are sent as multipart form data under `files`, in the order `global.css`,
 `theme.css`, `template.css`, then `fonts.css` and its font binaries, to

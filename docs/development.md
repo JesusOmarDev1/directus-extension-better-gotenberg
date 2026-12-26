@@ -72,14 +72,13 @@ flowchart TD
     H[hook: app.after] --> S[initialize schema] --> R[readiness gate]
   end
   UI[interface and layout] -->|HTTP| E[endpoint /pdf-studio]
-  CT[collection-template selector] -->|thumbnail| E
   CT -->|saves assignment| D[(Directus)]
   E -->|checks first| R
-  E -->|document, thumbnail| P[generate]
+  E -->|document| P[generate]
   E -->|preview| L
   P --> L[load template and theme] --> RE[render]
   RE --> DOC[compose document and safety checks]
-  DOC -->|PDF or screenshot| G[Gotenberg]
+  DOC -->|PDF| G[Gotenberg]
   DOC -->|preview| HTML[HTML response]
   L --> D
   P -->|records| D
@@ -96,7 +95,6 @@ their actions.
 | Route | Parameters | Response |
 | --- | --- | --- |
 | `GET /pdf-studio/preview/:collection/:id` | `template` | HTML |
-| `GET /pdf-studio/thumbnail/:id` | `:id` is a positive integer template id | JPEG with `ETag` |
 | `GET /pdf-studio/document/:collection/:id` | `template`, `output` (also `preview`) | PDF |
 | `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `output` | PDF or ZIP |
 
@@ -109,8 +107,9 @@ field carry `X-PDF-Studio-Protected: true` (merged selections are refused). `tem
 | Limit | Value |
 | --- | --- |
 | Records per request | 100 (`pdf_settings.batch_size` can only lower it) |
-| Conversions in flight per run / per process | 4 / 6, with 32 queued |
-| Thumbnails: concurrent / queued / cached / timeout | 2 / 32 / 100 / 15 s |
+| Conversions in flight per run | 4 |
+| Conversions per process: running / queued | 6 / 32 |
+| Merges per process: running / queued | 2 / 8 |
 | Engine timeout ceiling | 3600 s |
 | Converted PDFs held for a multi-record run | 128 MiB |
 | Template logo | 512 KiB |

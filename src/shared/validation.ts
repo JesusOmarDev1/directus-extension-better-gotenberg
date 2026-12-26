@@ -31,10 +31,13 @@ export function isPartName(value: string): boolean {
 	return PART_NAME.test(value) && value !== '.' && value !== '..';
 }
 
-/** An absolute `http`/`https` URL that names a host. */
+/** An absolute `http`/`https` URL that names a host and carries no credentials. */
 function isHttpUrl(value: string): boolean {
 	try {
 		const url = new URL(value);
+
+		// `fetch` quotes a URL with credentials in its error, which would log the password.
+		if (url.username !== '' || url.password !== '') return false;
 
 		return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
 	} catch {
@@ -72,7 +75,7 @@ export type PdfSettings = v.InferOutput<typeof pdfSettingsSchema>;
  * What each field must be, in the words of the diagnostic rather than the schema.
  */
 const SETTINGS_REQUIREMENTS: Record<string, string> = {
-	gotenberg_url: 'it must be an absolute http or https URL with a host',
+	gotenberg_url: 'it must be an absolute http or https URL with a host and without a user name or password',
 	filename_prefix: 'it must be text of at most 64 characters',
 	batch_size: `it must be a positive whole number no greater than ${MAX_BATCH_RECORDS}`,
 	timeout_seconds: 'it must be a positive whole number',

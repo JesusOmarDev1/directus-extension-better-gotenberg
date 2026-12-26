@@ -1,7 +1,7 @@
 # Fonts
 
 Drop point for the font files you download yourself. Every generation scans this directory and
-ships what it finds **inside the document request**: the bundle never fetches a font at runtime,
+ships the families the document names **inside the document request**: the bundle never fetches a font at runtime,
 never calls a font CDN and never depends on a family the engine happens to have. What you put
 here is what the PDF renders with.
 
@@ -51,7 +51,9 @@ font part.
 
 ## What the bundle does with those files
 
-Composition builds a fourth part, `fonts.css`, and sends it with the document:
+Only the families that the CSS or the rendered markup names (by family name, `--font-<directory>`
+or file name) are sent. Composition builds one more stylesheet, `fonts.css`, and sends it with the
+document:
 
 ```css
 :root {
@@ -114,9 +116,10 @@ The fallback is not decoration. A `var()` that resolves to nothing makes the who
 `font-family` declaration invalid at computed-value time, so the text would fall back to the
 engine default instead of the next family in your stack. `var(--font-inter, "Inter")` is valid
 either way: it uses the delivered family when the family is there, and the literal name — which
-the browser then resolves against its own fonts — when it is not. The same form lets you remap a
-family without touching the preset: declare `--font-inter: "Roboto"` in your theme CSS and every
-stack that reads the variable follows.
+the browser then resolves against its own fonts — when it is not. Theme CSS cannot remap a
+delivered family by redeclaring its variable: `fonts.css` is linked after the theme and template
+stylesheets and redefines it on `:root`. To use another family, change the stack itself, for
+example `--pdf-font-family`.
 
 Every seeded preset names one of these families, so no preset depends on a family this bundle
 does not ship: Professional, Modern and Software use `var(--font-inter, "Inter")`, Corporate

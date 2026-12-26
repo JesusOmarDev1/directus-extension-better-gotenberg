@@ -99,7 +99,6 @@ const SCENARIOS = [
 	{ key: 'request.invalid.document_ids', ...many },
 	{ key: 'request.invalid.output', query: { output: 'xml' } },
 	{ key: 'request.invalid.template', query: { template: 'x' } },
-	{ key: 'request.invalid.template', path: '/thumbnail/:id', params: { id: 'x' } },
 	{ key: 'request.unidentified', accountability: null },
 	{ key: 'settings.row_missing', row: null },
 	{ key: 'batch.too.large', values: { selected: 2, maximum: 1 }, ...many, query: { id: ['r1', 'r2'] }, row: settings({ batch_size: 1 }) },
@@ -124,8 +123,6 @@ const SCENARIOS = [
 	{ key: 'engine.busy', respond: () => ({ status: 429, ok: false }) },
 	{ key: 'engine.failed', respond: () => ({ status: 400, ok: false, message: 'boom' }) },
 	{ key: 'engine.timeout', values: { seconds: 30, label: 'record r1' }, respond: () => Object.assign(new Error('late'), { name: 'TimeoutError' }) },
-	{ key: 'template.thumbnail_unavailable', path: '/thumbnail/:id', params: { id: '7' }, template: null },
-	{ key: 'template.thumbnail_unavailable', path: '/thumbnail/:id', params: { id: '7' }, respond: () => ({ status: 400, ok: false }) },
 ];
 
 /** Messages quoting a renderer or engine detail: the frame is localized, the detail is not. */

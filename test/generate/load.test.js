@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { generate } from '../../src/generate/pipeline.ts';
 import { referencedFonts } from '../../src/generate/fonts.ts';
-import { renderThumbnail } from '../../src/generate/thumbnail.ts';
 import { loadFonts } from '../../src/generate/fonts.ts';
 import { convertHtml } from '../../src/generate/gotenberg.ts';
 import { emptyFonts, fakeDataPort, fakeFontTree, fakeHttp, pdfBytes } from './support.js';
@@ -124,45 +123,12 @@ test('S19: only the families the documents name are sent', async () => {
 	assert.deepEqual(await sent(''), []);
 });
 
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
-
-test('S22: a thumbnail is cached until the template, theme or logo changes', async () => {
-	let calls = 0;
-	const http = async () => { calls += 1; return { status: 200, ok: true, traceId: null, bytes: JPEG, message: '' }; };
-	let css = 'h1{color:red}';
-	const data = {
-		async readSettings() { return { gotenberg_url: 'http://engine:3000' }; },
-		async readTemplateById() { return { id: 7, html: '<h1>{{ $title }}</h1>', css: '', theme: 3 }; },
-		async readThemeById() { return { id: 3, css }; },
-		async readLogoById() { return { state: 'unreadable' }; },
-	};
-
-	const first = await renderThumbnail({ templateId: '7' }, { data, http });
-	const second = await renderThumbnail({ templateId: '7' }, { data, http });
-	assert.equal(calls, 1);
-	assert.match(first.etag, /^"[0-9a-f]{64}"$/);
-	assert.equal(second.etag, first.etag);
-	css = 'h1{color:blue}';
-	const third = await renderThumbnail({ templateId: '7' }, { data, http });
-	assert.equal(calls, 2);
-	assert.notEqual(third.etag, first.etag);
-});
-
 test('S26 follow-up: the transport cause reaches the logged name, not the message', async () => {
 	const http = async () => { throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 10.0.0.5:3000') }); };
 
 	await assert.rejects(
 		convertHtml({ http, baseUrl: 'http://e:3000', timeoutMs: 1000, html: '<p/>', assets: [] }),
 		(error) => /ECONNREFUSED/.test(error.name) && !/ECONNREFUSED|fetch failed/.test(error.message),
-	);
-	await assert.rejects(
-		renderThumbnail({ templateId: '7' }, { http, data: {
-			async readSettings() { return { gotenberg_url: 'http://engine:3000' }; },
-			async readTemplateById() { return { id: 7, html: '<p>x</p>', css: '', theme: 3 }; },
-			async readThemeById() { return { id: 3, css: '' }; },
-			async readLogoById() { return { state: 'unreadable' }; },
-		} }),
-		(error) => /ECONNREFUSED/.test(error.name) && !/ECONNREFUSED/.test(error.message),
 	);
 });
 

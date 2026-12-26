@@ -63,7 +63,7 @@ test('S28: the passes are five native checkboxes, hidden only when optimize is o
 });
 
 test('S28: URL and timeout carry field validation with translated messages', () => {
-	assert.deepEqual(field('gotenberg_url').validation, { _and: [{ gotenberg_url: { _regex: '^https?://[^\\s/]+' } }] });
+	assert.deepEqual(field('gotenberg_url').validation, { _and: [{ gotenberg_url: { _regex: '^https?://([^\\s/?#@:\\[\\]]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{0,5})?([/?#].*)?\\s*$' } }] });
 	assert.deepEqual(field('timeout_seconds').validation, {
 		_and: [{ _or: [{ timeout_seconds: { _null: true } }, { timeout_seconds: { _between: [1, 300] } }] }],
 	});

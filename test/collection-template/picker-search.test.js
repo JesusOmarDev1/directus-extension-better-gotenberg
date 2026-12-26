@@ -7,23 +7,32 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { compileScript, parse } from 'vue/compiler-sfc';
 import { createRenderer, defineComponent, h, nextTick } from 'vue';
+import { t } from '../../src/shared/i18n/index.ts';
 
 const source = new URL('../../src/collection-template/index.vue', import.meta.url);
 
-async function compileSelector(directory) {
-	const { descriptor } = parse(await readFile(source, 'utf8'));
+async function compileComponent(directory, component) {
+	const { descriptor } = parse(await readFile(component, 'utf8'));
 	const { content } = compileScript(descriptor, { id: 'picker', inlineTemplate: true });
 	const vue = import.meta.resolve('vue');
 	const sdk = 'data:text/javascript,export const useApi = () => globalThis.pickerApi;';
-	const code = content
+	let linked = content;
+
+	for (const [, path] of content.matchAll(/from '(\.\.?\/[^']+\.vue)'/g)) {
+		const child = await compileComponent(directory, new URL(path, component));
+
+		linked = linked.replace(`'${path}'`, `'${child}'`);
+	}
+
+	const code = linked
 		.replace(/from ['"]vue['"]/g, `from '${vue}'`)
 		.replace(/from ['"]@directus\/extensions-sdk['"]/g, `from '${sdk}'`)
-		.replace(/from '(\.\.?\/[^']+)'/g, (match, path) => `from '${new URL(path, source).href}'`);
-	const file = join(directory, 'selector.ts');
+		.replace(/from '(\.\.?\/[^']+)'/g, (match, path) => `from '${new URL(path, component).href}'`);
+	const file = join(directory, `${component.pathname.split('/').pop()}.ts`);
 
 	await writeFile(file, code);
 
-	return (await import(pathToFileURL(file).href)).default;
+	return pathToFileURL(file).href;
 }
 
 // The native radio `v-model` only needs the listener methods to exist.
@@ -58,25 +67,35 @@ const slots = defineComponent({ setup: (_, { slots: all }) => () => h('div', Obj
 const all = (root, match) => [root, ...root.children.flatMap((child) => all(child, () => true))].filter(match);
 const settle = async () => { await new Promise((resolve) => setImmediate(resolve)); await nextTick(); };
 
-test('S33: typing and then emptying the template search keeps the selector working', async (context) => {
+/** Mounts the selector over two readable templates, recording every request. */
+async function mountSelector(context, props = {}) {
 	const directory = await mkdtemp(join(tmpdir(), 'pdf-studio-picker-'));
 	context.after(() => rm(directory, { recursive: true, force: true }));
+	const requests = [];
 	globalThis.pickerApi = {
-		get: async (url) => (url === '/items/pdf_templates'
-			? { data: { data: [{ id: 1, name: 'Ejemplo' }, { id: 2, name: 'Recibo' }], meta: { filter_count: 2 } } }
-			: { data: new Blob() }),
+		get: async (url) => {
+			requests.push(url);
+
+			return { data: { data: [{ id: 1, name: 'Ejemplo' }, { id: 2, name: 'Recibo' }], meta: { filter_count: 2 } } };
+		},
 	};
 
 	const errors = [];
-	const app = createApp(await compileSelector(directory), { primaryKey: 'articles', value: null });
+	const app = createApp((await import(await compileComponent(directory, source))).default, { primaryKey: 'articles', value: null, ...props });
 	app.component('v-input', VInput);
-	for (const name of ['v-drawer', 'v-button', 'v-icon', 'v-notice', 'v-info', 'v-skeleton-loader']) app.component(name, slots);
+	for (const name of ['v-drawer', 'v-button', 'v-icon', 'v-info']) app.component(name, slots);
 	app.config.errorHandler = (error) => errors.push(error);
 	app.config.warnHandler = () => {};
 	const root = node('root');
 	app.mount(root);
 	context.after(() => app.unmount());
 	await settle();
+
+	return { root, errors, requests };
+}
+
+test('S33: typing and then emptying the template search keeps the selector working', async (context) => {
+	const { root, errors } = await mountSelector(context);
 
 	const [input] = all(root, (entry) => entry.tag === 'input' && typeof entry.props.onType === 'function');
 	const cards = () => all(root, (entry) => entry.tag === 'input' && entry.props.name === 'pdf-studio-template').length;
@@ -89,8 +108,47 @@ test('S33: typing and then emptying the template search keeps the selector worki
 	}
 });
 
+test('the picker shows each template as a PDF file with its name and requests no thumbnail', async (context) => {
+	const { root, errors, requests } = await mountSelector(context, { value: 2 });
+	const textOf = (entry) => all(entry, () => true).map((child) => child.text).join(' ').trim();
+	const icons = (entry) => all(entry, (child) => child.tag === 'svg');
+
+	const cards = all(root, (entry) => entry.tag === 'label');
+	assert.deepEqual(cards.map((card) => textOf(all(card, (entry) => entry.tag === 'strong')[0])), ['Ejemplo', 'Recibo']);
+	const [chosen] = all(root, (entry) => entry.props.class === 'chosen');
+	for (const row of [chosen, ...cards]) {
+		assert.equal(icons(row).length, 1, 'one file icon');
+		assert.equal(icons(row)[0].props['aria-hidden'], 'true', 'the adjacent name labels the row');
+		assert.match(textOf(icons(row)[0]), /pdf/i);
+	}
+	assert.equal(all(root, (entry) => entry.tag === 'img').length, 0);
+	assert.deepEqual([...new Set(requests)], ['/items/pdf_templates']);
+	assert.deepEqual(errors, []);
+});
+
 test('S32: the search field is spaced from the drawer header with the Directus content padding', async () => {
 	const component = await readFile(source, 'utf8');
 
 	assert.match(component, /\.picker \{[^}]*padding: var\(--content-padding, 1rem\);/);
+});
+
+test('a choice the search hides cannot be saved, and is usable again once it shows', async (context) => {
+	const emitted = [];
+	const { root } = await mountSelector(context, { value: 2, onInput: (value) => emitted.push(value) });
+	const button = (key) => all(root, (entry) => typeof entry.props.onClick === 'function' && all(entry, (child) => child.text.trim() === t(navigator.language, key)).length > 0).at(-1);
+	const [input] = all(root, (entry) => entry.tag === 'input' && typeof entry.props.onType === 'function');
+
+	button('interface.template_change').props.onClick();
+	await settle();
+	input.props.onType('ej');
+	await settle();
+	assert.equal(button('interface.picker_use').props.disabled, true);
+	button('interface.picker_use').props.onClick();
+	assert.deepEqual(emitted, []);
+
+	input.props.onType('');
+	await settle();
+	assert.equal(button('interface.picker_use').props.disabled, false);
+	button('interface.picker_use').props.onClick();
+	assert.deepEqual(emitted, [2]);
 });

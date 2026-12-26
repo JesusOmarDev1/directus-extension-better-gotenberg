@@ -10,7 +10,7 @@ Files or Directus Folders.
 
 ## Orchestrator Delegation (Quota Discipline)
 - You ONLY plan, break down tasks, make architectural decisions, and review short diffs/summaries.
-- Do NOT read large files, grep across the repo, edit source files, or run `pnpm lint` / `typecheck` / `vitest` / `build` directly.
+- Do NOT read large files, grep across the repo, edit source files, or run `npm run typecheck` / `node --test` / `npm run build` directly.
 - Always delegate:
   - Codebase discovery & searches -> `gentle-ai-explore`
   - File edits, scaffolding, refactors -> `gentle-ai-worker`

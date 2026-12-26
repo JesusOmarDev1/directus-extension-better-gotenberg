@@ -87,6 +87,10 @@ merging, color conversion and optimization are stages.
 
 ## Upgrading
 
+**Check `gotenberg_url` first.** A URL with a user name or password is now refused, and every
+generation fails with `PDF_STUDIO_SETTINGS_INVALID` until the row is edited. See
+[configuration](configuration.md#pdf_settings-singleton).
+
 1. Back up the database first. A newer Directus image migrates it, and initialization changes
    the PDF Studio schema.
 2. Update the repository, then `npm install && npm run build`.

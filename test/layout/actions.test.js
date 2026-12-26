@@ -295,18 +295,18 @@ test('S35 follow-up: conditionally omitted Advanced columns stay untouched when 
 	};
 	const loaded = advancedSettingsForm({ colorMode: null, optimize: null, passes: EMPTY_PASSES });
 
-	await saveAdvancedSettings(api, { ...loaded, optimize: false }, loaded);
+	await saveAdvancedSettings(api, { ...loaded, optimize: true }, loaded);
 	await saveAdvancedSettings(api, { ...loaded, passes: { ...loaded.passes, subsetFonts: false } }, loaded);
-	await saveAdvancedSettings(api, { colorMode: 'gray', optimize: false, passes: FULL_PASSES }, loaded);
+	await saveAdvancedSettings(api, { colorMode: 'gray', optimize: true, passes: FULL_PASSES }, loaded);
 
 	assert.deepEqual(calls.map((call) => call.body), [
-		{ optimize: false },
+		{ optimize: true },
 		{
 			optimize_passes: ['object_streams', 'dedup', 'recompress_images', 'compress_streams'],
 		},
 		{
 			color_mode: 'gray',
-			optimize: false,
+			optimize: true,
 			optimize_passes: ['dedup', 'compress_streams'],
 		},
 	]);
@@ -355,7 +355,7 @@ test('S35: a refused save keeps the API status and localized cause in a typed fa
 });
 
 test('S35: the advanced form applies the engine defaults and reports whether it is pristine', () => {
-	const defaults = { colorMode: 'color', optimize: true, passes: { objectStreams: true, dedup: true, recompressImages: true, compressStreams: true, subsetFonts: true } };
+	const defaults = { colorMode: 'color', optimize: false, passes: { objectStreams: true, dedup: true, recompressImages: true, compressStreams: true, subsetFonts: true } };
 
 	assert.deepEqual(advancedSettingsForm({ colorMode: null, optimize: null, passes: EMPTY_PASSES }), defaults);
 	assert.deepEqual(advancedSettingsForm(null), defaults);
@@ -366,7 +366,7 @@ test('S35: the advanced form applies the engine defaults and reports whether it 
 
 	assert.equal(advancedSettingsDirty(defaults, { ...defaults, passes: { ...defaults.passes } }), false);
 	assert.equal(advancedSettingsDirty(defaults, { ...defaults, colorMode: 'gray' }), true);
-	assert.equal(advancedSettingsDirty(defaults, { ...defaults, optimize: false }), true);
+	assert.equal(advancedSettingsDirty(defaults, { ...defaults, optimize: true }), true);
 	assert.equal(advancedSettingsDirty(defaults, { ...defaults, passes: { ...defaults.passes, subsetFonts: false } }), true);
 });
 
@@ -511,4 +511,16 @@ test('S25: the sidebar limit is the configured batch_size capped at 100, or 100 
 	assert.equal(await loadBatchLimit(answering(500)), 100);
 	for (const value of [null, 0, 2.5, '10']) assert.equal(await loadBatchLimit(answering(value)), 100);
 	assert.equal(await loadBatchLimit({ get: async () => { throw new Error('403'); } }), 100);
+});
+
+test('S35: an unset optimize shows as off, an untouched form writes nothing and turning it on writes true', async () => {
+	const bodies = [];
+	const api = { patch: async (_url, body) => { bodies.push(body); } };
+	const empty = { colorMode: null, optimize: null, passes: EMPTY_PASSES };
+	const loaded = advancedSettingsForm(empty);
+
+	assert.equal(loaded.optimize, false);
+	await saveAdvancedSettings(api, advancedSettingsForm(empty), loaded);
+	await saveAdvancedSettings(api, { ...loaded, optimize: true }, loaded);
+	assert.deepEqual(bodies, [{}, { optimize: true }]);
 });

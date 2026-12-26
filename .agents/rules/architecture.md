@@ -77,7 +77,7 @@ host signal and the shared code.
 - **No business logic in an app entry.** The item interface and the collection sidebar call the
   endpoint through the host's authenticated API client and show its localized error message; they
   leave generation and readiness checks to the endpoint. Both read collection metadata for UI
-  availability. The dedicated selector lists readable template names, and the optional Advanced
+  availability. The dedicated selector lists readable template names, and the optional **PDF settings**
   panel reads and updates `pdf_settings`, using the signed-in user's client.
 - **The host signature is the only host coupling.** `defineEndpoint` / `defineHook` and
   `defineInterface` / `defineLayout` and their `context` stay at the edge; cast the context into

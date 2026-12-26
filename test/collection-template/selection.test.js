@@ -67,7 +67,6 @@ test('S1: the selector saves through the native Guardar button through a drawer 
 	assert.match(component, /<v-drawer/, 'the picker is the Directus drawer');
 	assert.match(component, /filterTemplates\(options\.value/, 'the picker is fed the readable templates');
 	assert.match(component, /@click="select\(null\)"/, 'the assignment can be cleared');
-	assert.match(component, /onBeforeUnmount\(forget\)/, 'object URLs are released');
 	assert.match(component, /useApi/, 'templates are read through the host API client');
 	assert.match(component, /select\(draft\.value\)/, 'a selection is emitted as the field value');
 	assert.match(component, /input:\s*\[value:\s*number \| null\]/, 'the field value is a numeric id or null');
