@@ -1220,3 +1220,31 @@ test('S16: lang chooses the document language; a malformed one is refused before
 	assert.equal(res.statusCode, 200);
 	assert.match(res.body, /<html lang="es-MX">/);
 });
+
+test('S19: unreadable passes add one warning header and one log line without the stored value', async () => {
+	resetReadiness();
+	markReady();
+
+	for (const [stored, warned] of [['secret-value', true], [['dedup'], false], [[], false]]) {
+		const host = fakeHost({ templates: [TEMPLATE], settings: { optimize: true, optimize_passes: stored } });
+		const router = fakeRouter();
+
+		mountEndpoint(router, host.context, { http: fakeHttp().http, fonts: emptyFonts() });
+
+		for (const [path, params, query] of [
+			['/document/:collection/:id', { collection: 'invoices', id: 'r1' }, {}],
+			['/document/:collection', { collection: 'invoices' }, { id: 'r1' }],
+		]) {
+			host.logged.length = 0;
+
+			const res = await call(router, path, request({ params, query }));
+
+			assert.equal(res.statusCode, 200);
+			assert.equal(res.headers['x-pdf-studio-warning'], warned ? 'optimize-passes-unreadable' : undefined);
+			assert.deepEqual(
+				host.logged,
+				warned ? ['[pdf-studio] the stored optimize_passes cannot be read; all optimization passes ran'] : [],
+			);
+		}
+	}
+});

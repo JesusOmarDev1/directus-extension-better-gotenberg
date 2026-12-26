@@ -3,7 +3,7 @@ import type { PassField } from '../shared/passes.ts';
 import { t } from '../shared/i18n/index.ts';
 import { apiFailureStatus, extractApiErrorMessage } from '../shared/http/errors.ts';
 import { MAX_BATCH_RECORDS } from '../shared/limits.ts';
-import { requestDownload, suggestedFilename } from '../shared/http/download.ts';
+import { passesUnreadable, requestDownload, suggestedFilename } from '../shared/http/download.ts';
 import type { ApiClient, ApiResponse, DownloadError } from '../shared/http/download.ts';
 
 /**
@@ -101,7 +101,7 @@ export async function requestCollectionDocument(
 		locale?: string | null;
 		signal?: AbortSignal;
 	},
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{ blob: Blob; filename: string; unreadablePasses?: true }> {
 	const url = collectionDocumentUrl(input.collection, input.ids, input.output, input.language);
 	let response: ApiResponse;
 
@@ -120,6 +120,7 @@ export async function requestCollectionDocument(
 	return {
 		blob: response.data,
 		filename: suggestedFilename(response.headers?.['content-disposition'] ?? null),
+		...(passesUnreadable(response) && { unreadablePasses: true as const }),
 	};
 }
 

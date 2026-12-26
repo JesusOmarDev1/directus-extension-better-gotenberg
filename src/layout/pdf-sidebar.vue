@@ -414,6 +414,7 @@ export default defineComponent({
 				if (requestId !== runRequestId) return;
 				notifyToast(stores, 'PDF Studio', ui('interface.downloaded', { filename: result.filename }), 'success');
 				triggerDownload(result.blob, result.filename);
+				if (result.unreadablePasses) notifyToast(stores, 'PDF Studio', ui('interface.passes_unreadable'), 'warning');
 			} catch (cause) {
 				if (requestId !== runRequestId) return;
 				const status = cause instanceof CollectionDocumentError ? cause.status : apiFailureStatus(cause);

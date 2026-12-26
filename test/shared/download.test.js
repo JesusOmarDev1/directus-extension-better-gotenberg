@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 
 import { ItemActionError, requestItemDocument } from '../../src/interface/actions.ts';
+import { passesUnreadable } from '../../src/shared/http/download.ts';
+import { t } from '../../src/shared/i18n/index.ts';
 import { CollectionDocumentError, requestCollectionDocument } from '../../src/layout/actions.ts';
 
 const item = (api, extra) => requestItemDocument(api, { collection: 'sales orders', id: 'a/b', ...extra });
@@ -48,4 +50,32 @@ test('S2: the layout imports nothing from the interface', async () => {
 	for (const file of await readdir(directory)) {
 		assert.doesNotMatch(await readFile(new URL(file, directory), 'utf8'), /\.\.\/interface\//, file);
 	}
+});
+
+test('S19: both downloads expose the unreadable passes warning header', async () => {
+	const answer = (headers) => ({ async get() { return { data: new Blob(['x']), headers }; } });
+	const warned = answer({ 'x-pdf-studio-warning': 'optimize-passes-unreadable' });
+
+	assert.equal(passesUnreadable((await item(warned)).response), true);
+	assert.equal((await batch(warned)).unreadablePasses, true);
+	assert.equal(passesUnreadable((await item(answer({}))).response), false);
+	assert.equal('unreadablePasses' in await batch(answer({})), false);
+});
+
+test('S19: both Studio surfaces show the catalogued warning', async () => {
+	for (const file of ['interface/interface.vue', 'layout/pdf-sidebar.vue']) {
+		const source = await readFile(new URL(`../../src/${file}`, import.meta.url), 'utf8');
+
+		assert.match(source, /notifyToast\(stores, 'PDF Studio', ui\('interface\.passes_unreadable'\), 'warning'\)/, file);
+	}
+
+	assert.equal(t('en-US', 'interface.passes_unreadable'), 'The saved optimization passes could not be read, so the PDF was optimized with all of them. An administrator can save them again in PDF settings.');
+	assert.equal(t('es-MX', 'interface.passes_unreadable'), 'No se pudieron leer los pasos de optimización guardados, así que el PDF se optimizó con todos. Un administrador puede volver a guardarlos en los ajustes del PDF.');
+});
+
+test('S19: the preview dialog repeats the warning, since its modal layer covers the toast', async () => {
+	const source = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+	const dialog = source.slice(source.indexOf('<dialog'), source.indexOf('</dialog>'));
+
+	assert.match(dialog, /<p v-if="passesWarning" class="preview-warning" role="status">\{\{ ui\('interface\.passes_unreadable'\) \}\}<\/p>/);
 });
