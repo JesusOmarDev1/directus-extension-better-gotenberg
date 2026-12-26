@@ -204,7 +204,10 @@ test('S3: the interface declares no field options and the item component has no 
 	assert.match(indexSource, /options:\s*\[\s*\]/, 'the SDK requires an options field, declared empty');
 	assert.doesNotMatch(indexSource, /default_template/);
 	assert.doesNotMatch(indexSource, /linked_file_field|regenerate/i);
-	assert.doesNotMatch(componentSource, /default_template|template_label|choose_template|templateOptionLabel|<select|rememberTemplate|persistDefaultTemplate/);
+	assert.doesNotMatch(componentSource, /default_template|template_label|choose_template|templateOptionLabel|rememberTemplate|persistDefaultTemplate/);
+	// The one select is the language selector (S17), never a template picker.
+	assert.equal((componentSource.match(/<select\b/g) ?? []).length, 1);
+	assert.match(componentSource, /class="preview-language">\s*(<!--[^>]*-->\s*)?<select\b/);
 	assert.doesNotMatch(componentSource, /\bpatch\b/i, 'the item interface never writes field configuration');
 	assert.match(componentSource, /Directus-Locale|requestItemDocument/);
 	assert.doesNotMatch(componentSource, /regenerate|linkedFile|linkedLabel|pdfUrl/i);

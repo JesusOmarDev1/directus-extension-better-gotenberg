@@ -611,9 +611,10 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		return { signal: controller.signal, isCurrent: () => requestId === actionRequestId };
 	}
 
-	/** Makes the current run's late outcomes ignored; `close` aborts its request. */
+	/** Aborts the current run's request and makes its late outcomes ignored. */
 	function cancelRun(): void {
 		actionRequestId += 1;
+		runController?.abort();
 	}
 
 	/** Unmount: nothing in flight may write back, and nothing is left allocated. */

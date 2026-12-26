@@ -131,6 +131,36 @@ A second relation, or more:
 - A relation that is also read deeper is an object: with `{{ $customer.address.city }}` in the
   template, `{{ $customer.address }}` can be tested with `{{#if}}` but no longer prints.
 
+### Translations
+
+A field of a Directus translations relation reads one row: the one of the active language.
+
+```html
+<h2>{{ $translations.name }}</h2>
+<p>{{ @item.product.translations.name }}</p>
+```
+
+The second form is for a loop body; through a relation outside a loop, write
+`{{ $product.translations.name }}`.
+
+- It applies to any field whose interface is Directus **Translations**, whatever its name, and
+  works in helpers (`{{money $translations.price "MXN"}}`), conditions, calculations, totals,
+  `where`, `sort`, `{{label}}`, `{{badge}}` and `{{image}}`.
+- The active language is the `lang` query parameter of the request, else the template's
+  `pdf_language`, else `en-US`.
+- The row is the one with exactly that code, then one with the same base language (`es` for
+  `es-MX` and the reverse; the bare `es` wins, else the first code in alphabetical order), then
+  the same two tests with the template's `pdf_language`. Case and `_` / `-` do not matter.
+- When no row matches, or the record has none, evaluating the field fails with
+  `PDF_STUDIO_FIELD_UNAVAILABLE`, naming the field and the language. Another language is never
+  printed instead. A `null` field of the matching row prints nothing, even if another row has a
+  value.
+- Every other form sees all rows, as before: `{{#each $translations}}`,
+  `{{#if $translations}}`, `{{count $translations}}`, `{{ $translations.0.name }}` and
+  `{{ $translations.length }}`. So a translated field named `length`, or named as a number, is
+  only reachable inside a loop.
+- Fixed text in the template is not translated.
+
 ### Format helpers
 
 Five helpers print a value formatted. The list is closed: any other helper name is a syntax error.
@@ -611,7 +641,8 @@ within the field that holds it.
 
 Errors that depend on the record are found only when the document is rendered, and answer
 `PDF_STUDIO_FIELD_UNAVAILABLE` (500): `#each` over something that is not a list, printing a list
-or an object, a value a format helper cannot read, a calculation that cannot be done, and a path the record cannot supply.
+or an object, a value a format helper cannot read, a calculation that cannot be done, a path the record cannot supply,
+and a translated field with no row for the active language.
 
 An empty `html` field is rejected too: a template needs a body.
 

@@ -64,7 +64,9 @@ export function createAccountableDataPort(context: DataContextLike, accountabili
 		readThemeById: (id) => requester.readThemeById(id),
 		readLogoById: (id) => requester.readLogoById(id),
 		readImageById: (id, size) => requester.readImageById(id, size),
-		readChoices: (collection, paths, language) => requester.readChoices(collection, paths, language),
+		readChoices: (collection, paths, languages) => requester.readChoices(collection, paths, languages),
+		readLanguages: (collection, key) => requester.readLanguages(collection, key),
+		readTranslations: (collection, paths) => requester.readTranslations(collection, paths),
 		readRecords: (collection, ids, reads): Promise<readonly (RecordRow | null)[]> =>
 			requester.readRecords(collection, ids, reads),
 	};

@@ -2654,3 +2654,109 @@ test('S3: keeping PDF Studio off changes only the Studio UI; the preview, PDF, m
 		await setCollectionTemplate(api, 'pdf_templates', previousTemplates.pdf_templates);
 	}
 });
+
+test('S17: the language selector appears for a translated template and drives preview, download, merged and ZIP', async () => {
+	const languages = `e2e_languages_${Date.now()}`;
+	const articles = languages.replace('languages', 'articles');
+	const junction = `${articles}_translations`;
+	const marker = uniqueTag();
+	const id = { field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } };
+	const column = (field, type, schema = {}) => ({ field, type, schema, meta: {} });
+	const relate = (collection, field, related_collection, meta) =>
+		api.post('/relations', { collection, field, related_collection, meta, schema: { on_delete: 'CASCADE' } });
+	const requested = [];
+	const record = (request) => {
+		const url = request.url();
+		if (url.includes('/pdf-studio/')) requested.push(url.slice(url.indexOf('/pdf-studio/') + '/pdf-studio/'.length));
+	};
+	let translated;
+	let plain;
+
+	try {
+		await setLanguage(api, 'es-MX');
+		await api.post('/collections', { collection: languages, meta: {}, schema: {}, fields: [column('code', 'string', { is_primary_key: true }), column('name', 'string')] });
+		await api.post('/collections', { collection: articles, meta: {}, schema: {}, fields: [
+			id,
+			column('name', 'string'),
+			{ field: 'translations', type: 'alias', meta: { interface: 'translations', special: ['translations'] } },
+			{ field: 'pdf_actions', type: 'alias', meta: { interface: 'pdf-studio-actions', special: ['alias', 'no-data'] } },
+		] });
+		await api.post('/collections', { collection: junction, meta: {}, schema: {}, fields: [id, column(`${articles}_id`, 'integer'), column('languages_code', 'string'), column('title', 'string')] });
+		await relate(junction, `${articles}_id`, articles, { one_field: 'translations', junction_field: 'languages_code' });
+		await relate(junction, 'languages_code', languages, { junction_field: `${articles}_id` });
+		await api.post(`/items/${languages}`, [{ code: 'es-MX', name: 'Español' }, { code: 'en-US', name: 'English' }]);
+		await api.post(`/items/${articles}`, [1, 2].map((n) => ({
+			name: `${marker}-${n}`,
+			translations: [{ languages_code: 'es-MX', title: `Silla ${n}` }, { languages_code: 'en-US', title: `Chair ${n}` }],
+		})));
+
+		const template = (html) => createTemplate(api, { name: `e2e-language-${marker}`, html, css: '', theme: themeId, pdf_language: 'es-MX' });
+		translated = await template('<h1>{{ $translations.title }}</h1>');
+		plain = await template('<h1>{{ $name }}</h1>{{#each $translations}}<p>{{ @item.title }}</p>{{/each}}');
+		await setCollectionTemplate(api, articles, translated);
+		await setCollectionEnabled(api, articles, true);
+		page.on('request', record);
+
+		await page.goto(`${E2E_URL}/admin/content/${articles}/1`);
+		await ensureStudioReady(page);
+		await clickPreviewButton(page, page.getByRole('button', { name: PREVIEW_BUTTON }).first());
+		await waitForPreviewRendered(page);
+		const dialog = page.locator('dialog.preview-dialog[open]');
+		const select = dialog.locator('.preview-language select');
+		await select.waitFor();
+		assert.deepEqual(await select.locator('option').allTextContents(), ['Idioma de la plantilla', 'English', 'Español']);
+
+		const oldUrl = await dialog.locator('.open-tab a').getAttribute('href');
+		await select.focus();
+		const zoom = await dialog.locator('.zoom-level').textContent();
+		await page.keyboard.press('+');
+		assert.equal(await dialog.locator('.zoom-level').textContent(), zoom, 'S17: the focused select keeps the dialog shortcuts away');
+
+		await select.selectOption('en-US');
+		await page.waitForFunction(() => document.querySelector('dialog[open] .textLayer')?.textContent.toLowerCase().includes('chair 1'), null, { timeout: 20000 });
+		assert.notEqual(await dialog.locator('.open-tab a').getAttribute('href'), oldUrl, 'S17: the old language file is replaced');
+		const [download] = await Promise.all([page.waitForEvent('download'), dialog.locator('.preview-download button').click()]);
+		assert.match(download.suggestedFilename(), /\.pdf$/);
+		assert.deepEqual(requested.filter((url) => url.startsWith('document/')), [
+			`document/${articles}/1?output=preview`,
+			`document/${articles}/1?output=preview&lang=en-US`,
+		], 'S17: the dialog download is the English preview copy');
+		await page.keyboard.press('Escape');
+
+		await page.goto(`${E2E_URL}/admin/content/${articles}`);
+		await ensureStudioReady(page);
+		await selectRows([`${marker}-1`, `${marker}-2`]);
+		await openSidebar();
+		const sidebar = page.locator('.pdf-collection-sidebar');
+		await sidebar.locator('.pdf-language .input').click();
+		await page.locator('.v-menu-popper .v-list-item', { hasText: 'English' }).click();
+
+		for (const [name, output] of [['Combinar y descargar PDF', 'merged'], ['Descargar ZIP', 'zip']]) {
+			await Promise.all([page.waitForEvent('download'), sidebar.getByRole('button', { name, exact: true }).click()]);
+			assert.match(requested.at(-1), new RegExp(`&output=${output}&lang=en-US$`));
+		}
+
+		// Loops over every language need no selector.
+		await setCollectionTemplate(api, articles, plain);
+		requested.length = 0;
+		const answered = page.waitForResponse((response) => response.url().includes('/pdf-studio/languages/'));
+		await page.goto(`${E2E_URL}/admin/content/${articles}`);
+		await ensureStudioReady(page);
+		assert.deepEqual((await (await answered).json()).data, []);
+		await openSidebar();
+		assert.equal(await sidebar.locator('.pdf-language').count(), 0, 'S17: no selector when it does not apply');
+
+		await setCollectionEnabled(api, articles, false);
+		requested.length = 0;
+		await page.goto(`${E2E_URL}/admin/content/${articles}`);
+		await ensureStudioReady(page);
+		await openSidebar();
+		await page.waitForTimeout(1000);
+		assert.deepEqual(requested, [], 'S17: a disabled collection asks for no language');
+	} finally {
+		page.off('request', record);
+		if (translated) await deleteTemplate(api, translated);
+		if (plain) await deleteTemplate(api, plain);
+		for (const collection of [junction, articles, languages]) await api.delete(`/collections/${collection}`).catch(() => {});
+	}
+});

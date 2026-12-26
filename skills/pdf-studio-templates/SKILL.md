@@ -17,6 +17,7 @@ Do not use for developing the extension itself, for Directus Flows or Liquid tem
 - Use only fields you verified in the schema or the user stated. Never invent a field.
 - Read [syntax](references/syntax.md) before writing markup. It is not Handlebars, Mustache or Liquid: only the format helpers `money`, `number`, `percent`, `date` and `datetime`; `label` and `badge` for choice fields; arithmetic in parentheses and the totals `sum`, `avg`, `min`, `max`, `count`; loop `where(…)` and `sort(…)`; no other helpers or filters.
 - Write body markup only: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.
+- A Directus Translations field: `{{ $translations.name }}` prints the active language (`?lang=`, else `pdf_language`); `{{#each $translations}}` prints all. Fixed template text is not translated.
 - Never put a marker inside an HTML attribute, or in the template CSS or theme CSS fields.
 - No remote resources, scripts or SVG. Record and fixed Files images only through `{{image}}`.
 - Guard every nullable relation or JSON parent with `{{#if}}`.
@@ -65,3 +66,4 @@ Checklist before delivering:
 - [Template syntax](references/syntax.md)
 - [Print CSS, template fields and layout](references/print-css.md)
 - [Error codes](references/errors.md)
+- [Complete example: invoice](references/invoice-example.md)

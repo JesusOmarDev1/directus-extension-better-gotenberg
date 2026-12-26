@@ -6,6 +6,7 @@ import { calculate } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { sortRows } from './sort.ts';
+import { memberOf } from './translated.ts';
 import { FILE_ID, parseTemplate } from './syntax.ts';
 import type { EachNode, ImageNode, LabelNode, TemplateNode, ValuePath } from './syntax.ts';
 
@@ -229,6 +230,7 @@ function resolveValue(path: ValuePath, scope: Scope, position: TemplatePosition)
 	let value: unknown = path.scope === 'item' ? scope.item : scope.record;
 
 	for (const segment of path.segments) {
+		value = memberOf(value, segment);
 		if (value === null || typeof value !== 'object') throw unavailable(scope.block, position);
 
 		const container = value as Record<string, unknown>;

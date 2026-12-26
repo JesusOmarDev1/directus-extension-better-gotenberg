@@ -33,6 +33,15 @@ with **Save** (`Guardar`). The assignment applies to all users, subject to [perm
 
 Both the interface and the sidebar send `Directus-Locale` derived from the resolved Studio language and surface the endpoint's own localized diagnostic message (`{ errors: [{ message, extensions: { code } }] }`), including JSON bodies received as Blobs on failed downloads. A network failure or a non-JSON body keeps the localized generic message. The sidebar no longer discards the endpoint's cause behind a generic sentence. The preview dialog and the sidebar add a next step by role; see [The Studio shows a failure](troubleshooting.md#the-studio-shows-a-failure).
 
+## Language selector
+
+When the assigned template prints a [translated field](template-syntax.md#translations) in one
+language, the preview dialog and the sidebar show a **Language** selector with the readable
+languages. **Template language**, the default, keeps the template's own. Changing it in the dialog
+requests a new preview; downloads, the merged PDF and the ZIP use the chosen language. The
+selector stays hidden when it does not apply or the list cannot be loaded. The sidebar uses the
+Directus select; the dialog uses the browser's own, because a Directus menu cannot open above it.
+
 ## Collection sidebar
 
 The bundle also registers the **PDF** section in the right sidebar of the native tabular collection page. It is available for user collections (not `directus_*` collections) and uses the current table selection:

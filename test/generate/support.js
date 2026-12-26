@@ -92,6 +92,9 @@ export function fakeDataPort(config = {}) {
 
 			return value ?? { state: 'unreadable' };
 		},
+		async readTranslations() {
+			return [];
+		},
 		async readRecords(collection, ids) {
 			calls.records.push({ collection, ids: [...ids] });
 

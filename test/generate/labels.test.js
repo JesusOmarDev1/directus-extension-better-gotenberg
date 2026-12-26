@@ -103,7 +103,7 @@ test('S13: labels display colors win over the interface color; nested choices co
 			),
 		},
 	});
-	const choices = (await port.readChoices('orders', [['status']], 'en-US')).get('status');
+	const choices = (await port.readChoices('orders', [['status']], ['en-US'])).get('status');
 
 	assert.deepEqual(choices.get('paid'), { text: 'Paid', background: '#333333', foreground: '#222222' });
 	assert.equal(choices.get('leaf').text, 'Leaf');
@@ -121,16 +121,20 @@ test('S13: $t: texts resolve in the document language, then en-US, then the raw 
 			{ key: 'due', language: 'en-US', value: 'Due' },
 		],
 	});
-	const choices = (await port.readChoices('orders', [['status']], 'es-MX')).get('status');
+	const choices = (await port.readChoices('orders', [['status']], ['es-MX'])).get('status');
 
 	assert.deepEqual([...choices.values()].map((choice) => choice.text), ['Pagado', 'Due', null]);
 	assert.equal(reads.translations[0][1], user);
+
+	const asked = (await port.readChoices('orders', [['status']], ['spanish', 'es-MX'])).get('status');
+
+	assert.deepEqual([...asked.values()].map((choice) => choice.text), ['Pagado', 'Due', null], 'each language in order');
 });
 
 test('S14: unreadable metadata or translations fall back to the raw value and are logged', async () => {
 	const hidden = adapter();
 
-	assert.equal((await hidden.port.readChoices('orders', [['status']], 'en-US')).size, 0);
+	assert.equal((await hidden.port.readChoices('orders', [['status']], ['en-US'])).size, 0);
 	assert.match(hidden.reads.warnings[0], /orders\.status.*no access/);
 
 	const untranslated = adapter({
@@ -138,16 +142,16 @@ test('S14: unreadable metadata or translations fall back to the raw value and ar
 		translationError: new Error('translations refused'),
 	});
 
-	assert.equal((await untranslated.port.readChoices('orders', [['status']], 'en-US')).get('status').get('paid').text, null);
+	assert.equal((await untranslated.port.readChoices('orders', [['status']], ['en-US'])).get('status').get('paid').text, null);
 	assert.match(untranslated.reads.warnings[0], /translations refused/);
 });
 
 test('S14: a path that is not a schema field, and a missing identity, read no metadata', async () => {
 	const { port, reads } = adapter();
 
-	await port.readChoices('orders', [['nope'], ['meta', 'status'], ['customer', 'nope']], 'en-US');
+	await port.readChoices('orders', [['nope'], ['meta', 'status'], ['customer', 'nope']], ['en-US']);
 	const anonymous = adapter({ accountability: null });
-	await anonymous.port.readChoices('orders', [['status']], 'en-US');
+	await anonymous.port.readChoices('orders', [['status']], ['en-US']);
 
 	assert.deepEqual(reads.fields, []);
 	assert.deepEqual(anonymous.reads.fields, []);
@@ -189,7 +193,7 @@ test('S13, S14: preview and PDF print the badge from one metadata read per run',
 	const { html, global } = await studio.run();
 
 	assert.ok(html.includes(badge), html);
-	assert.deepEqual(studio.calls, [['orders', [['status']], 'es-MX']]);
+	assert.deepEqual(studio.calls, [['orders', [['status']], ['es-MX']]]);
 	assert.match(global, /\.pdf-badge \{[^}]*print-color-adjust: exact/);
 
 	const preview = await studio.preview();
@@ -212,6 +216,6 @@ test('S13: a label alone adds no badge style, and the default language is en-US'
 	const { html, global } = await studio.run();
 
 	assert.match(html, /<p>Pagado<\/p>/);
-	assert.deepEqual(studio.calls[0][2], 'en-US');
+	assert.deepEqual(studio.calls[0][2], ['en-US']);
 	assert.doesNotMatch(global, /pdf-badge/);
 });

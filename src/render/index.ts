@@ -10,5 +10,6 @@ export type { TemplateErrorCode, TemplatePosition } from './errors.ts';
 export { compileTemplate, renderCompiledTemplate, renderTemplate, validateTemplate } from './render.ts';
 export type { CompiledTemplate, ImageRequest, RenderOptions, TemplateRecord } from './render.ts';
 export type { Choice, FieldChoices } from './badge.ts';
+export { ACTIVE_ROW } from './translated.ts';
 export { templateReads } from './reads.ts';
 export type { TemplateReads } from './reads.ts';

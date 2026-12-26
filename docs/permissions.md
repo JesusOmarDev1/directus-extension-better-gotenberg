@@ -54,6 +54,13 @@ caller's accountability; there is no system or null-accountability fallback and 
   assignment, and any other well-formed value is refused with `PDF_STUDIO_REQUEST_INVALID` (400)
   without fetching the requested id. Malformed or repeated values are refused before any read.
 
+A translated field (`{{ $translations.name }}`) reads the translation rows with the requester's
+accountability. The role needs **read** on the translations junction collection, including its
+language field and the printed fields, and on the translations field of the parent. Read on the
+languages collection is not needed to generate. Item rules apply: a row the role cannot read
+counts as missing, so the template's `pdf_language` row may be printed instead, or the
+generation fails.
+
 `{{label}}` and `{{badge}}` read the field's configuration through Directus `FieldsService` with
 the requester's accountability, and `$t:` texts from `directus_translations` the same way. Only
 the fields those markers name are read, once per request. Nothing here blocks a document: what

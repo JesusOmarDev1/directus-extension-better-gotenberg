@@ -3,10 +3,12 @@ import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { loadImages } from './images.ts';
+import { isLanguageCode } from '../shared/validation.ts';
+import { applyTranslations, runLanguage } from './translations.ts';
 import type { CompiledTemplate, FieldChoices, ImageRequest, TemplateReads } from '../render/index.ts';
 import type { ComposedDocument } from './document.ts';
 import type { LoadedTemplate } from './template.ts';
-import type { DataPort, RecordRow } from './types.ts';
+import type { DataPort, Language, RecordRow } from './types.ts';
 
 /**
  * Rendering one record with its template, for both the PDF run and the preview.
@@ -83,25 +85,65 @@ export function createRecordRenderer(
 	return Object.assign(renderOne, { reads });
 }
 
+/**
+ * The languages of the translations the collection's template prints in one language (S17):
+ * a field read through its list, not through the rows of a loop or total over that list.
+ */
+export async function templateLanguages(
+	request: { collection: string; templateId?: string | null },
+	data: DataPort,
+): Promise<Language[]> {
+	const template = await loadTemplate(data, request);
+	const reads: { path: string[]; row: number }[] = [];
+	const names = (path: readonly string[]) => path.filter((part) => !/^\d+$/.test(part)).length;
+
+	templateReads(
+		[template.html, template.headerHtml, template.footerHtml, template.watermark]
+			.filter((source) => source !== null)
+			.map((source) => compileTemplate(source)),
+		(path, row) => reads.push({ path, row: names(path.slice(0, row)) }),
+	);
+
+	const sources = new Map<string, string>();
+
+	for (const { path, row } of reads) {
+		for (const { path: list, collection, key } of await data.readTranslations(request.collection, [path])) {
+			if (list.length > row) sources.set(collection, key);
+		}
+	}
+
+	const found = new Map<string, Language>();
+
+	for (const [collection, key] of sources) {
+		for (const language of await data.readLanguages(collection, key)) {
+			if (isLanguageCode(language.code)) found.set(language.code, language);
+		}
+	}
+
+	return [...found.values()].sort((a, b) => (a.name ?? a.code).localeCompare(b.name ?? b.code, 'en'));
+}
+
 /** Field metadata is read once per run, and only for a template that labels a value (S14). */
 export async function loadChoices(
 	render: RecordRenderer,
 	data: DataPort,
 	collection: string,
-	language: string | null,
+	languages: readonly string[],
 ): Promise<Choices | undefined> {
 	const { labels } = render.reads;
 
-	return labels === undefined ? undefined : data.readChoices(collection, labels, language ?? 'en-US');
+	return labels === undefined ? undefined : data.readChoices(collection, labels, languages);
 }
 
 /** Renders one existing record as a complete, self-contained HTML document. */
 export async function previewHtml(
-	request: { collection: string; id: string; templateId?: string | null },
+	request: { collection: string; id: string; templateId?: string | null; language?: string | null },
 	data: DataPort,
 ): Promise<string> {
 	const { collection, id } = request;
-	const template = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const loaded = await loadTemplate(data, { collection, templateId: request.templateId ?? null });
+	const language = runLanguage(request.language, loaded.language);
+	const template = { ...loaded, language: language.document };
 	const theme = await loadTheme(data, template.theme);
 	const renderRecord = createRecordRenderer(template, { shellsFirst: true });
 	const rows = await data.readRecords(collection, [id], renderRecord.reads);
@@ -109,8 +151,10 @@ export async function previewHtml(
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
 
+	applyTranslations([record], await data.readTranslations(collection, renderRecord.reads.paths), language.wanted);
+
 	const images = await loadImages(renderRecord, [{ record, id }], data);
-	const choices = await loadChoices(renderRecord, data, collection, template.language);
+	const choices = await loadChoices(renderRecord, data, collection, language.labels);
 	const composed = composeDocument({
 		...renderRecord(record, id, images, choices),
 		badges: renderRecord.reads.badges,

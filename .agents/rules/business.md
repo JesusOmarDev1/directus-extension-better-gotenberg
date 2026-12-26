@@ -35,6 +35,12 @@ collection of the requested records.
   no template picker, write no field configuration and send no template query; the saved
   assignment applies to every user, respecting permissions.
 
+## Translations: the active language or an error
+
+A translated field reads the row of the active language (`?lang=`, else `pdf_language`, else
+en-US): exact code, same base language, then `pdf_language`. No match is an error, never a blank
+or another language. Forms over the whole list (`#each`, counts, index paths) see every row.
+
 ## Themes: mandatory to render, optional to save
 
 - **Saving an incomplete template is allowed.** A template with no theme can be stored and edited.

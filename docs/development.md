@@ -94,9 +94,10 @@ their actions.
 
 | Route | Parameters | Response |
 | --- | --- | --- |
-| `GET /pdf-studio/preview/:collection/:id` | `template` | HTML |
-| `GET /pdf-studio/document/:collection/:id` | `template`, `output` (also `preview`) | PDF |
-| `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `output` | PDF or ZIP |
+| `GET /pdf-studio/preview/:collection/:id` | `template`, `lang` | HTML |
+| `GET /pdf-studio/document/:collection/:id` | `template`, `lang`, `output` (also `preview`) | PDF |
+| `GET /pdf-studio/document/:collection` | `id` (repeated or comma separated), `template`, `lang`, `output` | PDF or ZIP |
+| `GET /pdf-studio/languages/:collection` | `template` | JSON: the languages the Studio selector offers |
 
 `output` is `zip` (default) or `merged`; the one-record route also takes `preview`, the
 unencrypted copy the Studio dialog shows. Document responses of a template with a password

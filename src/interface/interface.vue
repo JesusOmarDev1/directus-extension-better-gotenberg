@@ -36,6 +36,17 @@
 				</v-button>
 				<h2 class="dialog-title">{{ previewFilename || dialogTitle }}</h2>
 				<div class="bar-actions">
+					<div v-if="languageItems.length" class="preview-language">
+						<!-- Native: a `v-select` menu is teleported behind this modal dialog, where it is inert. -->
+						<select
+							:value="language"
+							:disabled="downloading"
+							:aria-label="ui('studio.language')"
+							@change="changeLanguage($event.target.value)"
+						>
+							<option v-for="item in languageItems" :key="item.value" :value="item.value">{{ item.text }}</option>
+						</select>
+					</div>
 					<v-button
 						class="find-toggle"
 						icon
@@ -325,6 +336,7 @@ import { useApi } from '@directus/extensions-sdk';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, toRefs, useId, watch, watchEffect } from 'vue';
 import { clickDownload, suggestedFilename, triggerDownload } from '../shared/http/download.ts';
 import { notifyToast } from '../shared/notify.ts';
+import { useStudioLanguage } from '../shared/studio-language.ts';
 import {
 	isReadyForRecordActions,
 	ItemActionError,
@@ -375,6 +387,14 @@ export default defineComponent({
 		const api = useApi();
 		const { stores, locale, ui, actionsAvailable, unavailableHint, admin, configurationLink, templateId, withRefreshAdvisory } =
 			useStudioContext(() => props.collection);
+		const { language, items: languageItems, load: loadLanguages, reset: resetLanguages } = useStudioLanguage(
+			api as unknown as ApiClient,
+			locale,
+			() => props.collection,
+			() => actionsAvailable.value,
+		);
+		watch(() => [templateId.value, actionsAvailable.value], resetLanguages);
+		const downloading = ref(false);
 		const loading = ref(false);
 		const status = ref('');
 		const error = ref('');
@@ -728,6 +748,16 @@ export default defineComponent({
 			clickDownload(url, filename);
 		}
 
+		/** The old language's request and file go away before the new preview is asked for (S17). */
+		function changeLanguage(value: string): void {
+			if (value === language.value) return;
+
+			language.value = value;
+			viewer.cancelRun();
+			loading.value = false;
+			void run('preview');
+		}
+
 		function handleWindowResize(): void {
 			if (!previewOpen.value) return;
 
@@ -784,6 +814,9 @@ export default defineComponent({
 		 * request never arrives; the preview therefore handles the key itself.
 		 */
 		function handleDialogKeydown(event: KeyboardEvent): void {
+			// The focused language select keeps its keys; Escape still closes the preview.
+			if ((event.target as HTMLElement | null)?.closest('.preview-language') && event.key !== 'Escape') return;
+
 			// Inside the search field Enter walks the matches and the other keys type.
 			const typing = (event.target as HTMLElement | null)?.tagName === 'INPUT';
 			if (typing && event.key === 'Enter' && !event.isComposing) {
@@ -844,6 +877,8 @@ export default defineComponent({
 			() => {
 				viewer.cancelRun();
 				closePreview();
+				resetLanguages();
+				downloading.value = false;
 				loading.value = false;
 				status.value = '';
 				error.value = '';
@@ -855,10 +890,12 @@ export default defineComponent({
 			if (!ready.value || !actionsAvailable.value || loading.value) return;
 			const current = viewer.startRun();
 			loading.value = true;
+			downloading.value = action === 'download';
 			error.value = '';
 			status.value = action === 'preview' ? ui('interface.preview_generating') : ui('interface.generating_pdf');
 			if (action === 'download') notifyToast(stores, 'PDF Studio', ui('interface.generating_pdf'), 'warning');
 			if (action === 'preview') {
+				void loadLanguages();
 				// The dialog opens before the request finishes: the skeleton is the loading state (S6).
 				await viewer.open();
 				if (!current.isCurrent()) return;
@@ -873,6 +910,7 @@ export default defineComponent({
 					locale,
 					signal: current.signal,
 					preview: action === 'preview',
+					language: language.value,
 				});
 				if (!current.isCurrent()) return;
 
@@ -899,6 +937,7 @@ export default defineComponent({
 			} finally {
 				if (current.isCurrent()) {
 					loading.value = false;
+					downloading.value = false;
 					status.value = '';
 				}
 			}
@@ -928,6 +967,10 @@ export default defineComponent({
 		return {
 			loading,
 			status,
+			language,
+			languageItems,
+			downloading,
+			changeLanguage,
 			error,
 			previewUrl,
 			openableInTab,
@@ -1017,6 +1060,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 .dialog-title { min-inline-size: 0; max-inline-size: 100%; margin: 0; margin-inline-end: auto; font-size: 0.9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* S13: rotate, open in new tab and download form one actions group apart from the header. */
 .bar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; }
+.preview-language { inline-size: 12rem; }
+.preview-language select { inline-size: 100%; min-block-size: 2.25rem; padding-inline: 0.5rem; border: var(--theme--border-width, 2px) solid var(--theme--form--field--input--border-color, var(--theme--border-color, #d3dae4)); border-radius: var(--theme--border-radius, 6px); background: var(--theme--form--field--input--background, var(--theme--background, #fff)); color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer; }
+.preview-language select:focus-visible { outline: 2px solid var(--theme--primary, #6644ff); outline-offset: 2px; }
 /* S20: the new-tab control is a Directus v-button link; only its ink is mixed to stay readable in dark themes (S14). */
 .dialog-bar :deep(.open-tab a.button) { color: color-mix(in srgb, var(--theme--primary, #6644ff), var(--theme--foreground, #18202a) 30%); text-decoration: none; }
 .dialog-bar :deep(.open-tab a.button:hover) { color: var(--theme--primary, #6644ff); }
@@ -1107,6 +1153,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 	.dialog-title { grid-area: title; margin: 0; }
 	.dialog-close { grid-area: close; }
 	.bar-actions { grid-area: actions; flex-wrap: wrap; gap: 0.375rem; }
+	.preview-language { flex: 1 1 100%; }
+	.preview-language select { min-block-size: 2.75rem; }
 	.dialog-bar :deep(.open-tab a.button), .dialog-bar :deep(.rotate-page.button) { inline-size: 2.75rem; padding-inline: 0; }
 	/* The rail overlays the stage on compact screens and closes with Escape or its toggle (S3, S12). */
 	.preview-rail { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 3; block-size: 100%; box-shadow: 0.5rem 0 1.25rem rgb(0 0 0 / 0.18); }
@@ -1124,6 +1172,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 @media (max-height: 500px) and (orientation: landscape) {
 	.dialog-bar { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "rail title actions close"; gap: 0.375rem; padding: 0.25rem 0.5rem; }
 	.bar-actions { flex-wrap: nowrap; }
+	.preview-language { flex: 0 1 9rem; }
 	.preview-stage { padding: 0.5rem; }
 	.preview-pages { padding-block-end: 3.875rem; }
 	.preview-dock { flex-wrap: nowrap; inset-block-end: 0.375rem; gap: 0.375rem; padding: 0.125rem; }

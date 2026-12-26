@@ -38,7 +38,7 @@ checks, same diagnostics.
 
 | Entry | Type | Purpose |
 | --- | --- | --- |
-| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
+| `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `GET /languages/:collection` lists the languages of the Studio selector; `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
@@ -156,6 +156,10 @@ curl -H "Authorization: Bearer $TOKEN" -OJ \
 ```
 
 Every route renders with the template assigned to the collection in its configuration.
+`?lang=es-MX` chooses the document language and the row of
+[translated fields](docs/template-syntax.md#translations); without it the template's
+`pdf_language` applies ([Usage](docs/usage.md#document-language)).
+
 `?template=<id>` only restates that assignment: a matching id behaves like omitting it, and any
 other value is `PDF_STUDIO_REQUEST_INVALID` (400). `output=merged` combines a multi-record
 selection into one PDF; the default is a ZIP

@@ -240,6 +240,8 @@ export async function requestItemDocument(
 		signal?: AbortSignal;
 		/** Asks for the unencrypted copy the preview dialog shows. */
 		preview?: boolean;
+		/** The chosen language; empty sends none, so the template's own applies (S17). */
+		language?: string;
 	},
 ): Promise<{ response: ApiResponse }> {
 	if (!request.id || request.id === '+') throw new ItemActionError('unsaved');
@@ -247,7 +249,11 @@ export async function requestItemDocument(
 	try {
 		const url = endpointUrl('', 'document', request.collection, request.id);
 
-		return { response: await requestDownload(api, request.preview ? `${url}?output=preview` : url, request) };
+		const query = [request.preview && 'output=preview', request.language && `lang=${encodeURIComponent(request.language)}`]
+			.filter(Boolean)
+			.join('&');
+
+		return { response: await requestDownload(api, query === '' ? url : `${url}?${query}`, request) };
 	} catch (error) {
 		const failure = error as DownloadError;
 

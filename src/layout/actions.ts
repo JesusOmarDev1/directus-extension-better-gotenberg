@@ -50,10 +50,11 @@ export function collectionDocumentUrl(
 	collection: string,
 	ids: readonly (string | number)[],
 	output: CollectionDocumentOutput,
+	language = '',
 ): string {
 	const selection = ids.map((id) => encodeURIComponent(String(id))).join(',');
 
-	return `/pdf-studio/document/${encodeURIComponent(collection)}?id=${selection}&output=${encodeURIComponent(output)}`;
+	return `/pdf-studio/document/${encodeURIComponent(collection)}?id=${selection}&output=${encodeURIComponent(output)}${language && `&lang=${encodeURIComponent(language)}`}`;
 }
 
 /** Whether a selection is above the hard batch ceiling (S23). */
@@ -96,11 +97,12 @@ export async function requestCollectionDocument(
 		collection: string;
 		ids: readonly (string | number)[];
 		output: CollectionDocumentOutput;
+		language?: string;
 		locale?: string | null;
 		signal?: AbortSignal;
 	},
 ): Promise<{ blob: Blob; filename: string }> {
-	const url = collectionDocumentUrl(input.collection, input.ids, input.output);
+	const url = collectionDocumentUrl(input.collection, input.ids, input.output, input.language);
 	let response: ApiResponse;
 
 	try {

@@ -4,12 +4,14 @@ import { defineEndpoint } from '@directus/extensions-sdk';
 import { createHttpPort } from '../generate/http.ts';
 import { createFontsSource } from '../generate/fonts-node.ts';
 import { createAccountableDataPort } from '../generate/accountable.ts';
+import { isLanguageCode } from '../shared/validation.ts';
 import { requestInvalid, unidentifiedRequest } from './diagnostics.ts';
 import {
 	PREVIEW_CONTENT_POLICY,
 	assertReady,
 	contentDisposition,
 	describeFailure,
+	listLanguages,
 	parseSelection,
 	previewRecord,
 	streamDocument,
@@ -28,13 +30,14 @@ import type { DataPort, GenerateResult } from '../generate/types.ts';
  * already resolved for the request. No content role needs a permission over
  * `directus_flows` (L7, L8).
  *
- * Three routes, one response shape each:
+ * Four routes, one response shape each:
  *
  * | Route                                  | Answer                                        |
  * | -------------------------------------- | --------------------------------------------- |
  * | `GET /preview/:collection/:id`          | `text/html; charset=utf-8`, one record.        |
  * | `GET /document/:collection/:id`         | `application/pdf`, `attachment`, one record.   |
  * | `GET /document/:collection?id=a&id=b`   | `application/zip`, `attachment`, a selection.  |
+ * | `GET /languages/:collection`            | `application/json`, the selector's languages.  |
  *
  * `?template=<id>` may only repeat the template assigned to the record's collection in
  * its configuration, and only as one integer id; a repeated, structured or non-integer
@@ -136,6 +139,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					collection: text(request.params?.collection),
 					id: text(request.params?.id),
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 				},
 				dataFor(request),
 				requester,
@@ -172,6 +176,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					ids: request.params?.id,
 					literalId: true,
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts, signal: controller.signal },
@@ -206,6 +211,7 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 					collection: text(request.params?.collection),
 					ids: parseSelection(request.query?.id),
 					templateId: templateQuery(request.query),
+					language: languageQuery(request.query),
 					output: request.query?.output,
 				},
 				{ data: dataFor(request), http, fonts, signal: controller.signal },
@@ -221,6 +227,33 @@ export function mountEndpoint(router: Router, context: EndpointContext, ports: E
 			fail(response, error, requester.locale, log);
 		} finally {
 			stopWatching();
+		}
+	});
+
+	router.get('/languages/:collection', async (request: Request & RequestLike, response: Response) => {
+		const requester = requesterFor(request);
+
+		try {
+			assertReady(requester);
+
+			const languages = await listLanguages(
+				{ collection: text(request.params?.collection), templateId: templateQuery(request.query) },
+				dataFor(request),
+				requester,
+			);
+
+			if (isDestroyed(response)) return;
+
+			const body = JSON.stringify({ data: languages });
+
+			response.status(200);
+			response.setHeader('Content-Type', 'application/json; charset=utf-8');
+			response.setHeader('Content-Length', String(Buffer.byteLength(body, 'utf8')));
+			response.setHeader('X-Content-Type-Options', 'nosniff');
+			response.setHeader('Cache-Control', 'no-store');
+			response.end(body);
+		} catch (error) {
+			fail(response, error, requester.locale, log);
 		}
 	});
 }
@@ -401,6 +434,17 @@ function templateQuery(query: Record<string, unknown> | undefined): string | nul
 	}
 
 	throw requestInvalid('request.invalid.template');
+}
+
+/** The `lang` query parameter, as strict as `template`: absent, or exactly one language code (S16). */
+function languageQuery(query: Record<string, unknown> | undefined): string | null {
+	if (query === null || query === undefined || !Object.hasOwn(query, 'lang')) return null;
+
+	const raw = query.lang;
+
+	if (typeof raw === 'string' && isLanguageCode(raw.trim())) return raw.trim();
+
+	throw requestInvalid('request.invalid.lang');
 }
 
 export default defineEndpoint({

@@ -24,6 +24,8 @@ const enUS = {
 	'request.invalid.output': 'The output query parameter must be "zip" or "merged".',
 	'request.invalid.template':
 		'The template query parameter must be one integer template id; omit it to use the template assigned to the collection.',
+	'request.invalid.lang':
+		'The lang query parameter must be one language code such as es or es-MX; omit it to use the template language.',
 	'request.unidentified':
 		'PDF Studio needs the identity of the request to read a record: send an authenticated request. Nothing was read.',
 	'not_ready.neutral':
@@ -209,6 +211,8 @@ const enUS = {
 	'layout.pdf.merge': 'Merge and download PDF',
 	'layout.pdf.download': 'Download PDF',
 	'layout.pdf.zip': 'Download ZIP',
+	'studio.language': 'Language',
+	'studio.language_template': 'Template language',
 	'layout.pdf.zip_hint': 'The ZIP needs two or more records.',
 	'layout.pdf.failed': 'PDF Studio could not generate the document. Check the record, its template and its theme, then try again.',
 	'layout.pdf.batch_too_large': 'The selection has {count} records; PDF Studio accepts at most {maximum} per download. Reduce the selection.',
@@ -260,6 +264,8 @@ const esMX: Record<MessageKey, string> = {
 	'request.invalid.output': 'El parámetro de consulta output debe ser "zip" o "merged".',
 	'request.invalid.template':
 		'El parámetro de consulta template debe ser un solo ID entero de plantilla; omítelo para usar la plantilla asignada a la colección.',
+	'request.invalid.lang':
+		'El parámetro de consulta lang debe ser un solo código de idioma, como es o es-MX; omítelo para usar el idioma de la plantilla.',
 	'request.unidentified':
 		'PDF Studio necesita la identidad de la solicitud para leer un registro: envía una solicitud autenticada. No se leyó nada.',
 	'not_ready.neutral':
@@ -440,6 +446,8 @@ const esMX: Record<MessageKey, string> = {
 	'layout.pdf.merge': 'Combinar y descargar PDF',
 	'layout.pdf.download': 'Descargar PDF',
 	'layout.pdf.zip': 'Descargar ZIP',
+	'studio.language': 'Idioma',
+	'studio.language_template': 'Idioma de la plantilla',
 	'layout.pdf.zip_hint': 'El ZIP necesita dos o más registros.',
 	'layout.pdf.failed': 'PDF Studio no pudo generar el documento. Revisa el registro, su plantilla y su tema, y vuelve a intentarlo.',
 	'layout.pdf.batch_too_large': 'La selección tiene {count} registros; PDF Studio acepta como máximo {maximum} por descarga. Reduce la selección.',

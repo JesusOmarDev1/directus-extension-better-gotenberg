@@ -20,6 +20,21 @@ a field.
 Messages are written to be shown: they name the record, field or setting to fix and never print
 a field value, a record body or any part of the Gotenberg payload.
 
+## Translated fields
+
+`PDF_STUDIO_FIELD_UNAVAILABLE` with `no translation of "translations" for the language …` means
+no row of that record matched ([the rule](template-syntax.md#translations)). Check that:
+
+- the record has a row for the language of `?lang=`, or of the template's `pdf_language`
+  (`en-US` when both are empty);
+- the requester can read that row, and the junction's language field: a hidden row counts as
+  missing;
+- the codes in your languages collection are what `lang` sends.
+
+To skip a record without any translation, guard the field:
+`{{#if $translations}}{{ $translations.name }}{{/if}}`. Records with rows in other languages
+only still fail.
+
 ## Message language
 
 PDF Studio localizes its user-facing request validation, missing identity, and generation

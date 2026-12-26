@@ -1,11 +1,11 @@
 import { generate, uniqueIds } from '../generate/pipeline.ts';
-import { previewHtml } from '../generate/record.ts';
+import { previewHtml, templateLanguages } from '../generate/record.ts';
 import { ERROR_CODES, PDF_STUDIO_CODES, PdfStudioError, notReady } from '../shared/errors.ts';
 import type { PdfStudioErrorCode } from '../shared/errors.ts';
 import { getFailure, isReady } from '../shared/readiness.ts';
 import { notReadyForRequester, requestInvalid, type InvalidRequestKey } from './diagnostics.ts';
 import type { GenerateDependencies } from '../generate/pipeline.ts';
-import type { DataPort, GenerateResult } from '../generate/types.ts';
+import type { DataPort, GenerateResult, Language } from '../generate/types.ts';
 
 /**
  * The endpoint behaviour (S6, L8).
@@ -71,6 +71,8 @@ export type PreviewRequest = {
 	id: string;
 	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
+	/** The `lang` query parameter (S16). */
+	language?: string | null;
 };
 
 export type PreviewResult = {
@@ -93,7 +95,20 @@ export async function previewRecord(
 	const collection = required(request.collection, 'request.invalid.preview_collection');
 	const id = required(request.id, 'request.invalid.preview_id');
 
-	return { html: await previewHtml({ collection, id, templateId: request.templateId }, data) };
+	return { html: await previewHtml({ collection, id, templateId: request.templateId, language: request.language }, data) };
+}
+
+/** The languages the Studio selector offers for a collection (S17). */
+export async function listLanguages(
+	request: { collection: string; templateId?: string | null },
+	data: DataPort,
+	requester: Requester = {},
+): Promise<Language[]> {
+	assertReady(requester);
+
+	const collection = required(request.collection, 'request.invalid.document_collection');
+
+	return templateLanguages({ collection, templateId: request.templateId }, data);
 }
 
 export type DocumentRequest = {
@@ -107,6 +122,8 @@ export type DocumentRequest = {
 	literalId?: boolean;
 	/** The `template` query parameter; it may only repeat the collection's assigned id (S2). */
 	templateId?: string | null;
+	/** The `lang` query parameter (S16). */
+	language?: string | null;
 	/**
 	 * `merged` combines a selection into one PDF; `zip` (or absent) returns separate PDFs.
 	 * `preview`, on the one-record route only, is the unencrypted copy the Studio dialog shows.
@@ -145,6 +162,7 @@ export async function streamDocument(
 			collection,
 			ids,
 			templateId: request.templateId ?? null,
+			language: request.language ?? null,
 			output: parseOutput(request.output, request.literalId === true),
 			filenameSuffix: null,
 		},
