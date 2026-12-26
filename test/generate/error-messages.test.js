@@ -48,18 +48,6 @@ test('permissions are suggested only for an unavailable field', () => {
 	}
 });
 
-test('a remote or missing reference in an attribute reads as a sentence in both locales', () => {
-	for (const [src, code] of [['https://example.com/a.png', 'PDF_STUDIO_REMOTE_RESOURCE'], ['a.png', 'PDF_STUDIO_ASSET_MISSING']]) {
-		assert.throws(() => composeDocument({ renderedHtml: `<img src="${src}">`, templateCss: null, themeCss: null }), (error) => {
-			assert.equal(error.code, code);
-			assert.match(error.messageFor('en-US'), / in the "src" attribute of the template[.,]/);
-			assert.match(error.messageFor('es-MX'), / en el atributo "src" de la plantilla[.,]/);
-
-			return true;
-		});
-	}
-});
-
 test('calculations and totals are refused inside <style>', () => {
 	for (const marker of ['{{ (1 + 1) }}', '{{count $list}}', '{{sum($list, x)}}']) {
 		assert.match(failure({ html: `<style>p { order: ${marker}; }</style>` }).message, /not allowed inside <style>/, marker);

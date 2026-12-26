@@ -115,21 +115,14 @@ export function passwordMergeRefused(): PdfStudioError {
 	return new PdfStudioError('PDF_STUDIO_REQUEST_INVALID', wording('password.merged'));
 }
 
-/** Where a reference stands: an attribute of the markup, or a fixed description. */
-export type ReferencePlace = string | { attribute: string };
-
-function place(where: ReferencePlace, locale?: string | null): string {
-	return typeof where === 'string' ? where : t(locale, 'reference.attribute', { name: where.attribute });
-}
-
 /** Template content tried to make the engine load something from the network. */
-export function remoteResource(where: ReferencePlace): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_REMOTE_RESOURCE', (locale) => t(locale, 'remote.resource', { where: place(where, locale) }));
+export function remoteResource(where: string): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_REMOTE_RESOURCE', wording('remote.resource', { where }));
 }
 
 /** A reference by name that the request does not carry. */
-export function assetMissing(name: string, where: ReferencePlace): PdfStudioError {
-	return new PdfStudioError('PDF_STUDIO_ASSET_MISSING', (locale) => t(locale, 'asset.missing', { name, where: place(where, locale) }));
+export function assetMissing(name: string, where: string): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ASSET_MISSING', wording('asset.missing', { name, where }));
 }
 
 /**

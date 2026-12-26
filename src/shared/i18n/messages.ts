@@ -58,8 +58,6 @@ const enUS = {
 		'The record {record} has no usable value in "{field}", the PDF password field of this template. Fill it with text or a number and try again; nothing was generated.',
 	'password.merged':
 		'This template protects each record with its own password, and one file cannot have several passwords. Download a ZIP instead; nothing was generated.',
-	'reference.attribute':
-		'the "{name}" attribute of the template',
 	'remote.resource':
 		'The template references a remote resource in {where}. PDF Studio does not load remote resources: send the file with the request and reference it by name, or embed it as a permitted data: image.',
 	'asset.missing':
@@ -315,8 +313,6 @@ const esMX: Record<MessageKey, string> = {
 		'El registro {record} no tiene un valor utilizable en "{field}", el campo de contraseña de esta plantilla. Llénalo con texto o un número y vuelve a intentarlo; no se generó nada.',
 	'password.merged':
 		'Esta plantilla protege cada registro con su propia contraseña y un solo archivo no puede tener varias contraseñas. Descarga un ZIP; no se generó nada.',
-	'reference.attribute':
-		'el atributo "{name}" de la plantilla',
 	'remote.resource':
 		'La plantilla hace referencia a un recurso remoto en {where}. PDF Studio no carga recursos remotos: envía el archivo con la solicitud y referéncialo por nombre, o incrústalo como una imagen data: permitida.',
 	'asset.missing':

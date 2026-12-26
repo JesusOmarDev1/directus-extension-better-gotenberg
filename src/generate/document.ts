@@ -1,5 +1,4 @@
 import { assetInvalid, assetMissing, remoteResource, templateInvalid } from './diagnostics.ts';
-import type { ReferencePlace } from './diagnostics.ts';
 import { assertStylesheetSafe, sanitizeHtmlFragment, stylesheetDefinesPageRule } from './document-security.ts';
 import { maskCssCommentsAndStrings, pageAtRuleEnd } from '../shared/page-rule.ts';
 import { FONTS_STYLESHEET, fontsStylesheet } from './fonts.ts';
@@ -337,7 +336,7 @@ function asStylesheet(value: string | null | undefined): string | null {
 }
 
 /** Classifies one reference: local, embedded, remote or missing. */
-function resolveReference(raw: string, names: ReadonlySet<string>, where: ReferencePlace): void {
+function resolveReference(raw: string, names: ReadonlySet<string>, where: string): void {
 	const reference = raw.trim();
 
 	if (reference === '' || reference.startsWith('#')) return;

@@ -1,4 +1,3 @@
-import type { ReferencePlace } from './diagnostics.ts';
 import { parseFragment, serialize } from 'parse5';
 import * as csstree from 'css-tree';
 import type { DefaultTreeAdapterTypes } from 'parse5';
@@ -17,7 +16,7 @@ import { templateInvalid } from './diagnostics.ts';
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 /** A reference found in markup or CSS, validated by the document owner. */
-export type ReferenceValidator = (raw: string, where: ReferencePlace) => void;
+export type ReferenceValidator = (raw: string, where: string) => void;
 
 type HtmlNode = DefaultTreeAdapterTypes.ChildNode | DefaultTreeAdapterTypes.ParentNode;
 type HtmlElement = DefaultTreeAdapterTypes.Element;
@@ -224,7 +223,7 @@ function validateReferenceAttribute(
 	value: string,
 	validateReference: ReferenceValidator,
 ): void {
-	const where = { attribute: name };
+	const where = `<${name}> an attribute of the template`;
 
 	if (name === 'srcset' || name === 'imagesrcset') {
 		for (const candidate of parseSrcset(value)) validateReference(candidate, where);
