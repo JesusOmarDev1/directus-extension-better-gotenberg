@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { engineBusy } from '../../src/generate/diagnostics.ts';
 import { renderThumbnail } from '../../src/generate/thumbnail.ts';
 import { compileTemplate, renderCompiledTemplate } from '../../src/render/index.ts';
 import { sampleRecord } from '../../src/generate/thumbnail.ts';
@@ -115,7 +116,7 @@ test('S31: at most two screenshots run at once and the queue is capped', async (
 	};
 	const runs = Array.from({ length: 40 }, () => renderThumbnail({ templateId: '7' }, { data: data(), http }).then(() => 'ok', (error) => {
 		// A full queue keeps its own message; it is not rewritten as an unavailable thumbnail.
-		assert.match(error.message, /busy/i);
+		assert.equal(error.message, engineBusy('any').message);
 		return error.code;
 	}));
 	let done = false;

@@ -138,7 +138,8 @@ async function digest(value: unknown): Promise<string> {
 
 /**
  * The same code with a message that quotes nothing: an engine answer, a URL or a
- * setting stays in the error name, which only the server log reads.
+ * setting stays in the error name, which only the server log reads. A full queue quotes
+ * nothing, so its busy message passes unchanged.
  */
 function neutral(error: unknown, locale?: string | null): unknown {
 	if (!(error instanceof PdfStudioError) || error.code === 'PDF_STUDIO_ENGINE_BUSY') return error;
