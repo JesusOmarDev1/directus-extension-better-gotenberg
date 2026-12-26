@@ -145,8 +145,8 @@ async function describe(data: DataPort, collection: string, fields: FieldInfo[],
 		return [`## ${section.title}`, ...body].join('\n');
 	});
 	let answer = `Fields of ${collection} that you can read. Inside {{#each}} use @item; loops nest one level. ` +
-		'Guard a to-one relation with {{#if}} as shown. Amounts are shown with number: use {{money field "CODE"}} ' +
-		'only when you know the currency is always that code.';
+		'Guard a to-one relation with {{#if}} as shown. Money is shown with its currency field when there is one, ' +
+		'else with number: use {{money field "CODE"}} only when you know the currency is always that code.';
 
 	const cutSections: string[] = [];
 
@@ -188,7 +188,7 @@ async function translations(data: DataPort, collection: string, field: FieldInfo
 function currencyOf(fields: FieldInfo[], prefix: string): string | undefined {
 	const field = fields.find((each) => CURRENCY.test(each.name) && each.type === 'string');
 
-	return field && `{{ ${prefix}${field.name} }}`;
+	return field && `${prefix}${field.name}`;
 }
 
 function markers(field: FieldInfo, prefix: string, choices: FieldChoices | undefined, root: boolean, currency: string | undefined): string[] {
@@ -226,7 +226,7 @@ function markers(field: FieldInfo, prefix: string, choices: FieldChoices | undef
 		const number = `{{number ${path} ${decimal ? Math.min(field.scale ?? 2, 20) : 0}}}`;
 		const money = decimal && MONEY.test(name) && !RATE.test(name);
 
-		return [money && currency ? `${number} ${currency}` : number];
+		return [money && currency ? `{{money ${path} ${currency}}}` : number];
 	}
 
 	if (type === 'json' || type === 'csv') return [`{{ ${path}.property }} (${type}; or {{#each ${path}}} when it is a list)`];

@@ -117,7 +117,7 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 					: calculate(node.expression, resolve, node);
 				const text = node.format === null
 					? printValue(value, node)
-					: formatValue(node.format, value, scope.locale, scope.timeZone, node);
+					: formatValue(node.format, value, scope.locale, scope.timeZone, node, resolve);
 
 				if (scope.plain) html += text;
 				else html += node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code');

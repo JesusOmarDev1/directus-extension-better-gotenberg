@@ -28,19 +28,14 @@ Closed list; any other name is an error. Text positions only, never in attribute
 <p>{{date $issued_on long}} · {{datetime $created_at short}}</p>
 ```
 
-- `money`: quoted ISO 4217 code in capitals. `number`: decimals 0–20, required. `percent`: `0.16` prints `16%`, up to two decimals. Numbers or numeric strings; rounding is half away from zero.
+- `money`: the currency is a quoted ISO 4217 code in capitals, or a field holding one. `number`: decimals 0–20, required. `percent`: `0.16` prints `16%`, up to two decimals. Numbers or numeric strings; rounding is half away from zero.
 - `date`, `datetime`: style `short`, `medium` (default), `long` or `full`.
 - Language: `?lang=` when it is a language tag, else `pdf_language`, else `en-US` (also used when the tag is unknown). A `timestamp` is converted to `pdf_timezone`, else UTC; `date` and `dateTime` never shift.
 - `null` or empty prints nothing. Errors: a value of the wrong type, a time-only value, an impossible day, `datetime` on a date-only value.
-- The currency is always a literal; a field there is rejected. For a per-record currency, print the code and the number, or branch over the known codes. Never let the `else` name a currency: another code would print as the wrong money.
+- Per-record currency: `$field`, `@item.field` or a to-one path (`$currency.code`). The stored value must be three capitals; `null`, empty, lower case, spaces or an unknown code fail the document, even when the amount is empty, and no other currency is used instead. Guard an optional one with `{{#if}}`.
 
 ```html body
-<p>{{ $currency }} {{#if $total}}{{number $total 2}}{{/if}}</p>
-{{#if $total}}<p>{{#if $currency == 'USD'}}{{money $total "USD"}}{{else}}{{ $currency }} {{number $total 2}}{{/if}}</p>{{/if}}
-```
-
-```html body rejected=PDF_STUDIO_TEMPLATE_INVALID
-<p>{{money $total $currency}}</p>
+{{#if $currency}}<p>{{money $total $currency}}</p>{{else}}{{#if $total}}<p>{{number $total 2}}</p>{{/if}}{{/if}}
 ```
 
 ## Labels and badges
@@ -111,7 +106,12 @@ There is no default value for `null`; write both branches:
 - A total reads one list: inside a loop `{{sum(@item.taxes, amount)}}` works, but a row calculation cannot go through a list (`sum($lines, taxes.amount)`, `count $lines.taxes`). A total cannot contain another total, so there is no grand total over computed rows: ask for a stored total field and sum that.
 - Outside a total, a calculation goes in parentheses: `{{money ($total - $paid) "MXN"}}`.
 - `null`, non-numeric operands and division by zero are errors; guard nullable fields with `{{#if}}`. Empty list: `sum` and `count` give `0`, the others print nothing.
-- Exact decimals; rounding only when a helper prints (half away from zero). There is no rounding function, so rounded line amounts can differ by a cent from the rounded sum. If the lines must add up, ask for a field holding the rounded line amount and sum that.
+- Exact decimals; a helper rounds what it prints (half away from zero). `round(calculation, 0–20)` rounds inside a calculation, the same way. Line amounts rounded only when printed can differ by a cent from the sum; if the lines must add up, round each one: `sum($lines, round(quantity * unit_price, 2))`.
+
+```html body
+<ul>{{#each $lines}}<li>{{number round(@item.quantity * 12.505, 2) 2}}</li>{{/each}}</ul>
+<p>{{money sum($lines, round(quantity * 12.505, 2)) "MXN"}}</p>
+```
 - There is no time-only format: `{{ }}` prints a time field as stored, and `datetime` always includes the date.
 
 ## Loops

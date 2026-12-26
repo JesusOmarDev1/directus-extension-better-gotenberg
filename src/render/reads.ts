@@ -56,6 +56,7 @@ export function templateReads(
 					read({ scope: 'row', segments: expression.segments }, row);
 					break;
 				case 'negate':
+				case 'round':
 					walk(expression.term, row);
 					break;
 				case 'binary':
@@ -75,7 +76,10 @@ export function templateReads(
 		};
 
 		for (const node of nodes) {
-			if (node.kind === 'value') walk(node.expression);
+			if (node.kind === 'value') {
+				walk(node.expression);
+				if (node.format?.helper === 'money' && typeof node.format.currency !== 'string') read(node.format.currency);
+			}
 
 			if (node.kind === 'label') {
 				const field = read(node.path);

@@ -10,7 +10,7 @@ Schema used: `orders` (`number`, `status` dropdown with choice colors, `issued_o
 
 Set `pdf_language` `es-MX`, `pdf_timezone` `America/Mexico_City`. A total over the invoice's lines cannot read the taxes list
 inside each line, and there is no total of computed totals, so each line stores its `tax_amount`.
-(Inside a line's loop, a total of its own list works: `{{sum(@item.taxes, amount)}}`.) Fixed text stays as written in every language.
+Each line amount is rounded before it is summed, so the printed lines add up to the subtotal. (Inside a line's loop, a total of its own list works: `{{sum(@item.taxes, amount)}}`.) Fixed text stays as written in every language.
 
 ```html body
 <table class="frame">
@@ -31,18 +31,18 @@ inside each line, and there is no total of computed totals, so each line stores 
 <ul class="taxes">{{#each @item.taxes}}<li>{{ @item.name }} {{percent @item.rate}}: {{money @item.amount "MXN"}}</li>{{else}}<li>Exento</li>{{/each}}</ul></td>
 <td>{{number @item.qty 0}}</td>
 <td>{{money @item.unit_price "MXN"}}</td>
-<td>{{money (@item.qty * @item.unit_price) "MXN"}}</td>
+<td>{{money round(@item.qty * @item.unit_price, 2) "MXN"}}</td>
 </tr>
 {{else}}<tr><td colspan="5">Sin partidas</td></tr>
 {{/each}}</tbody>
 </table>
 <table class="totals">
 <tr><th>Partidas</th><td>{{ count($lines where(active == true)) }}</td></tr>
-<tr><th>Subtotal</th><td>{{money sum($lines where(active == true), qty * unit_price) "MXN"}}</td></tr>
+<tr><th>Subtotal</th><td>{{money sum($lines where(active == true), round(qty * unit_price, 2)) "MXN"}}</td></tr>
 <tr><th>Impuestos</th><td>{{money sum($lines where(active == true), tax_amount) "MXN"}}</td></tr>
 {{#if $discount != null}}<tr><th>Descuento</th><td>{{money $discount "MXN"}}</td></tr>
-<tr><th>Total</th><td>{{money (sum($lines where(active == true), qty * unit_price + tax_amount) - $discount) "MXN"}}</td></tr>
-{{else}}<tr><th>Total</th><td>{{money sum($lines where(active == true), qty * unit_price + tax_amount) "MXN"}}</td></tr>{{/if}}
+<tr><th>Total</th><td>{{money (sum($lines where(active == true), round(qty * unit_price, 2) + tax_amount) - $discount) "MXN"}}</td></tr>
+{{else}}<tr><th>Total</th><td>{{money sum($lines where(active == true), round(qty * unit_price, 2) + tax_amount) "MXN"}}</td></tr>{{/if}}
 </table>
 </td></tr></tbody>
 <tfoot><tr><td><div class="foot-space"></div></td></tr></tfoot>
