@@ -49,6 +49,8 @@ export type FieldSnapshot = {
 	width?: string | null;
 	/** Directus field order; `null` when the host reported none. */
 	sort?: number | null;
+	/** The group field holding this one; `null` or absent when it sits at the top level. */
+	group?: string | null;
 };
 
 /** One existing collection, as far as the decision depends on it. */
@@ -105,7 +107,10 @@ export type DesiredField = {
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
 	width?: string | null;
-	/** The group field this one is created inside; an existing field stays where the operator put it. */
+	/**
+	 * The group field this one is created inside. An existing field stays where the operator put
+	 * it, except when that group is created for the first time and the field has no group.
+	 */
 	group?: string;
 	/** Explicit Directus field order, used to place managed fields deterministically. */
 	sort?: number;

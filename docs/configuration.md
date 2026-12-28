@@ -151,6 +151,11 @@ both saved with the native **Save** button in the collection configuration:
 One row. Generation reads it as system, so no role needs a permission on it. It is read on
 every run: a changed value applies to the next generation, with no restart.
 
+The form is grouped into **Connection** (`gotenberg_url`, `timeout_seconds`), **Downloads**
+(`filename_prefix`, `batch_size`), **PDF output** (`color_mode`, `optimize`, `optimize_passes`) and
+**AI agents (MCP)** (`mcp_enabled` and a [setup guide](usage.md#mcp-server) with the configuration to
+copy for each agent).
+
 Installation seeds the row only when `pdf_settings` has no row (a fresh collection or an
 existing empty one). A collection that already holds a row is never replaced or re-seeded, so
 operator changes survive every restart. The seeded defaults are:

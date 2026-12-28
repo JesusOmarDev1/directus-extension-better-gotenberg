@@ -88,6 +88,7 @@ type FieldRecord = {
 		note?: string | null;
 		width?: string | null;
 		sort?: number | null;
+		group?: string | null;
 		translations?: unknown;
 		conditions?: unknown;
 		validation?: unknown;
@@ -539,6 +540,7 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			note: field.meta?.note ?? null,
 			width: field.meta?.width ?? null,
 			sort: field.meta?.sort ?? null,
+			group: field.meta?.group ?? null,
 			translations: toFieldTranslations(field.meta?.translations),
 			conditions: toFieldConditions(field.meta?.conditions),
 			validation: toFieldValidation(field.meta?.validation),
@@ -581,6 +583,7 @@ function updateFieldMeta(update: FieldUpdate): Record<string, unknown> {
 	if (definition.searchable !== undefined) meta.searchable = definition.searchable;
 	if (definition.width !== undefined) meta.width = definition.width;
 	if (definition.sort !== undefined) meta.sort = definition.sort;
+	if (definition.group !== undefined) meta.group = definition.group;
 
 	return meta;
 }

@@ -31,6 +31,9 @@ collection of the requested records.
 - **Studio opt-in is per collection.** `directus_collections.pdf_studio_enabled` defaults to false;
   disabling it retains the template. Item and batch actions make no request unless enabled and
   assigned. The endpoint never reads the toggle.
+- **The form layout is adopted once.** A missing group alias is created at startup and takes only
+  its ungrouped declared fields; an existing group is never rearranged, and stored notes, custom
+  widths and values are never touched.
 - **Content editors never select a template.** The item interface and the collection sidebar show
   no template picker, write no field configuration and send no template query; the saved
   assignment applies to every user, respecting permissions.

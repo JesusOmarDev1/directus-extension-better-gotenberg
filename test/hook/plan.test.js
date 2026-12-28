@@ -141,17 +141,21 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	);
 
 	assert.deepEqual(fields.pdf_templates, [
-		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone',
-		'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
+		'id', 'group_general', 'notice_general', 'name', 'theme', 'logo',
+		'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html',
+		'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_timezone',
+		'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_themes, [
-		'id', 'name', 'description', 'css',
+		'id', 'group_general', 'notice_general', 'name', 'description', 'group_styles', 'notice_styles', 'css',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_settings, [
-		'id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds',
-		'color_mode', 'optimize', 'optimize_passes', 'mcp_enabled',
+		'id', 'group_connection', 'notice_connection', 'gotenberg_url', 'timeout_seconds',
+		'group_downloads', 'notice_downloads', 'filename_prefix', 'batch_size',
+		'group_output', 'notice_output', 'color_mode', 'optimize', 'optimize_passes',
+		'group_ai', 'notice_ai', 'mcp_enabled', 'mcp_guide',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 
@@ -173,7 +177,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 44, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 64, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',
@@ -538,7 +542,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone', 'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'group_general', 'notice_general', 'name', 'theme', 'logo', 'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html', 'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_timezone', 'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 

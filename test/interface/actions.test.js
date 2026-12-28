@@ -592,6 +592,7 @@ test('S2/S1: bundle registers its endpoint, hook, item interface, sidebar layout
 	const entries = manifest['directus:extension'].entries;
 	assert.deepEqual(entries.map(({ type, name }) => [type, name]), [
 		['endpoint', 'preview'], ['hook', 'initialize'], ['interface', 'pdf-studio-actions'], ['layout', 'pdf-sidebar'],
+		['interface', 'pdf-studio-mcp-guide'],
 	]);
 });
 

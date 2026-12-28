@@ -378,7 +378,8 @@ test('S1: creating pdf_templates.logo sends the native Directus 12.2 file-image 
 			readonly: false,
 			required: false,
 			searchable: false,
-			width: 'full',
+			width: 'half',
+			group: 'group_general',
 		},
 	});
 });

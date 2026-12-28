@@ -132,6 +132,12 @@ nothing when it finds a conflict.
 | `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer, MCP switch (`mcp_enabled`) |
 | `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template_ref` (the older `pdf_studio_template` column, where present, stays hidden) |
 
+The owned collections group their form fields in `group-detail` sections, each opening with a
+`presentation-notice`. A host that lacks a group gets it at startup, and that run moves the
+group's fields into it, only those with no group (and sets the declared width where the width was
+the default). Once the group exists, nothing is moved again. Deleting a group field brings it back
+at the next start, with the fields it left ungrouped.
+
 The three owned collections also get `id`, audit and `sort` fields. Field labels and notes are
 seeded in `directus_translations` for `es-MX` and `en-US`.
 

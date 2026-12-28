@@ -77,14 +77,22 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 
 		if (collectionUpdate) updateCollections.push(collectionUpdate);
 
-		for (const field of definition.fields) {
+		// Groups this host does not have yet. Only their creation moves existing fields, so a
+		// later arrangement is the administrator's and is never rewritten.
+		const newGroups = new Set(
+			definition.fields.filter((field) => isGroup(field) && !existing.fields[field.field]).map((field) => field.field),
+		);
+
+		for (const [index, field] of definition.fields.entries()) {
 			const current = existing.fields[field.field];
 
 			if (!current) {
 				if (field.onlyExisting) continue;
 
 				// Additive: the collection keeps its data and gains the missing column.
-				addFields.push({ collection: definition.collection, definition: field });
+				const sort = adoptedSort(definition, index, existing.fields, newGroups);
+
+				addFields.push({ collection: definition.collection, definition: sort === undefined ? field : { ...field, sort } });
 				continue;
 			}
 
@@ -99,7 +107,8 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 				warnings.push(`${location(definition.collection, field.field)} uses interface "${current.interface ?? '(none)'}" instead of "${field.interface}"; the stored interface is kept.`);
 			}
 
-			const update = fieldUpdateFor(definition.collection, field, current, system);
+			const move = field.group !== undefined && newGroups.has(field.group) && !current.group ? { group: field.group, sort: index } : undefined;
+			const update = fieldUpdateFor(definition.collection, field, current, system, move);
 
 			if (update) updateFields.push(update);
 
@@ -143,6 +152,48 @@ export function planSchema(snapshot: SchemaSnapshot, desired: DesiredSchema): Sc
 	return { createCollections, addFields, updateFields, updateCollections, createRelations, seedItems, skip, conflicts, warnings };
 }
 
+function isGroup(field: DesiredField): boolean {
+	return field.special?.includes('group') === true;
+}
+
+/**
+ * The order of a field added while a collection adopts its groups; `undefined` leaves it to
+ * the host, as for any other added field.
+ */
+function adoptedSort(
+	definition: DesiredCollection,
+	index: number,
+	existing: Record<string, FieldSnapshot>,
+	newGroups: ReadonlySet<string>,
+): number | undefined {
+	const field = definition.fields[index];
+
+	if (newGroups.has(field.field)) {
+		// A group the host already has keeps its stored order, so new ones declared before it
+		// are numbered below it.
+		let before = 0;
+
+		for (const later of definition.fields.slice(index).filter(isGroup)) {
+			const sort = existing[later.field]?.sort;
+
+			if (newGroups.has(later.field)) before += 1;
+			else if (typeof sort === 'number') return sort - before;
+		}
+
+		return index;
+	}
+
+	if (field.group === undefined) return undefined;
+	if (newGroups.has(field.group)) return index;
+
+	// A description added to a group the host already has goes above the fields in it.
+	if (field.interface !== 'presentation-notice' || definition.fields[index - 1]?.field !== field.group) return undefined;
+
+	const sorts = Object.values(existing).flatMap((member) => (member.group === field.group && typeof member.sort === 'number' ? [member.sort] : []));
+
+	return sorts.length > 0 ? Math.min(...sorts) - 1 : index;
+}
+
 /**
  * One sentence naming every conflict by its exact location. It is what the readiness
  * gate reports, so it becomes the message the endpoint raises.
@@ -184,7 +235,13 @@ function compareField(collection: string, desired: DesiredField, existing: Field
 	return null;
 }
 
-function fieldUpdateFor(collection: string, desired: DesiredField, existing: FieldSnapshot, system = false): FieldUpdate | null {
+function fieldUpdateFor(
+	collection: string,
+	desired: DesiredField,
+	existing: FieldSnapshot,
+	system = false,
+	move?: { group: string; sort: number },
+): FieldUpdate | null {
 	if (system) return systemFieldUpdateFor(collection, desired, existing);
 
 	// Patched from the snapshot: whatever the definition leaves unspecified keeps the
@@ -217,8 +274,10 @@ function fieldUpdateFor(collection: string, desired: DesiredField, existing: Fie
 		nullable: desired.nullable ?? existing.nullable,
 		unique: desired.unique ?? existing.unique,
 		indexed: desired.indexed ?? existing.indexed,
-		width: existing.width,
-		sort: desired.sort ?? existing.sort ?? undefined,
+		// A moved field takes the declared width only over the default, never a chosen one.
+		width: move && (!existing.width || existing.width === 'full') ? desired.width ?? 'full' : existing.width,
+		sort: move?.sort ?? desired.sort ?? existing.sort ?? undefined,
+		group: move?.group,
 	};
 	const schema = schemaDiffers(definition, existing);
 
@@ -313,6 +372,7 @@ function sameFieldMeta(definition: DesiredField, existing: FieldSnapshot): boole
 	if ((definition.note ?? null) !== (existing.note ?? null)) return false;
 	if ((definition.width ?? null) !== (existing.width ?? null)) return false;
 	if ((definition.sort ?? null) !== (existing.sort ?? null)) return false;
+	if (definition.group !== undefined && definition.group !== existing.group) return false;
 
 	for (const key of ['searchable', 'hidden', 'readonly', 'required'] as const) {
 		if (definition[key] !== existing[key]) return false;

@@ -138,6 +138,11 @@ test('S29: an existing installation gains the fields once', async () => {
 	const first = plan(templates.fields.filter((field) => !added.includes(field)));
 
 	assert.deepEqual(first.conflicts, []);
-	assert.deepEqual(first.addFields.map((entry) => entry.definition), added);
+	// The Accessibility group is created here, so it and its fields are placed in the declared order.
+	const placed = added.map((field) => field.field === 'pdf_accessibility' || field.group === 'pdf_accessibility'
+		? { ...field, sort: templates.fields.indexOf(field) }
+		: field);
+
+	assert.deepEqual(first.addFields.map((entry) => entry.definition), placed);
 	assert.deepEqual(plan(templates.fields).addFields, []);
 });

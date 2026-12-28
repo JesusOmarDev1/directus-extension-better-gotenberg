@@ -15,6 +15,13 @@ Studio with a localized explanation; the endpoint itself is unchanged and never 
 There is no implicit choice: an absent or unreadable assignment is
 `PDF_STUDIO_INVALID_CONFIGURATION`, even when the collection holds exactly one template.
 
+## Editing templates and themes
+
+The template form is grouped into **General** (name, theme, logo), **Content** (HTML, CSS, header
+and footer), **Document options** (watermark, password field, time zone) and **Accessibility**.
+The theme form is grouped into **General** (name, description) and **Styles** (CSS). Each group
+starts with a short note on what it is for.
+
 ## Template names and assignment
 
 `pdf_templates.name` is a required, non-null, searchable field. It is presentation only: the
@@ -273,6 +280,10 @@ restart is needed.
 - **Authentication:** the access token of a Directus user, only as `Authorization: Bearer <token>`.
   Session cookies, `?access_token=` and the public role are refused.
 - **Permissions:** every answer is what that user may read.
+
+Below the switch, **How to connect your agent** has the configuration of both servers, PDF Studio's
+and Directus's own, ready to copy for Claude Code, Cursor, VS Code and Codex, with the address of
+your Directus. It never contains a token. For Claude Code, the command line works too:
 
 ```sh
 claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mcp \

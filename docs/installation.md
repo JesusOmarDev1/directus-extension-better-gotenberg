@@ -21,8 +21,8 @@ The build writes `dist/` with `app.js`, the lazily loaded PDF engine chunk under
 `dist/chunks/`, and `api.js`. Directus rolls every app extension into one bundle and serves
 each emitted chunk from `/extensions/sources/`, so Studio downloads the PDF engine only when a
 preview opens. `package.json` carries the bundle
-metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the four entries
-(endpoint `preview`, hook `initialize`, interface `pdf-studio-actions`, layout `pdf-sidebar`)
+metadata: `directus:extension.type` is `bundle`, the host is `^12.2.0`, and the five entries
+(endpoint `preview`, hook `initialize`, interfaces `pdf-studio-actions` and `pdf-studio-mcp-guide`, layout `pdf-sidebar`)
 are declared under `directus:extension.entries`.
 
 ## Install as a mounted extension
@@ -134,8 +134,8 @@ up -d` is the stricter choice if you install nothing non-sandboxed from the Mark
 ## Confirm the install
 
 - `GET /extensions` lists `directus-extension-better-gotenberg` with `source: local`,
-  `enabled: true`, `host: ^12.2.0` and exactly four entries: `preview` (endpoint), `initialize`
-  (hook), `pdf-studio-actions` (interface) and `pdf-sidebar` (layout). There is no Flow operation entry.
+  `enabled: true`, `host: ^12.2.0` and exactly five entries: `preview` (endpoint), `initialize`
+  (hook), `pdf-studio-actions` and `pdf-studio-mcp-guide` (interfaces) and `pdf-sidebar` (layout). There is no Flow operation entry.
 - The API log shows the initialization line a few seconds after start:
 
   ```
