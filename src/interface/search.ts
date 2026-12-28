@@ -116,7 +116,8 @@ export function findMatches(pages: TextItem[][], query: string): SearchMatch[] {
 
 /**
  * Rewrites the painted elements of one page so they carry exactly the given matches.
- * `elements[i]` shows `items[i]`. Answers the first mark of the current match, if painted.
+ * Each element names its item in `data-text-item`: PDF.js leaves empty items out of the page,
+ * so the position in `elements` is not the item index. Answers the first mark of the current match, if painted.
  */
 export function highlightMatches(
 	elements: HTMLElement[],
@@ -135,7 +136,8 @@ export function highlightMatches(
 		}
 	}
 
-	for (const [item, element] of elements.entries()) {
+	for (const element of elements) {
+		const item = Number(element.getAttribute('data-text-item'));
 		const str = items[item]?.str ?? '';
 		const list = ranges.get(item);
 		const marked = element.children.length > 0;

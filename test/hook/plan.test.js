@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { describeConflicts, planSchema } from '../../src/shared/schema/plan.ts';
-import { PDF_STUDIO_SCHEMA, THEME_SEEDS, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
+import { PDF_STUDIO_SCHEMA, SYSTEM_SCHEMA, THEME_SEEDS, TRANSLATION_STRINGS } from '../../src/shared/schema/definition.ts';
 import { notReady } from '../../src/shared/errors.ts';
 import { parsePdfSettings } from '../../src/shared/validation.ts';
 
@@ -30,6 +30,7 @@ function installedSnapshot() {
 			fields[field.field] = {
 				type: field.type,
 				interface: field.interface ?? null,
+				defaultValue: field.defaultValue ?? null,
 				special: [...(field.special ?? [])],
 				options: field.options ?? null,
 				note: field.note ?? null,
@@ -54,6 +55,10 @@ function installedSnapshot() {
 			note: definition.note,
 			translations: definition.translations ?? null,
 			sortField: definition.sortField ?? null,
+			archiveField: definition.archive?.field ?? null,
+			archiveValue: definition.archive?.value ?? null,
+			unarchiveValue: definition.archive?.unarchiveValue ?? null,
+			archiveAppFilter: definition.archive ? definition.archive.appFilter : null,
 		};
 	}
 
@@ -141,17 +146,21 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	);
 
 	assert.deepEqual(fields.pdf_templates, [
-		'id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone',
-		'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
-		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
+		'id', 'group_general', 'notice_general', 'name', 'theme', 'logo',
+		'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html',
+		'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_password', 'pdf_timezone',
+		'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
+		'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_themes, [
-		'id', 'name', 'description', 'css',
-		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
+		'id', 'group_general', 'notice_general', 'name', 'description', 'group_styles', 'notice_styles', 'css',
+		'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 	assert.deepEqual(fields.pdf_settings, [
-		'id', 'gotenberg_url', 'filename_prefix', 'batch_size', 'timeout_seconds',
-		'color_mode', 'optimize', 'optimize_passes', 'mcp_enabled',
+		'id', 'group_connection', 'notice_connection', 'gotenberg_url', 'timeout_seconds',
+		'group_downloads', 'notice_downloads', 'filename_prefix', 'batch_size',
+		'group_output', 'notice_output', 'color_mode', 'optimize', 'optimize_passes',
+		'group_ai', 'notice_ai', 'mcp_enabled', 'mcp_guide',
 		'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
 
@@ -173,7 +182,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 44, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 67, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',
@@ -538,7 +547,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'name', 'html', 'css', 'header_html', 'footer_html', 'pdf_watermark', 'pdf_password_field', 'theme', 'logo', 'pdf_timezone', 'pdf_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'group_general', 'notice_general', 'name', 'theme', 'logo', 'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html', 'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_password', 'pdf_timezone', 'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 
@@ -1086,4 +1095,313 @@ test('S13: operator choices and edited labels survive, and only what is missing 
 	const collection = plan.updateCollections.find((entry) => entry.collection === 'pdf_templates');
 	assert.equal(collection.translations.find((entry) => entry.language === 'en-US').translation, 'Layouts');
 	assert.ok(collection.translations.some((entry) => entry.language === 'es-MX'));
+});
+
+// ---------------------------------------------------------------------------
+// T6 (S9–S11): placeholders, archive, defaults (L15/L17).
+// ---------------------------------------------------------------------------
+
+test('T6 S9: pdf_watermark and pdf_password_field carry bilingual placeholders seeded in both languages', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates');
+
+	for (const field of ['pdf_watermark', 'pdf_password_field']) {
+		const placeholderKey = templates.fields.find((entry) => entry.field === field).options.placeholder;
+
+		assert.match(placeholderKey, /^\$t:pdf_studio\.field\.templates\./, `${field} shows a translation-string placeholder`);
+
+		const seeded = TRANSLATION_STRINGS.filter((row) => row.key === placeholderKey.slice(3));
+
+		assert.deepEqual(seeded.map((row) => row.language).sort(), ['en-US', 'es-MX'], `${field} placeholder is seeded in both languages`);
+	}
+});
+
+test('T6 S11: pdf_timezone defaults to UTC and pdf_language defaults to en-US with only Spanish and English', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates');
+
+	assert.equal(templates.fields.find((entry) => entry.field === 'pdf_timezone').defaultValue, 'UTC');
+	assert.equal(templates.fields.find((entry) => entry.field === 'pdf_language').defaultValue, 'en-US');
+	assert.deepEqual(
+		templates.fields.find((entry) => entry.field === 'pdf_language').options.choices.map((choice) => choice.value),
+		['es-MX', 'en-US'],
+		'the document language offers only es-MX and en-US',
+	);
+});
+
+test('T7 L23: the language dropdown offers no other value and no empty one; stored tags stay valid', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates');
+	const language = templates.fields.find((entry) => entry.field === 'pdf_language');
+
+	assert.equal(language.options.allowOther, false);
+	assert.equal(language.options.allowNone, false);
+	assert.match(JSON.stringify(language.validation), /pdf_language/, 'the language-tag validation stays so stored tags remain valid');
+});
+
+test('T6 S10: a clean install creates the hidden archived boolean field and the native archive settings', () => {
+	const plan = planSchema(EMPTY_SNAPSHOT, PDF_STUDIO_SCHEMA);
+
+	for (const collection of ['pdf_templates', 'pdf_themes']) {
+		const created = plan.createCollections.find((entry) => entry.collection === collection);
+		const archived = created.fields.find((entry) => entry.field === 'archived');
+
+		assert.ok(archived, `${collection} carries an archived field`);
+		assert.equal(archived.type, 'boolean');
+		assert.equal(archived.defaultValue, false, 'rows are not archived by default and never null');
+		assert.equal(archived.nullable, false);
+		assert.equal(archived.hidden, true, 'the archive action manages the field, so the form hides it');
+		assert.deepEqual(created.archive, { field: 'archived', value: 'true', unarchiveValue: 'false', appFilter: true }, `${collection} is configured to archive natively`);
+	}
+});
+
+test('T6 S10/L17: an installed host without archive settings adopts them once; an administrator archive field is left alone; a second startup plans nothing', () => {
+	// Upgraded host: rows exist, the archived column and the archive meta are missing.
+	const legacy = structuredClone(installedSnapshot());
+
+	for (const collection of ['pdf_templates', 'pdf_themes']) {
+		delete legacy.collections[collection].fields.archived;
+		legacy.collections[collection].archiveField = null;
+		legacy.collections[collection].archiveValue = null;
+		legacy.collections[collection].unarchiveValue = null;
+		legacy.collections[collection].archiveAppFilter = null;
+	}
+
+	const first = planSchema(legacy, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(
+		first.updateCollections.map((update) => update.collection).sort(),
+		['pdf_templates', 'pdf_themes'],
+		'both collections adopt the archive settings',
+	);
+
+	for (const update of first.updateCollections) {
+		assert.deepEqual(update.archive, { archiveField: 'archived', archiveValue: 'true', unarchiveValue: 'false', archiveAppFilter: true });
+	}
+
+	assert.equal(first.addFields.filter((add) => add.definition.field === 'archived').length, 2, 'both collections gain the archived column');
+
+	// An administrator who chose another archive field is never rewritten.
+	const customized = structuredClone(installedSnapshot());
+	customized.collections.pdf_templates.archiveField = 'status';
+	customized.collections.pdf_templates.archiveValue = 'retired';
+	customized.collections.pdf_templates.fields.status = { type: 'string', interface: null, special: [] };
+
+	const kept = planSchema(customized, PDF_STUDIO_SCHEMA);
+	const templatesUpdate = kept.updateCollections.find((update) => update.collection === 'pdf_templates');
+
+	assert.equal(templatesUpdate?.archive, undefined, 'an administrator archive field is left alone');
+
+	// After adoption a second startup plans nothing.
+	const second = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(second.updateCollections, [], 'a second startup changes nothing at collection level');
+	assert.equal(second.addFields.some((add) => add.definition.field === 'archived'), false, 'a second startup adds no archived column');
+});
+
+test('T6 S11/L17: an upgraded host gains the UTC and en-US defaults once; operator defaults and shipped-row shapes survive', () => {
+	// Upgraded host: shipped defaults (none) and the shipped three-choice list.
+	const legacy = structuredClone(installedSnapshot());
+
+	for (const field of ['pdf_timezone', 'pdf_language']) {
+		legacy.collections.pdf_templates.fields[field].defaultValue = null;
+	}
+	legacy.collections.pdf_templates.fields.pdf_language.options = {
+		allowOther: true,
+		allowNone: true,
+		placeholder: '$t:pdf_studio.field.templates.pdf_language.placeholder',
+		choices: [
+			{ text: 'Español (México) · es-MX', value: 'es-MX' },
+			{ text: 'English (United States) · en-US', value: 'en-US' },
+			{ text: 'Português (Brasil) · pt-BR', value: 'pt-BR' },
+		],
+	};
+
+	const plan = planSchema(legacy, PDF_STUDIO_SCHEMA);
+	const timezone = plan.updateFields.find((entry) => entry.definition.field === 'pdf_timezone');
+	const language = plan.updateFields.find((entry) => entry.definition.field === 'pdf_language');
+
+	assert.ok(timezone, 'pdf_timezone plans an update');
+	assert.equal(timezone.definition.defaultValue, 'UTC');
+	assert.equal(timezone.schema, true, 'the default lives on the column, so the schema is patched');
+	assert.ok(language, 'pdf_language plans an update');
+	assert.equal(language.definition.defaultValue, 'en-US');
+	assert.deepEqual(language.definition.options.choices.map((choice) => choice.value), ['es-MX', 'en-US'], 'the shipped choice list is replaced by the two languages');
+	assert.equal(language.definition.options.allowOther, false, 'L23: the shipped options lose free entry');
+	assert.equal(language.definition.options.allowNone, false);
+
+	// An operator default and customized choices survive.
+	const customized = structuredClone(legacy);
+	customized.collections.pdf_templates.fields.pdf_timezone.defaultValue = 'America/Mexico_City';
+	customized.collections.pdf_templates.fields.pdf_language.options.choices = [
+		{ text: 'Español', value: 'es-MX' },
+		{ text: 'English', value: 'en-US' },
+		{ text: 'Português', value: 'pt-BR' },
+	];
+
+	const kept = planSchema(customized, PDF_STUDIO_SCHEMA);
+	const timezoneKept = kept.updateFields.find((entry) => entry.definition.field === 'pdf_timezone');
+	const languageKept = kept.updateFields.find((entry) => entry.definition.field === 'pdf_language');
+
+	assert.equal(timezoneKept?.schema, undefined, 'an operator default is never replaced');
+	if (timezoneKept) assert.equal(timezoneKept.definition.defaultValue, 'America/Mexico_City');
+	assert.ok(languageKept, 'the customized list is patched, not replaced');
+	assert.deepEqual(languageKept.definition.options.choices.map((choice) => choice.value).sort(), ['en-US', 'es-MX', 'pt-BR'], 'operator choices are kept');
+	assert.equal(languageKept.definition.options.allowOther, true, 'L23: customized options keep free entry');
+	assert.equal(languageKept.definition.options.allowNone, true);
+
+	// A second startup on the adopted schema plans nothing.
+	const second = planSchema(installedSnapshot(), PDF_STUDIO_SCHEMA);
+
+	assert.equal(second.updateFields.some((entry) => entry.definition.field === 'pdf_timezone'), false);
+	assert.equal(second.updateFields.some((entry) => entry.definition.field === 'pdf_language'), false);
+});
+
+test('T6 S10: archived rows leave the native selectors: the theme selector and the collection template selector filter them', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates');
+	const themeFilter = templates.fields.find((entry) => entry.field === 'theme').options.filter;
+
+	assert.ok(themeFilter, 'the theme selector filters archived themes');
+	assert.match(JSON.stringify(themeFilter), /archived/);
+
+	const assignment = SYSTEM_SCHEMA.find((definition) => definition.collection === 'directus_collections').fields.find((entry) => entry.field === 'pdf_studio_template_ref');
+
+	assert.ok(assignment.options.filter, 'the collection template selector filters archived templates');
+	assert.match(JSON.stringify(assignment.options.filter), /archived/);
+});
+
+test('T6 S10/L17: an upgraded host gains the archived filter on the collection template selector; a custom filter survives', () => {
+	const snapshot = () => ({
+		collections: {
+			directus_collections: {
+				singleton: false,
+				hasItems: false,
+				fields: {
+					pdf_studio_template_ref: {
+						type: 'json',
+						interface: 'collection-item-dropdown',
+						special: ['cast-json'],
+						options: { selectedCollection: 'pdf_templates', template: '{{name}}' },
+					},
+				},
+			},
+		},
+		relations: [],
+	});
+	const find = (plan) => plan.updateFields.find((entry) => entry.definition.field.startsWith('pdf_studio_template'));
+	const field = SYSTEM_SCHEMA[0].fields.find((entry) => entry.interface === 'collection-item-dropdown').field;
+	const upgraded = snapshot();
+
+	upgraded.collections.directus_collections.fields = { [field]: upgraded.collections.directus_collections.fields.pdf_studio_template_ref };
+	assert.match(JSON.stringify(find(planSchema(upgraded, SYSTEM_SCHEMA)).definition.options.filter), /archived/);
+
+	const custom = structuredClone(upgraded);
+	const own = { name: { _starts_with: 'A' } };
+
+	custom.collections.directus_collections.fields[field].options.filter = own;
+	assert.deepEqual(find(planSchema(custom, SYSTEM_SCHEMA)).definition.options.filter, own);
+});
+
+test('T6 L17: a customized placeholder or theme filter survives and an empty one is filled', () => {
+	const snapshot = installedSnapshot();
+	const fields = snapshot.collections.pdf_templates.fields;
+	const own = { name: { _neq: 'x' } };
+
+	fields.pdf_watermark.options = { iconRight: 'branding_watermark', placeholder: 'Mi marca' };
+	fields.pdf_password_field.options = { iconRight: 'lock' };
+	fields.theme.options = { ...fields.theme.options, filter: own };
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+	const update = (name) => plan.updateFields.find((entry) => entry.definition.field === name);
+
+	assert.equal(update('pdf_watermark'), undefined);
+	assert.equal(update('theme'), undefined);
+	assert.equal(update('pdf_password_field').definition.options.placeholder, '$t:pdf_studio.field.templates.pdf_password_field.placeholder');
+});
+
+test('T6 L17: a default an administrator removed from another field is not restored', () => {
+	const snapshot = installedSnapshot();
+
+	snapshot.collections.pdf_settings.fields.optimize.defaultValue = null;
+
+	assert.equal(planSchema(snapshot, PDF_STUDIO_SCHEMA).updateFields.some((entry) => entry.definition.field === 'optimize'), false);
+});
+
+test('T6 S10: the archived field is labelled in both languages', () => {
+	const templates = PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates');
+
+	assert.deepEqual(
+		templates.fields.find((entry) => entry.field === 'archived').translations.map((entry) => entry.translation),
+		['Archivado', 'Archived'],
+	);
+});
+
+// ---------------------------------------------------------------------------
+// T7 (S8): the fixed, encrypted PDF password.
+// ---------------------------------------------------------------------------
+
+const templateField = (name) => PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates').fields.find((entry) => entry.field === name);
+const texts = (key) => Object.fromEntries(TRANSLATION_STRINGS.filter((row) => `$t:${row.key}` === key).map((row) => [row.language, row.value]));
+
+test('T7 S8: pdf_password is a masked, encrypted, unsearchable text field in Document options', () => {
+	const field = templateField('pdf_password');
+
+	assert.equal(field.type, 'text', 'the encrypted text grows with the password');
+	assert.equal(field.interface, 'input');
+	assert.equal(field.options.masked, true);
+	assert.deepEqual(field.special, ['encrypt']);
+	assert.equal(field.nullable, true);
+	assert.equal(field.searchable, false);
+	assert.equal(field.group, 'group_document');
+	assert.equal(field.defaultValue, undefined);
+	assert.deepEqual(field.translations.map((entry) => entry.translation), ['Contraseña del PDF', 'PDF password']);
+
+	for (const key of [field.note, field.options.placeholder]) assert.deepEqual(Object.keys(texts(key)).sort(), ['en-US', 'es-MX']);
+
+	// Both notes say which of the two wins.
+	for (const name of ['pdf_password', 'pdf_password_field']) {
+		assert.match(texts(templateField(name).note)['en-US'], /record field.*wins/i, name);
+		assert.match(texts(templateField(name).note)['es-MX'], /campo del registro.*manda/i, name);
+	}
+
+	assert.deepEqual(templateField('pdf_password_field').translations.map((entry) => entry.translation), [
+		'Campo del registro con la contraseña', 'Record field holding the password',
+	]);
+});
+
+test('T7 S8: an upgraded host gains pdf_password in Document options and nothing else moves', () => {
+	const snapshot = installedSnapshot();
+
+	delete snapshot.collections.pdf_templates.fields.pdf_password;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(plan.addFields.map((entry) => [entry.collection, entry.definition.field, entry.definition.group, entry.definition.sort]), [
+		['pdf_templates', 'pdf_password', 'group_document', undefined],
+	]);
+});
+
+test('T7 S8: a pdf_password field without the encrypt special stops initialization', () => {
+	const snapshot = installedSnapshot();
+
+	snapshot.collections.pdf_templates.fields.pdf_password.special = [];
+
+	assert.deepEqual(planSchema(snapshot, PDF_STUDIO_SCHEMA).conflicts.map((entry) => entry.location), ['pdf_templates.pdf_password']);
+});
+
+test('T7 S8: the shipped label of pdf_password_field is replaced once, an administrator label and note are kept', () => {
+	const shipped = installedSnapshot();
+	const label = (es, en) => [{ language: 'es-MX', translation: es }, { language: 'en-US', translation: en }];
+
+	shipped.collections.pdf_templates.fields.pdf_password_field.translations = label('Campo de contraseña', 'Password field');
+
+	const update = planSchema(shipped, PDF_STUDIO_SCHEMA).updateFields.find((entry) => entry.definition.field === 'pdf_password_field');
+
+	assert.deepEqual(update.definition.translations, label('Campo del registro con la contraseña', 'Record field holding the password'));
+
+	const own = installedSnapshot();
+
+	own.collections.pdf_templates.fields.pdf_password_field.translations = label('Mi campo', 'My field');
+	own.collections.pdf_templates.fields.pdf_password_field.note = 'My own note';
+
+	assert.deepEqual(planSchema(own, PDF_STUDIO_SCHEMA).updateFields, []);
 });

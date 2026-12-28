@@ -31,6 +31,11 @@ collection of the requested records.
 - **Studio opt-in is per collection.** `directus_collections.pdf_studio_enabled` defaults to false;
   disabling it retains the template. Item and batch actions make no request unless enabled and
   assigned. The endpoint never reads the toggle.
+- **The form layout is adopted once.** A missing group alias is created at startup and takes only
+  its ungrouped declared fields; an existing group is never rearranged, and stored notes, custom
+  widths and values are never touched.
+- **Archiving hides, it does not disable.** An archived template or theme leaves lists, selectors
+  and MCP `list_templates`; one already assigned or referenced keeps generating.
 - **Content editors never select a template.** The item interface and the collection sidebar show
   no template picker, write no field configuration and send no template query; the saved
   assignment applies to every user, respecting permissions.
@@ -104,14 +109,19 @@ or another language. Forms over the whole list (`#each`, counts, index paths) se
 
 ## Watermark and password
 
-- **The password is a record value, never stored settings.** The template names a field of the
-  record; it is read with the requester's accountability and an unreadable, concealed or empty
+- **Two sources, and the record field wins.** A template may hold a fixed password
+  (`pdf_password`, stored with the host's reversible `encrypt` special) or name a record field
+  (`pdf_password_field`). With the field set, the fixed password is never used, not even as a
+  fallback.
+- **A fixed password that cannot be decrypted refuses every output.** The mask is never a
+  password. A merged file of several records is encrypted with the fixed password.
+- **The record field names a value, it does not store one.** It is read with the requester's accountability and an unreadable, concealed or empty
   value fails the whole run.
 - **Encryption is the last engine stage.** One merged file of several protected records is
-  refused. The value never reaches a filename, title or diagnostic.
+  refused when the passwords are per record. No password ever reaches a filename, title or diagnostic.
 - **`output=preview` (one record) and the HTML preview are unencrypted**, and still require
-  reading the password field.
-- **A role's field permissions cannot drop protection or watermark**: both template settings are
+  reading the password field when one is named.
+- **A role's field permissions cannot drop protection or watermark**: the template settings are
   read as system after the requester has read the template.
 
 ## Defaults and naming

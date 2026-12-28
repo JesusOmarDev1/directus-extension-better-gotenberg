@@ -15,6 +15,18 @@ Studio with a localized explanation; the endpoint itself is unchanged and never 
 There is no implicit choice: an absent or unreadable assignment is
 `PDF_STUDIO_INVALID_CONFIGURATION`, even when the collection holds exactly one template.
 
+## Editing templates and themes
+
+The template form is grouped into **General** (name, theme, logo), **Content** (HTML, CSS, header
+and footer), **Document options** (watermark, fixed password, password field, time zone) and **Accessibility**.
+The theme form is grouped into **General** (name, description) and **Styles** (CSS). Each group
+starts with a short note on what it is for.
+
+Templates and themes have the native Directus **Archive** action. An archived row leaves the
+content lists, the template's theme selector, the collection's template selector and the MCP
+`list_templates` answer. A template or theme already assigned keeps generating until you change
+the assignment.
+
 ## Template names and assignment
 
 `pdf_templates.name` is a required, non-null, searchable field. It is presentation only: the
@@ -32,7 +44,7 @@ value is compared only after the assigned template has been read with the signed
 permissions, so a requester who cannot read the assigned template learns nothing about whether
 the value matched; a matching id then behaves like omitting the parameter, and any other value is
 refused with `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. The server reads
-the assignment and `pdf_settings` as instance configuration, and the template's `pdf_password_field`
+the assignment and `pdf_settings` as instance configuration, and the template's `pdf_password_field`, `pdf_password`
 and `pdf_watermark` after you have read that template; the template, the theme, the
 template logo file and the records are still read with the signed-in user's permissions. An absent
 or unreadable assignment, or an assigned template that is missing or unreadable for the requester,
@@ -46,13 +58,16 @@ Both are optional and set per template, in `pdf_templates`.
 1. Open the template that is assigned to the collection.
 2. For a watermark, write its text in **Watermark** (`pdf_watermark`). Field markers work, for
    example `COPY {{ $number }}`.
-3. For a password, write in **Password field** (`pdf_password_field`) the name of a field of
+3. For one password for every PDF, type it in **PDF password** (`pdf_password`). It is masked,
+   stored encrypted and never shown again. For a different password per record, write in
+   **Record field holding the password** (`pdf_password_field`) the name of a field of
    the record, for example `tax_id`. Do not type the password itself, and do not use a related
-   path such as `customer.tax_id`.
-4. Save. Check that every record to be generated has a value in that field and that the users
+   path such as `customer.tax_id`. When both are set, the record field wins.
+4. Save. With a record field, check that every record to be generated has a value in that field and that the users
    who generate can read it; no permission on the two template fields is needed.
-5. Download one record, or a ZIP of several: each PDF opens with its own record's value. A
-   merged download of several records is refused.
+5. Download one record, or a ZIP of several. With a record field each PDF opens with its own
+   record's value and a merged download of several records is refused; with a fixed password
+   the merged file opens with it.
 
 The Studio **Preview** shows the PDF unencrypted; **Download PDF** delivers it encrypted. Full
 rules and limits are in
@@ -144,7 +159,7 @@ value is `PDF_STUDIO_REQUEST_INVALID` (400) without fetching the requested id. T
 A single record always returns one PDF; `merged` combines a multi-record selection into one PDF.
 The one-record document route also accepts `output=preview`, which the Studio dialog uses: the
 same PDF without the password of a [protected template](configuration.md#pdf-title-watermark-and-password-per-template).
-The requester still needs to read the password field. Every document response of a protected
+With a record password field, the requester still needs to read that field. Every document response of a protected
 template (preview copy, single PDF or ZIP) carries `X-PDF-Studio-Protected: true`. A merged
 selection of several records of a protected template is refused.
 The endpoint trims whitespace and ignores letter case in output strings. Blank values and
@@ -273,6 +288,12 @@ restart is needed.
 - **Authentication:** the access token of a Directus user, only as `Authorization: Bearer <token>`.
   Session cookies, `?access_token=` and the public role are refused.
 - **Permissions:** every answer is what that user may read.
+
+Below the switch, **How to connect your agent** has the configuration of both servers, PDF Studio's
+and Directus's own, ready to copy for Claude Code, Cursor, VS Code, Codex, Pi and OpenCode. Set
+`DIRECTUS_URL` to your Directus address (sub-path kept, no trailing slash) and `DIRECTUS_TOKEN` to
+the token; VS Code asks for the token instead. Codex and Pi do not expand variables in the URL, so
+replace `${DIRECTUS_URL}` in their configuration. It never contains a token. For Claude Code, the command line works too:
 
 ```sh
 claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mcp \

@@ -93,7 +93,7 @@ test('S29: an invalid language tag is refused before the engine, without quoting
 	}
 });
 
-test('S29: the schema adds the accessibility fields, off and empty by default', () => {
+test('S29: the schema adds the accessibility fields, off by default and in en-US', () => {
 	const fields = PDF_STUDIO_SCHEMA.find((entry) => entry.collection === 'pdf_templates').fields;
 	const field = (name) => fields.find((entry) => entry.field === name);
 
@@ -107,8 +107,8 @@ test('S29: the schema adds the accessibility fields, off and empty by default', 
 		!field('pdf_language').conditions.some((condition) => condition.hidden),
 		'the language also sets the format locale, so it shows without tagging',
 	);
-	assert.equal(field('pdf_language').defaultValue, undefined);
-	assert.equal(field('pdf_language').options.allowOther, true);
+	assert.equal(field('pdf_language').defaultValue, 'en-US');
+	assert.equal(field('pdf_language').options.allowOther, false);
 
 	const pattern = new RegExp(field('pdf_language').validation._and[0]._or[1].pdf_language._regex);
 
@@ -138,6 +138,11 @@ test('S29: an existing installation gains the fields once', async () => {
 	const first = plan(templates.fields.filter((field) => !added.includes(field)));
 
 	assert.deepEqual(first.conflicts, []);
-	assert.deepEqual(first.addFields.map((entry) => entry.definition), added);
+	// The Accessibility group is created here, so it and its fields are placed in the declared order.
+	const placed = added.map((field) => field.field === 'pdf_accessibility' || field.group === 'pdf_accessibility'
+		? { ...field, sort: templates.fields.indexOf(field) }
+		: field);
+
+	assert.deepEqual(first.addFields.map((entry) => entry.definition), placed);
 	assert.deepEqual(plan(templates.fields).addFields, []);
 });

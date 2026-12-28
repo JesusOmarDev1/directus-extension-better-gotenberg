@@ -15,7 +15,11 @@ test('S1: the assignment uses the native item dropdown over pdf_templates and th
 	assert.equal(COLLECTION_TEMPLATE_INTERFACE, 'collection-item-dropdown');
 	assert.equal(field.type, 'json');
 	assert.equal(field.interface, COLLECTION_TEMPLATE_INTERFACE);
-	assert.deepEqual(field.options, { selectedCollection: 'pdf_templates', template: '{{name}}' });
+	assert.deepEqual(field.options, {
+		selectedCollection: 'pdf_templates',
+		template: '{{name}}',
+		filter: { _or: [{ archived: { _eq: false } }, { archived: { _null: true } }] },
+	});
 
 	const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 

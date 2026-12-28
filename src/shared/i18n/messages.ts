@@ -58,6 +58,8 @@ const enUS = {
 		'The record {record} has no usable value in "{field}", the PDF password field of this template. Fill it with text or a number and try again; nothing was generated.',
 	'password.merged':
 		'This template protects each record with its own password, and one file cannot have several passwords. Download a ZIP instead; nothing was generated.',
+	'template.password_unreadable':
+		'The fixed PDF password of pdf_templates {id} cannot be decrypted, for example because the Directus SECRET changed. Type it again in "PDF password" and save the template; nothing was generated.',
 	'remote.resource':
 		'The template references a remote resource in {where}. PDF Studio does not load remote resources: send the file with the request and reference it by name, or embed it as a permitted data: image.',
 	'asset.missing':
@@ -257,6 +259,50 @@ const enUS = {
 	'layout.pdf.advanced.state_saving': 'Saving…',
 	'layout.pdf.advanced.state_saved': 'Saved',
 	'layout.pdf.advanced.save_failed': 'PDF Studio could not save the settings. Ask an administrator to check your access, then try again.',
+	'mcp_guide.metadata.name':
+		'PDF Studio MCP guide',
+	'mcp_guide.metadata.description':
+		'How to connect an AI agent to the PDF Studio MCP server.',
+	'mcp_guide.about':
+		'This MCP server gives your agent the template guide, validates templates and previews them. It only reads.',
+	'mcp_guide.saving':
+		"To save templates the agent needs Directus's own MCP server (Settings > AI > Model Context Protocol) or a browser tool such as Playwright.",
+	'mcp_guide.off':
+		'The MCP server is off. Turn on "MCP server" and save.',
+	'mcp_guide.token':
+		'Set the DIRECTUS_URL environment variable to {url} (no trailing slash) and DIRECTUS_TOKEN to a token. For the token, create a dedicated user with read access to your collections (plus create and update on pdf_templates if the agent will save), then generate the Token field in its user profile.',
+	'mcp_guide.copy':
+		'Copy',
+	'mcp_guide.copied':
+		'Copied',
+	'mcp_guide.copy_manually':
+		'Could not copy. The code is selected: copy it manually.',
+	'mcp_guide.docs':
+		'{agent} MCP documentation',
+	'mcp_guide.claude.intro':
+		'Add this to .mcp.json in your project root, with the token in the DIRECTUS_TOKEN environment variable.',
+	'mcp_guide.claude.check':
+		'Restart Claude Code, approve the servers, run /mcp and look for "Connected".',
+	'mcp_guide.cursor.intro':
+		'Add this to .cursor/mcp.json in your project, with the token in the DIRECTUS_TOKEN environment variable.',
+	'mcp_guide.cursor.check':
+		'Restart Cursor, open Customize and check that both servers are on. Errors appear in Output > MCP Logs.',
+	'mcp_guide.vscode.intro':
+		'Add this to .vscode/mcp.json in your workspace, with DIRECTUS_URL set in the environment VS Code runs in. VS Code asks for the token and stores it.',
+	'mcp_guide.vscode.check':
+		'Run "MCP: List Servers" and check that both are running. Use a Local session: Copilot sessions do not forward prompted values.',
+	'mcp_guide.codex.intro':
+		'Add this to ~/.codex/config.toml, replacing ${DIRECTUS_URL} with the address (Codex does not expand it), with the token in the DIRECTUS_TOKEN environment variable.',
+	'mcp_guide.codex.check':
+		'Restart Codex, then run "codex mcp list" or type /mcp to see both servers.',
+	'mcp_guide.pi.intro':
+		'Add this to .pi/mcp.json in your project, replacing ${DIRECTUS_URL} with the address (Pi does not expand it in the URL), with the token in the DIRECTUS_TOKEN environment variable.',
+	'mcp_guide.pi.check':
+		'Start Pi, trust the project, and run /mcp or "pi mcp list" to see both servers connected.',
+	'mcp_guide.opencode.intro':
+		'Add this to opencode.jsonc in your project, with DIRECTUS_URL and DIRECTUS_TOKEN set as environment variables.',
+	'mcp_guide.opencode.check':
+		'Restart OpenCode, then run "opencode mcp list" and look for both servers connected.',
 } as const;
 
 /** One message key; the English catalog decides the set, so a locale cannot invent one. */
@@ -313,6 +359,8 @@ const esMX: Record<MessageKey, string> = {
 		'El registro {record} no tiene un valor utilizable en "{field}", el campo de contraseña de esta plantilla. Llénalo con texto o un número y vuelve a intentarlo; no se generó nada.',
 	'password.merged':
 		'Esta plantilla protege cada registro con su propia contraseña y un solo archivo no puede tener varias contraseñas. Descarga un ZIP; no se generó nada.',
+	'template.password_unreadable':
+		'La contraseña fija del PDF de pdf_templates {id} no se puede descifrar, por ejemplo porque cambió el SECRET de Directus. Escríbela de nuevo en «Contraseña del PDF» y guarda la plantilla; no se generó nada.',
 	'remote.resource':
 		'La plantilla hace referencia a un recurso remoto en {where}. PDF Studio no carga recursos remotos: envía el archivo con la solicitud y referéncialo por nombre, o incrústalo como una imagen data: permitida.',
 	'asset.missing':
@@ -507,6 +555,50 @@ const esMX: Record<MessageKey, string> = {
 	'layout.pdf.advanced.state_saving': 'Guardando…',
 	'layout.pdf.advanced.state_saved': 'Guardado',
 	'layout.pdf.advanced.save_failed': 'PDF Studio no pudo guardar los ajustes. Pide a un administrador que revise tu acceso y vuelve a intentarlo.',
+	'mcp_guide.metadata.name':
+		'Guía MCP de PDF Studio',
+	'mcp_guide.metadata.description':
+		'Cómo conectar un agente de IA al servidor MCP de PDF Studio.',
+	'mcp_guide.about':
+		'Este servidor MCP le da a tu agente la guía de plantillas, las valida y muestra su vista previa. Solo lee.',
+	'mcp_guide.saving':
+		'Para guardar plantillas, el agente necesita el servidor MCP propio de Directus (Settings > AI > Model Context Protocol) o una herramienta de navegador como Playwright.',
+	'mcp_guide.off':
+		'El servidor MCP está apagado. Activa "Servidor MCP" y guarda.',
+	'mcp_guide.token':
+		'Define la variable de entorno DIRECTUS_URL con {url} (sin barra final) y DIRECTUS_TOKEN con un token. Para el token, crea un usuario dedicado con lectura en tus colecciones (más crear y actualizar en pdf_templates si va a guardar) y genera el campo Token en su perfil de usuario.',
+	'mcp_guide.copy':
+		'Copiar',
+	'mcp_guide.copied':
+		'Copiado',
+	'mcp_guide.copy_manually':
+		'No se pudo copiar. El código está seleccionado: cópialo a mano.',
+	'mcp_guide.docs':
+		'Documentación MCP de {agent}',
+	'mcp_guide.claude.intro':
+		'Agrega esto a .mcp.json en la raíz de tu proyecto, con el token en la variable de entorno DIRECTUS_TOKEN.',
+	'mcp_guide.claude.check':
+		'Reinicia Claude Code, aprueba los servidores, ejecuta /mcp y busca "Connected".',
+	'mcp_guide.cursor.intro':
+		'Agrega esto a .cursor/mcp.json en tu proyecto, con el token en la variable de entorno DIRECTUS_TOKEN.',
+	'mcp_guide.cursor.check':
+		'Reinicia Cursor, abre Customize y revisa que ambos servidores estén activos. Los errores aparecen en Output > MCP Logs.',
+	'mcp_guide.vscode.intro':
+		'Agrega esto a .vscode/mcp.json en tu espacio de trabajo, con DIRECTUS_URL definida en el entorno donde corre VS Code. VS Code te pide el token y lo guarda.',
+	'mcp_guide.vscode.check':
+		'Ejecuta "MCP: List Servers" y revisa que ambos estén en ejecución. Usa una sesión Local: las sesiones de Copilot no reenvían los valores solicitados.',
+	'mcp_guide.codex.intro':
+		'Agrega esto a ~/.codex/config.toml, reemplazando ${DIRECTUS_URL} por la dirección (Codex no la expande), con el token en la variable de entorno DIRECTUS_TOKEN.',
+	'mcp_guide.codex.check':
+		'Reinicia Codex y ejecuta "codex mcp list" o escribe /mcp para ver ambos servidores.',
+	'mcp_guide.pi.intro':
+		'Agrega esto a .pi/mcp.json en tu proyecto, reemplazando ${DIRECTUS_URL} por la dirección (Pi no la expande en la URL), con el token en la variable de entorno DIRECTUS_TOKEN.',
+	'mcp_guide.pi.check':
+		'Inicia Pi, confía en el proyecto y ejecuta /mcp o "pi mcp list" para ver ambos servidores conectados.',
+	'mcp_guide.opencode.intro':
+		'Agrega esto a opencode.jsonc en tu proyecto, con DIRECTUS_URL y DIRECTUS_TOKEN definidas como variables de entorno.',
+	'mcp_guide.opencode.check':
+		'Reinicia OpenCode, ejecuta "opencode mcp list" y busca ambos servidores conectados.',
 };
 
 export { enUS, esMX };

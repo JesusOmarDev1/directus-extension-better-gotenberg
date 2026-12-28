@@ -103,7 +103,7 @@ it. The build copies `pdfium.wasm` (5.3 MB) beside the chunk instead of inlining
 [Conventional Commits](https://www.conventionalcommits.org/), in English, one logical change per
 commit: `feat(design): document the preset variables`,
 `fix(endpoint): answer 403 when a selected id is unreadable`. Scopes follow the directory or the
-concern: `render`, `generate`, `endpoint`, `interface`, `layout`, `hook`, `schema`, `i18n`,
+concern: `render`, `generate`, `endpoint`, `interface`, `layout`, `mcp-guide`, `hook`, `schema`, `i18n`,
 `docs`, `test`, `build`, `deps`.
 
 **Never commit, stage, tag or publish unless the caller asked for it.** Leave the working tree for

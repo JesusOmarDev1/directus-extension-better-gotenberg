@@ -33,7 +33,7 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 		async readOne(key, query) {
 			// The one system read of a template: its two administrator-owned settings.
 			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
-				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark,pdf_password';
 			}
 
 			if (fail[`readOne:${this.collection}`]) throw new Error(fail[`readOne:${this.collection}`]);
@@ -427,4 +427,34 @@ test('S2: the accountable port hands the template reads to the requester read', 
 	await createAccountableDataPort(fake.context, fake.accountability).readRecords('invoices', ['a'], reads(['customer.address.city']));
 
 	assert.deepEqual(fake.queries[0].query, { fields: ['*', '*.*', 'customer.address.city'] });
+});
+
+test('T6 S10/L15: list_templates omits archived rows, but an archived template or theme already in use keeps generating', async () => {
+	const tables = {
+		pdf_templates: [
+			{ id: 7, name: 'Invoice', html: '<p>x</p>', pdf_language: 'es-MX', theme: 3 },
+			{ id: 9, name: 'Old', html: '<p>x</p>', pdf_language: null, theme: null, archived: true },
+		],
+		pdf_themes: [
+			{ id: 3, name: 'Professional', css: '' },
+			{ id: 4, name: 'Legacy', css: '', archived: true },
+		],
+		directus_collections: [],
+	};
+	const fake = fakeContext({ tables });
+	const data = createDataPort(fake.context);
+
+	const listing = await data.listTemplates();
+
+	assert.deepEqual(listing.templates.map((entry) => entry.id), [7], 'the archived template is not listed');
+	assert.deepEqual(listing.themes.map((entry) => entry.id), [3], 'the archived theme is not listed');
+
+	// L15: an archived template a collection still has assigned keeps generating.
+	const kept = await data.readTemplateById('9');
+
+	assert.ok(kept, 'an archived template is still readable for generation');
+
+	const theme = await data.readThemeById('4');
+
+	assert.ok(theme, 'an archived theme still in use is still readable');
 });

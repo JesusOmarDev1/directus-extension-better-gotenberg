@@ -109,8 +109,9 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	const template = { ...loaded, language: language.document };
 	const theme = await loadTheme(dependencies.data, template.theme);
 	const { passwordField } = template;
+	const mergedSeveral = ids.length > 1 && request.output === 'merged';
 
-	if (passwordField !== null && ids.length > 1 && request.output === 'merged') throw passwordMergeRefused();
+	if (passwordField !== null && mergedSeveral) throw passwordMergeRefused();
 
 	const renderRecord = createRecordRenderer(template, { watermark: true });
 	const rows = await dependencies.data.readRecords(collection, ids, renderRecord.reads);
@@ -145,7 +146,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		const recordIdentifier = recordId(record, ids[index], index);
 
 		// Read for a preview too: it must not open for someone who cannot read the password.
-		const password = passwordField === null ? null : readPassword(record, passwordField, recordIdentifier);
+		const password = passwordField === null ? template.password : readPassword(record, passwordField, recordIdentifier);
 		const named = withoutField(record, passwordField);
 		// An entry of a ZIP is titled as it would be if downloaded alone.
 		const title = pdfTitle(documentFilename({ prefix, override, record: named, count: 1, contentType: 'application/pdf' }));
@@ -153,7 +154,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		return {
 			label: `record ${recordIdentifier}`,
 			title,
-			password: request.output === 'preview' ? null : password,
+			// The engine cannot merge encrypted parts: a merged file is encrypted as a whole.
+			password: request.output === 'preview' || mergedSeveral ? null : password,
 			...renderRecord(record, recordIdentifier, images, choices),
 		};
 	});
@@ -225,7 +227,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		bytes: converted[index] as Uint8Array,
 	}));
 
-	const guarded = passwordField === null ? {} : { protected: true as const };
+	const guarded = passwordField === null && template.password === null ? {} : { protected: true as const };
 	const first = withoutField(records[0] as RecordRow, passwordField);
 
 	if (files.length === 1) {
@@ -248,7 +250,8 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			baseUrl,
 			timeoutMs,
 			files,
-			stages: JSON.stringify(mergeStages(quality, pdfTitle(filename))),
+			stages: JSON.stringify(mergeStages(quality, pdfTitle(filename), template.password)),
+			secret: template.password !== null,
 			signal: dependencies.signal,
 		}));
 
@@ -257,6 +260,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 			filename,
 			contentType: 'application/pdf',
 			count: files.length,
+			...guarded,
 			...warned,
 		};
 	}
@@ -297,10 +301,14 @@ function recordStages(
 /**
  * The stages over the merged file, starting with the merge itself. The quality stages
  * run again on purpose: after a merge, `optimize` still deduplicates what the separate
- * documents repeat. The pages already carry their watermark.
+ * documents repeat. The pages already carry their watermark. A fixed password encrypts last.
  */
-function mergeStages(quality: readonly EngineStage[], title: string): EngineStage[] {
-	return [{ op: 'merge' }, ...quality, { op: 'set-metadata', title }];
+function mergeStages(quality: readonly EngineStage[], title: string, password: string | null): EngineStage[] {
+	const stages: EngineStage[] = [{ op: 'merge' }, ...quality, { op: 'set-metadata', title }];
+
+	if (password !== null) stages.push({ op: 'encrypt', userPassword: password });
+
+	return stages;
 }
 
 /**

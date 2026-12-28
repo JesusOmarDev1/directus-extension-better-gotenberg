@@ -23,8 +23,8 @@ import type { DataPort, RecordRow, SettingsRow } from './types.ts';
  *   denial into a 500). The lookup is therefore read as system like `pdf_settings`,
  *   and it returns the assigned template id alone: no other collection metadata is
  *   read into a response, a diagnostic or a log line.
- * - A template's `pdf_password_field` and `pdf_watermark` (S4) are read as system by
- *   `readTemplateById`, only after the requester has read that template, so a role's
+ * - A template's `pdf_password_field`, `pdf_watermark` and `pdf_password` (S4, S8) are read
+ *   as system by `readTemplateById`, only after the requester has read that template, so a role's
  *   field permissions cannot drop protection or watermark.
  * - Everything else stays with the requester: records, templates, themes, the
  *   template logo and image files and the related items reached through `*.*` are read with the

@@ -76,7 +76,16 @@ vulnerability; a report that asks for a different design is a feature request.
   record id that comes back empty is `403`, a field the requester cannot read fails the generation
   instead of rendering as empty, and a template logo is read through Directus `AssetsService` with
   the request accountability (never a null/system fallback or an HTTP `/assets` request).
-- **PDF passwords come from the record.** `pdf_templates.pdf_password_field` names a field read
+- **A fixed PDF password is stored encrypted.** `pdf_templates.pdf_password` uses Directus's
+  reversible `encrypt` special, keyed by the instance `SECRET`. API reads answer `**********`;
+  only the system read made for generation, after the requester has read the template, gets the
+  plain text. It goes only into the `encrypt` stage sent to `pdf_settings.gotenberg_url`, never
+  into a log, diagnostic, filename, title, header, HTML preview, draft or MCP answer. A stored
+  value that cannot be decrypted refuses every output. After a `SECRET` change, type the
+  password again. A hash cannot replace it: a hash is one-way and cannot encrypt a PDF. Whoever
+  has the database and the `SECRET` can recover it.
+- **Per-record PDF passwords come from the record, and win over the fixed one.**
+  `pdf_templates.pdf_password_field` names a field read
   with the requester's accountability; an unreadable or empty value fails closed. The value is
   sent only in the `encrypt` stage, the last one, to `pdf_settings.gotenberg_url` (keep that link
   private, because it is plain HTTP by default). It is not stored, cached, logged, or put in a
@@ -104,7 +113,7 @@ vulnerability; a report that asks for a different design is a feature request.
   folders in `directus_folders`; every deliverable is built in memory and returned in the
   response. There is no Flow operation to configure or grant.
 - **System reads are limited to these places:** `pdf_settings`, the assigned template identifier,
-  and the template's `pdf_password_field` and `pdf_watermark` after the requester has read that
+  and the template's `pdf_password_field`, `pdf_password` and `pdf_watermark` after the requester has read that
   template (configuration only), the schema-initialization pass, and the theme-deletion guard's check of
   `pdf_templates` — the last one on purpose, so refusing a delete does not depend on the caller's
   grants. None of them reads user content into a response.

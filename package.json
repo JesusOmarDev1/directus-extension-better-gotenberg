@@ -39,6 +39,11 @@
 				"type": "layout",
 				"name": "pdf-sidebar",
 				"source": "src/layout/index.ts"
+			},
+			{
+				"type": "interface",
+				"name": "pdf-studio-mcp-guide",
+				"source": "src/mcp-guide/index.ts"
 			}
 		],
 		"host": "^12.2.0"

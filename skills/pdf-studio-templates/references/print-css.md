@@ -9,17 +9,18 @@
 | `css` | Template CSS; no markers |
 | `header_html`, `footer_html` | Optional, same syntax |
 | `pdf_watermark` | One line of text, gray diagonal on every page; empty = none |
+| `pdf_password` | Fixed password for every PDF of the template; masked and stored encrypted. The user types it in Studio: never ask for it or print it |
 | `pdf_password_field` | Name of a record field (not a path, not the password) whose text or number value opens that record's PDF |
 | `theme` | Id in `pdf_themes`; required to render |
 | `logo` | Id of a PNG or JPEG in Directus Files, at most 512 KiB; then place `{{logo}}` |
 | `pdf_tagged` | Tagged PDF for screen readers |
 | `pdf_bookmarks` | Outline from `h1`–`h6`; implies tagging |
-| `pdf_language` | Tag such as `es-MX` or `en-US`, or empty; the default language of the document and format helpers (`?lang=` overrides it) |
-| `pdf_timezone` | IANA zone such as `America/Mexico_City` for timestamps in `date`/`datetime`; empty = UTC |
+| `pdf_language` | `es-MX` or `en-US` (default `en-US`); the default language of the document and format helpers (`?lang=` overrides it) |
+| `pdf_timezone` | IANA zone such as `America/Mexico_City` for timestamps in `date`/`datetime`; default `UTC` |
 
 Use real headings, `thead`/`th` and `lang`-appropriate text for accessibility. Tagging is not a PDF/UA certification.
 
-With a password field, the value must be non-blank text or a number; single PDFs and ZIP entries are encrypted, the Studio preview is not, and a merged PDF of several records is refused. A template that prints the field prints the password.
+With a password field, the value must be non-blank text or a number; single PDFs and ZIP entries are encrypted, the Studio preview is not, and a merged PDF of several records is refused. A template that prints the field prints the password. When both are set the record field wins; with only `pdf_password`, a merged PDF is encrypted with it.
 
 The PDF's title is the download filename without `.pdf`; no template field sets it.
 

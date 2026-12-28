@@ -27,7 +27,7 @@ read-only without clearing the saved assignment.
   assignment, or an assigned template that is missing or unreadable for the requester answers one
   uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message, so the assignment state is not
   disclosed before the assigned template is authorized. The server reads the assignment and
-  `pdf_settings` as instance configuration, and the template's `pdf_password_field` and
+  `pdf_settings` as instance configuration, and the template's `pdf_password_field`, `pdf_password` and
   `pdf_watermark` after the caller has read that template; the caller's permissions still decide which records,
   templates and themes are readable.
 
@@ -64,21 +64,21 @@ template's `pdf_language` (`en-US` when empty) and convert `timestamp` values to
 
 | Field | Effect |
 | --- | --- |
-| `pdf_timezone` | IANA name such as `America/Mexico_City`; the dropdown also accepts other names. Empty means UTC. `date` and `dateTime` values never shift. |
+| `pdf_timezone` | IANA name such as `America/Mexico_City`; the dropdown also accepts other names. New templates default to `UTC`; a row with no value also uses UTC. `date` and `dateTime` values never shift. |
 
 An invalid stored zone fails with `PDF_STUDIO_TEMPLATE_INVALID` (500) before any record is read.
-Existing installations gain the field at the next start; no data changes.
+Existing installations gain the field and its default at the next start; stored rows are not rewritten.
 
 ## Accessible PDF (per template)
 
-The **Accessibility** group of a template is off and empty by default and then adds nothing to
-the engine request.
+The **Accessibility** options of a template are off by default and then add nothing to the
+engine request.
 
 | Field | Effect |
 | --- | --- |
 | `pdf_tagged` | Sends `nativeTaggedPdf=true`: headings, lists and tables are tagged for screen readers. |
 | `pdf_bookmarks` | Sends `nativeBookmarks=true`: an outline built from `h1`–`h6`. Implies tagging. |
-| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers; a `?lang=` request overrides both. A language tag such as `es-MX`, or empty. |
+| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers; a `?lang=` request overrides both. The dropdown offers only `es-MX` and `en-US` (no other value and no empty one, unless an administrator customized its choices); new templates default to `en-US`. A row with no value uses `en-US`, and another tag already stored (for example `pt-BR`) keeps working. |
 
 - The language is stored in the PDF only when the PDF is tagged. A tagged PDF with no language
   says `en-US`.
@@ -96,7 +96,24 @@ filename.
 | Field | Effect |
 | --- | --- |
 | `pdf_watermark` | Text drawn diagonally, gray and translucent, over every page. It takes the [template markers](template-syntax.md#watermark). Empty, or blank after rendering, means no watermark. |
-| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means no password. |
+| `pdf_password` | A fixed password that opens every PDF of the template. Studio masks it, Directus stores it encrypted with its `SECRET`, and every API read answers `**********`. Empty means none. |
+| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means none. |
+
+With neither, the PDF is not protected. **When both are set, the record field wins**: the fixed
+password is ignored, also when the record field is empty or unreadable.
+
+With a fixed password:
+
+- A single PDF, each ZIP entry and a merged PDF are encrypted with it. The ZIP itself is not.
+- It is stored reversibly on purpose: a hash (Directus's `hash` field type) is one-way, so it
+  could not be used to encrypt a PDF.
+- If Directus's `SECRET` changes, the stored password cannot be decrypted. Every output is then
+  refused with `PDF_STUDIO_TEMPLATE_INVALID` (500) until you type the password again and save.
+  An unprotected PDF is never produced instead.
+- The column is `text`, so any length can be stored. PDF readers use at most the first 127 bytes
+  of a password.
+- The Studio preview works as described below. Anyone allowed to edit the template can replace
+  the password, but nobody can read it back through the API.
 
 With a password field:
 
@@ -150,6 +167,11 @@ both saved with the native **Save** button in the collection configuration:
 
 One row. Generation reads it as system, so no role needs a permission on it. It is read on
 every run: a changed value applies to the next generation, with no restart.
+
+The form is grouped into **Connection** (`gotenberg_url`, `timeout_seconds`), **Downloads**
+(`filename_prefix`, `batch_size`), **PDF output** (`color_mode`, `optimize`, `optimize_passes`) and
+**AI agents (MCP)** (`mcp_enabled` and a [setup guide](usage.md#mcp-server) with the configuration to
+copy for each agent).
 
 Installation seeds the row only when `pdf_settings` has no row (a fresh collection or an
 existing empty one). A collection that already holds a row is never replaced or re-seeded, so

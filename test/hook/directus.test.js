@@ -378,7 +378,8 @@ test('S1: creating pdf_templates.logo sends the native Directus 12.2 file-image 
 			readonly: false,
 			required: false,
 			searchable: false,
-			width: 'full',
+			width: 'half',
+			group: 'group_general',
 		},
 	});
 });
@@ -731,4 +732,121 @@ test('S9: the pdf_settings seed carries a fixed key, so a racing second insert c
 	await port.seedItems('pdf_themes', [{ name: 'A' }]);
 
 	assert.deepEqual(created, [['pdf_settings', [{ id: 1, batch_size: 10 }]], ['pdf_themes', [{ name: 'A' }]]]);
+});
+
+test('T6 S10: a collection patch writes the native archive settings into the collection meta', async () => {
+	const updates = [];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: {
+			CollectionsService: class {
+				async updateOne(collection, payload) { updates.push({ collection, payload }); }
+			},
+		},
+		logger: { info() {}, error() {} },
+	});
+
+	await port.updateCollection({ collection: 'pdf_templates', archive: { archiveField: 'archived', archiveValue: 'true', unarchiveValue: 'false', archiveAppFilter: true } });
+
+	assert.deepEqual(updates[0].payload.meta, {
+		archive_field: 'archived',
+		archive_value: 'true',
+		unarchive_value: 'false',
+		archive_app_filter: true,
+	});
+});
+
+test('T6 S11: a default patch writes schema.default_value and nothing else on the column', async () => {
+	const updates = [];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: {
+			FieldsService: class {
+				async updateField(collection, payload) { updates.push({ collection, payload }); }
+			},
+		},
+		logger: { info() {}, error() {} },
+	});
+
+	await port.updateField({ collection: 'pdf_templates', definition: { field: 'pdf_timezone', type: 'string', interface: 'select-dropdown', defaultValue: 'UTC' }, schema: true });
+
+	assert.deepEqual(updates[0].payload.schema, { default_value: 'UTC' }, 'unspecified nullable/unique/indexed are not reset');
+});
+
+test('T6 S10/S11: the snapshot reads archive settings and column defaults back', async () => {
+	const context = {
+		database: {},
+		async getSchema() {
+			return { collections: { pdf_templates: { primary: 'id', singleton: false } }, relations: [] };
+		},
+		services: {
+			FieldsService: class {
+				async readAll() {
+					return [{ field: 'pdf_timezone', type: 'string', meta: { interface: 'select-dropdown', special: [], options: null }, schema: { is_nullable: true, is_unique: false, is_indexed: false, default_value: 'America/Mexico_City' } }];
+				}
+			},
+			CollectionsService: class {
+				async readByQuery() {
+					return [{ collection: 'pdf_templates', meta: { archive_field: 'status', archive_value: 'retired', unarchive_value: 'active', archive_app_filter: false } }];
+				}
+			},
+			ItemsService: class {
+				async readByQuery() { return [{ id: 1 }]; }
+			},
+		},
+		logger: { info() {}, error() {} },
+	};
+	const snapshot = await createDirectusPort(context).readSnapshot(PDF_STUDIO_SCHEMA.filter((entry) => entry.collection === 'pdf_templates'));
+	const collection = snapshot.collections.pdf_templates;
+
+	assert.equal(collection.archiveField, 'status');
+	assert.equal(collection.archiveValue, 'retired');
+	assert.equal(collection.unarchiveValue, 'active');
+	assert.equal(collection.archiveAppFilter, false);
+	assert.equal(collection.fields.pdf_timezone.defaultValue, 'America/Mexico_City');
+});
+
+test('T6 S10: creating an owned collection sends its archive settings', async () => {
+	const created = [];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: { CollectionsService: class { async createOne(payload) { created.push(payload); } } },
+		logger: { info() {}, error() {} },
+	});
+
+	await port.createCollection(PDF_STUDIO_SCHEMA.find((entry) => entry.collection === 'pdf_themes'));
+
+	const { archive_field, archive_value, unarchive_value, archive_app_filter } = created[0].meta;
+
+	assert.deepEqual({ archive_field, archive_value, unarchive_value, archive_app_filter }, {
+		archive_field: 'archived',
+		archive_value: 'true',
+		unarchive_value: 'false',
+		archive_app_filter: true,
+	});
+});
+
+test('T7 S8: the shipped password field note is reworded once; an administrator wording is kept', async () => {
+	const key = 'pdf_studio.field.templates.pdf_password_field.note';
+	const rows = [
+		{ id: 1, key, language: 'es-MX', value: 'Nombre del campo del registro cuyo valor abre su PDF, por ejemplo rfc. Vacío significa sin contraseña. No escribas aquí la contraseña.' },
+		{ id: 2, key, language: 'en-US', value: 'My own wording' },
+	];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: { ItemsService: class {
+			async readByQuery() { return rows; }
+			async updateOne(id, patch) { Object.assign(rows.find((row) => row.id === id), patch); }
+			async createMany() {}
+		} },
+		logger: { info() {}, error() {} },
+	});
+
+	assert.equal(await port.ensureTranslations(TRANSLATION_STRINGS), 1);
+	assert.match(rows[0].value, /campo del registro manda/);
+	assert.equal(rows[1].value, 'My own wording');
 });

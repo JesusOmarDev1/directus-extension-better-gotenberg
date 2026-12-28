@@ -158,6 +158,8 @@ export type MergeInput = {
 	 * stages. Absent keeps the merge-only list, which is what the bundle always sent.
 	 */
 	stages?: string | null;
+	/** The stages carry a password, so nothing the engine or transport says is quoted (S8). */
+	secret?: boolean;
 	/** Cancels the in-flight merge when the caller disconnects. */
 	signal?: AbortSignal;
 };
@@ -184,6 +186,7 @@ export async function mergePdfs(input: MergeInput): Promise<Uint8Array> {
 		timeoutMs: input.timeoutMs,
 		label: 'the merge',
 		signal: input.signal,
+		secret: input.secret,
 		tooLarge: () => batchTooLargeMerged(),
 	});
 }

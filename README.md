@@ -21,7 +21,7 @@ checks, same diagnostics.
 - One PDF, a merged PDF or a ZIP from the records of any collection, from Studio or the HTTP endpoint.
 - HTML templates with field markers, conditionals, loops, calculations and totals; editable themes; header, footer and logo.
 - PDF metadata title, and optionally tags, bookmarks and a language for accessibility.
-- A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
+- A per-template [watermark, and a password that is fixed (stored encrypted) or taken from each record](docs/usage.md#watermark-and-password).
 - Color conversion and lossless optimization.
 - Preview in Studio; messages in English and Spanish.
 - An optional, read-only [MCP server](#mcp-server) for AI assistants that write templates.
@@ -42,6 +42,7 @@ checks, same diagnostics.
 | `preview` | endpoint | Mounted at `/pdf-studio`: `GET /preview/:collection/:id` returns HTML for one record, `GET /document/:collection/:id` returns one PDF, `GET /document/:collection?id=…` returns one PDF or a batch ZIP, and `output=merged` returns one merged PDF; `GET /languages/:collection` lists the languages of the Studio selector; `POST /mcp` is the [MCP server](#mcp-server); `?template=<id>` only restates the collection's assigned template. Nothing is persisted. |
 | `initialize` | hook | Creates the three collections on startup, adds the collection configuration metadata (the PDF Studio toggle and the template assignment), gates readiness and guards referenced themes from deletion. |
 | `pdf-studio-actions` | interface | Optional alias presentation field with authenticated record preview (PDF.js continuous scroll with selectable text, text search, thumbnail rail and floating dock) and PDF download actions; the template comes from the collection configuration. |
+| `pdf-studio-mcp-guide` | interface | Setup guide in PDF Studio Settings: the MCP configuration to copy for each AI agent. |
 | `pdf-sidebar` | layout | Adds the PDF section to the native collection sidebar: merged-PDF and ZIP downloads for selected records using the collection's assigned template. |
 
 ## Collections
@@ -50,7 +51,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_password`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, `mcp_enabled`, plus hidden audit fields |
 

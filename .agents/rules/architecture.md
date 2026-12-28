@@ -70,7 +70,7 @@ configuration, never a fallback for an unreadable user template.
 ## Entries — thin adapters only
 
 `src/endpoint/` and `src/hook/` are the bundle's API entries, and `src/interface/` and
-`src/layout/` are its app entries. Each is an adapter between the
+`src/layout/` are its app entries, together with `src/mcp-guide/`. Each is an adapter between the
 host signal and the shared code.
 
 - **No business logic in an entry.** An entry parses the host's input shape, builds ports from

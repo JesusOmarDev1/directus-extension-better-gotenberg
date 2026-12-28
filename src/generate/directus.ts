@@ -13,8 +13,8 @@ import type { DataPort, FieldInfo, ImageSize, LogoAsset, RecordRow, SettingsRow,
  * system context.
  *
  * Two reads go through the collection services as system configuration: the
- * template's `pdf_password_field` and `pdf_watermark` (after the requester has read
- * the template itself), so a role's field permissions can never silently drop
+ * template's `pdf_password_field`, `pdf_watermark` and `pdf_password` (after the requester
+ * has read the template itself), so a role's field permissions can never silently drop
  * protection or watermark, and the collection's template assignment key (`directus_collections.meta.pdf_studio_template_ref`, read through
  * `readCollectionTemplate`). The assignment is read as system because
  * `directus_collections` is only granted to app-access roles, so an API-only caller
@@ -213,10 +213,12 @@ export function createDataPort(context: DataContext): DataPort {
 				readAll('directus_collections'),
 			]);
 			const named = (themes ?? []).map((row) => ({ id: row.id as number, name: text(row.name) }));
+			// Archived rows leave the lists only: reading one by id still works (L15).
+			const archived = new Set((themes ?? []).filter((row) => row.archived === true).map((row) => row.id));
 			const assigned = collections?.map((row) => ({ name: String(row.collection), template: collectionTemplateId(row) }));
 
 			return {
-				templates: (templates ?? []).map((row) => {
+				templates: (templates ?? []).filter((row) => row.archived !== true).map((row) => {
 					const theme = row.theme as number | null | undefined;
 
 					return {
@@ -231,7 +233,7 @@ export function createDataPort(context: DataContext): DataPort {
 						}),
 					};
 				}),
-				themes: named,
+				themes: named.filter(({ id }) => !archived.has(id)),
 			};
 		},
 
@@ -262,14 +264,31 @@ export function createDataPort(context: DataContext): DataPort {
 
 				if (row === null || row === undefined) return null;
 
-				// System-scoped on purpose: two administrator-owned settings of that template.
-				const configuration = await new services.ItemsService(TEMPLATES, {
+				// System-scoped on purpose: three administrator-owned settings of that template.
+				// Only this scope gets the plain text of the encrypted `pdf_password`.
+				const system = new services.ItemsService(TEMPLATES, {
 					knex: context.database,
 					accountability: null,
 					schema: await schema(),
-				}).readOne(id, { fields: ['pdf_password_field', 'pdf_watermark'] });
+				});
+				const configuration = (await system.readOne(id, {
+					fields: ['pdf_password_field', 'pdf_watermark', 'pdf_password'],
+				})) as Record<string, unknown>;
+				const password = configuration.pdf_password;
+				// Directus answers `null` both for no password and for one it cannot decrypt, so the
+				// column itself is asked. With a record field the fixed password is never used.
+				const unreadable = password === null
+					&& !text(configuration.pdf_password_field)?.trim()
+					&& (await system.readByQuery({
+						filter: { _and: [{ id: { _eq: id } }, { pdf_password: { _nnull: true } }] },
+						fields: ['id'],
+						limit: 1,
+					})).length > 0;
 
-				return toTemplate({ ...(row as object), ...(configuration as object) });
+				// The requester's row holds the mask at most: it never supplies the password.
+				const template = toTemplate({ ...(row as object), ...configuration, pdf_password: password ?? null });
+
+				return template && { ...template, ...(unreadable && { pdf_password_unreadable: true as const }) };
 			} catch {
 				return null;
 			}
@@ -706,6 +725,7 @@ function toTemplate(row: unknown): TemplateRow | null {
 		pdf_timezone: text(record.pdf_timezone),
 		pdf_watermark: text(record.pdf_watermark),
 		pdf_password_field: text(record.pdf_password_field),
+		pdf_password: text(record.pdf_password),
 	};
 }
 

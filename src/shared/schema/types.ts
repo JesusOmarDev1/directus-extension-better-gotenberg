@@ -32,6 +32,8 @@ export type FieldSnapshot = {
 	type: string;
 	interface: string | null;
 	special: readonly string[];
+	/** The column default the host reports; `null` when none is stored. */
+	defaultValue?: unknown;
 	options?: Record<string, unknown> | null;
 	note?: string | null;
 	translations?: readonly FieldTranslation[] | null;
@@ -49,6 +51,8 @@ export type FieldSnapshot = {
 	width?: string | null;
 	/** Directus field order; `null` when the host reported none. */
 	sort?: number | null;
+	/** The group field holding this one; `null` or absent when it sits at the top level. */
+	group?: string | null;
 };
 
 /** One existing collection, as far as the decision depends on it. */
@@ -60,6 +64,11 @@ export type CollectionSnapshot = {
 	note?: string | null;
 	translations?: readonly CollectionTranslation[] | null;
 	sortField?: string | null;
+	/** The native archive configuration the host reports; `null` when unset. */
+	archiveField?: string | null;
+	archiveValue?: string | null;
+	unarchiveValue?: string | null;
+	archiveAppFilter?: boolean | null;
 };
 
 export type RelationSnapshot = {
@@ -88,6 +97,10 @@ export type DesiredField = {
 	validationMessage?: string | null;
 	/** A rule an earlier release seeded; a field still holding exactly it takes the new one. */
 	retiredValidation?: Record<string, unknown>;
+	/** A choice list an earlier release shipped; a field still holding exactly it takes the new choices wholesale. */
+	retiredChoices?: readonly unknown[];
+	/** Labels an earlier release shipped; a label still holding exactly one takes the new one. */
+	retiredTranslations?: readonly FieldTranslation[];
 	options?: Record<string, unknown>;
 	special?: readonly string[];
 	/** Seeded note for a new field; an existing field keeps the operator's note. */
@@ -104,8 +117,13 @@ export type DesiredField = {
 	primaryKey?: boolean;
 	autoIncrement?: boolean;
 	defaultValue?: unknown;
+	/** The default an earlier release shipped; only a column still holding it takes `defaultValue`. */
+	retiredDefault?: unknown;
 	width?: string | null;
-	/** The group field this one is created inside; an existing field stays where the operator put it. */
+	/**
+	 * The group field this one is created inside. An existing field stays where the operator put
+	 * it, except when that group is created for the first time and the field has no group.
+	 */
 	group?: string;
 	/** Explicit Directus field order, used to place managed fields deterministically. */
 	sort?: number;
@@ -131,6 +149,16 @@ export type ThemeSeed = {
 	css: string;
 };
 
+/** The native archive configuration a collection is managed with. */
+export type DesiredArchive = {
+	/** The boolean column the archive action writes. */
+	field: string;
+	/** Stored as Directus does: strings the app converts for a boolean field. */
+	value: string;
+	unarchiveValue: string;
+	appFilter: boolean;
+};
+
 export type DesiredCollection = {
 	collection: string;
 	/**
@@ -146,6 +174,8 @@ export type DesiredCollection = {
 	fields: readonly DesiredField[];
 	relations?: readonly DesiredRelation[];
 	seeds?: readonly SeedRow[];
+	/** Native archive settings the collection is configured with on creation and adoption. */
+	archive?: DesiredArchive;
 };
 
 export type DesiredSchema = readonly DesiredCollection[];
@@ -176,6 +206,8 @@ export type CollectionUpdate = {
 	note?: string;
 	translations?: readonly CollectionTranslation[];
 	sortField?: string;
+	/** The native archive settings to write; absent when the host already has its own. */
+	archive?: { archiveField: string; archiveValue: string; unarchiveValue: string; archiveAppFilter: boolean };
 };
 
 export type TranslationSeed = {

@@ -9,15 +9,19 @@ const USER = { user: 'u1', role: 'editor', admin: false };
 const ORIGIN = 'https://cms.example.com';
 
 /** A host that records every read with the accountability it was made with. */
-function fakeHost({ enabled = true, forbidden = [], failing = [] } = {}) {
+function fakeHost({ enabled = true, forbidden = [], failing = [], archived = false } = {}) {
 	const reads = [];
 	const rows = {
 		pdf_settings: [{ gotenberg_url: 'http://gotenberg:3000', mcp_enabled: enabled }],
 		pdf_templates: [
 			{ id: 7, name: 'Invoice', pdf_language: 'es-MX', theme: 3, html: '<p>secret</p>' },
 			{ id: 8, name: 'Draft', pdf_language: null, theme: null },
+			...(archived ? [{ id: 9, name: 'Old', pdf_language: null, theme: null, archived: true }] : []),
 		],
-		pdf_themes: [{ id: 3, name: 'Professional', css: 'body{}' }],
+		pdf_themes: [
+			{ id: 3, name: 'Professional', css: 'body{}' },
+			...(archived ? [{ id: 4, name: 'Legacy', css: '', archived: true }] : []),
+		],
 		directus_collections: [
 			{ collection: 'invoices', pdf_studio_template_ref: { key: 7, collection: 'pdf_templates' } },
 			{ collection: 'notes', pdf_studio_template_ref: null },
@@ -281,6 +285,16 @@ test('S9: unreadable templates or themes are absent, and collections are omitted
 	const none = await send(fakeHost({ forbidden: ['pdf_templates', 'pdf_themes', 'directus_collections'] }), { body: call });
 
 	assert.deepEqual(JSON.parse(none.json.result.content[0].text), { templates: [], themes: [] });
+});
+
+test('T6 S10: list_templates omits archived templates and themes', async () => {
+	const host = fakeHost({ archived: true });
+	const answer = await send(host, { body: call });
+	const list = JSON.parse(answer.json.result.content[0].text);
+
+	assert.notEqual(answer.json.result.isError, true);
+	assert.deepEqual(list.templates.map((entry) => entry.id), [7, 8], 'the archived template is not listed');
+	assert.deepEqual(list.themes.map((entry) => entry.id), [3], 'the archived theme is not listed');
 });
 
 test('S4: an unexpected failure is a tool error with a code and no detail', async () => {

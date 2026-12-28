@@ -127,10 +127,21 @@ nothing when it finds a conflict.
 
 | Collection | Contents |
 | --- | --- |
-| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), `pdf_timezone`, and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language` |
+| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_password` (encrypted), `theme` (to `pdf_themes`), `logo` (to `directus_files`), `pdf_timezone`, and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, plus `archived` |
 | `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
 | `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer, MCP switch (`mcp_enabled`) |
 | `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template_ref` (the older `pdf_studio_template` column, where present, stays hidden) |
+
+The owned collections group their form fields in `group-detail` sections, each opening with a
+`presentation-notice`. A host that lacks a group gets it at startup, and that run moves the
+group's fields into it, only those with no group (and sets the declared width where the width was
+the default). Once the group exists, nothing is moved again. Deleting a group field brings it back
+at the next start, with the fields it left ungrouped.
+
+`pdf_templates` and `pdf_themes` use `archived` as their native archive field (values `true` /
+`false`, app filter on); an installed host gets these settings only while the collection has no
+archive field. A shipped default, choice list or missing placeholder or selector filter is
+updated at startup; a customized one is kept.
 
 The three owned collections also get `id`, audit and `sort` fields. Field labels and notes are
 seeded in `directus_translations` for `es-MX` and `en-US`.
