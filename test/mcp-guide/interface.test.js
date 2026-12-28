@@ -40,6 +40,15 @@ test('S3: the guide warns while mcp_enabled is off in the form and builds URLs f
 	assert.doesNotMatch(component, /useApi|useStores|localStorage|document\.cookie/, 'no real token is ever read');
 });
 
+test('S7: each tab shows its logo as decoration and every tab stays reachable', async () => {
+	const component = await read('src/mcp-guide/guide.vue');
+
+	assert.match(component, /<v-tab [^>]*>\s*<span[^>]*class="mcp-logo"[^>]*aria-hidden="true"[^>]*\/>\s*\{\{ agent\.label \}\}/);
+	assert.match(component, /background-color: currentColor/);
+	assert.match(component, /:deep\(\.v-tabs\) \{[^}]*flex-wrap: wrap/);
+	assert.match(component, /ui\('mcp_guide\.token', \{ url: base \}\)/);
+});
+
 test('S3: copying is announced and falls back to selecting the code', async () => {
 	const component = await read('src/mcp-guide/guide.vue');
 
@@ -60,11 +69,16 @@ test('S3: every MCP guide message exists and is translated in both locales', asy
 
 	const source = (await read('src/mcp-guide/guide.vue')) + (await read('src/mcp-guide/index.ts'));
 	for (const [, key] of source.matchAll(/'(mcp_guide\.[a-z_.]+)'/g)) assert.ok(key in enUS, key);
-	for (const agent of ['claude', 'cursor', 'vscode', 'codex']) {
+	for (const agent of ['claude', 'cursor', 'vscode', 'codex', 'pi', 'opencode']) {
 		for (const part of ['intro', 'check']) assert.ok(`mcp_guide.${agent}.${part}` in enUS, `${agent}.${part}`);
 	}
 
 	for (const locale of ['en-US', 'es-MX']) {
+		const token = t(locale, 'mcp_guide.token', { url: 'https://example.test/directus' });
+		assert.match(token, /DIRECTUS_URL.+https:\/\/example\.test\/directus/);
+		assert.match(token, /DIRECTUS_TOKEN/);
+		for (const agent of ['codex', 'pi']) assert.ok(t(locale, `mcp_guide.${agent}.intro`).includes('${DIRECTUS_URL}'), agent);
+
 		assert.match(t(locale, 'mcp_guide.about'), /MCP/);
 		assert.match(t(locale, 'mcp_guide.saving'), /Settings > AI > Model Context Protocol|Ajustes > IA > Model Context Protocol/);
 		assert.match(t(locale, 'mcp_guide.saving'), /Playwright/);

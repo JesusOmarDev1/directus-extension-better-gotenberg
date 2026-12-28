@@ -7,10 +7,13 @@
 			</div>
 		</v-notice>
 		<v-notice v-if="off" type="warning">{{ ui('mcp_guide.off') }}</v-notice>
-		<p>{{ ui('mcp_guide.token') }}</p>
+		<p>{{ ui('mcp_guide.token', { url: base }) }}</p>
 
 		<v-tabs v-model="tab">
-			<v-tab v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.label }}</v-tab>
+			<v-tab v-for="agent in agents" :key="agent.id" :value="agent.id">
+				<span class="mcp-logo" :class="{ 'mcp-logo-mono': agent.mono }" :style="{ '--mcp-logo': agent.image }" aria-hidden="true" />
+				{{ agent.label }}
+			</v-tab>
 		</v-tabs>
 		<v-tabs-items v-model="tab">
 			<v-tab-item v-for="agent in agents" :key="agent.id" :value="agent.id">
@@ -40,6 +43,7 @@ import { computed, defineComponent, inject, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { AGENTS, agentConfig, studioBaseUrl } from './config.ts';
 import type { AgentId } from './config.ts';
+import { LOGOS } from './logos.ts';
 import { resolveLocale, t } from '../shared/i18n/index.ts';
 import type { MessageKey, MessageParams } from '../shared/i18n/index.ts';
 
@@ -54,7 +58,12 @@ export default defineComponent({
 		const off = computed(() => values.value.mcp_enabled !== true);
 
 		const base = studioBaseUrl(window.location.href);
-		const agents = AGENTS.map((agent) => ({ ...agent, ...agentConfig(agent.id, base) }));
+		const agents = AGENTS.map((agent) => ({
+			...agent,
+			...agentConfig(agent.id),
+			mono: LOGOS[agent.id].mono,
+			image: `url("data:image/svg+xml,${encodeURIComponent(LOGOS[agent.id].svg)}")`,
+		}));
 
 		const tab = ref<AgentId[]>(['claude']);
 		const copied = ref<AgentId | null>(null);
@@ -88,7 +97,7 @@ export default defineComponent({
 			}
 		}
 
-		return { ui, off, agents, tab, copied, manual, status, copy };
+		return { ui, off, base, agents, tab, copied, manual, status, copy };
 	},
 });
 </script>
@@ -96,6 +105,11 @@ export default defineComponent({
 <style scoped>
 .mcp-guide, .mcp-agent { display: flex; flex-direction: column; gap: 0.75rem; min-inline-size: 0; }
 .mcp-agent { padding-block-start: 0.75rem; }
+/* Six tabs do not fit a phone in one row. */
+.mcp-guide :deep(.v-tabs) { display: flex; flex-wrap: wrap; }
+.mcp-guide :deep(.v-tab) { white-space: nowrap; }
+.mcp-logo { flex: none; inline-size: 1rem; block-size: 1rem; margin-inline-end: 0.375rem; background: var(--mcp-logo) center / contain no-repeat; }
+.mcp-logo-mono { background: none; background-color: currentColor; mask: var(--mcp-logo) center / contain no-repeat; }
 .mcp-guide p { margin: 0; }
 .mcp-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .mcp-file strong { font-family: var(--theme--fonts--monospace--font-family, monospace); overflow-wrap: anywhere; }

@@ -268,7 +268,7 @@ const enUS = {
 	'mcp_guide.off':
 		'The MCP server is off. Turn on "MCP server" and save.',
 	'mcp_guide.token':
-		'Token: create a dedicated user with read access to your collections (plus create and update on pdf_templates if the agent will save), then generate the Token field in its user profile.',
+		'Set the DIRECTUS_URL environment variable to {url} (no trailing slash) and DIRECTUS_TOKEN to a token. For the token, create a dedicated user with read access to your collections (plus create and update on pdf_templates if the agent will save), then generate the Token field in its user profile.',
 	'mcp_guide.copy':
 		'Copy',
 	'mcp_guide.copied':
@@ -286,13 +286,21 @@ const enUS = {
 	'mcp_guide.cursor.check':
 		'Restart Cursor, open Customize and check that both servers are on. Errors appear in Output > MCP Logs.',
 	'mcp_guide.vscode.intro':
-		'Add this to .vscode/mcp.json in your workspace. VS Code asks for the token and stores it.',
+		'Add this to .vscode/mcp.json in your workspace, with DIRECTUS_URL set in the environment VS Code runs in. VS Code asks for the token and stores it.',
 	'mcp_guide.vscode.check':
 		'Run "MCP: List Servers" and check that both are running. Use a Local session: Copilot sessions do not forward prompted values.',
 	'mcp_guide.codex.intro':
-		'Add this to ~/.codex/config.toml, with the token in the DIRECTUS_TOKEN environment variable.',
+		'Add this to ~/.codex/config.toml, replacing ${DIRECTUS_URL} with the address (Codex does not expand it), with the token in the DIRECTUS_TOKEN environment variable.',
 	'mcp_guide.codex.check':
 		'Restart Codex, then run "codex mcp list" or type /mcp to see both servers.',
+	'mcp_guide.pi.intro':
+		'Add this to .pi/mcp.json in your project, replacing ${DIRECTUS_URL} with the address (Pi does not expand it in the URL), with the token in the DIRECTUS_TOKEN environment variable.',
+	'mcp_guide.pi.check':
+		'Start Pi, trust the project, and run /mcp or "pi mcp list" to see both servers connected.',
+	'mcp_guide.opencode.intro':
+		'Add this to opencode.jsonc in your project, with DIRECTUS_URL and DIRECTUS_TOKEN set as environment variables.',
+	'mcp_guide.opencode.check':
+		'Restart OpenCode, then run "opencode mcp list" and look for both servers connected.',
 } as const;
 
 /** One message key; the English catalog decides the set, so a locale cannot invent one. */
@@ -554,7 +562,7 @@ const esMX: Record<MessageKey, string> = {
 	'mcp_guide.off':
 		'El servidor MCP está apagado. Activa "Servidor MCP" y guarda.',
 	'mcp_guide.token':
-		'Token: crea un usuario dedicado con lectura en tus colecciones (más crear y actualizar en pdf_templates si va a guardar) y genera el campo Token en su perfil de usuario.',
+		'Define la variable de entorno DIRECTUS_URL con {url} (sin barra final) y DIRECTUS_TOKEN con un token. Para el token, crea un usuario dedicado con lectura en tus colecciones (más crear y actualizar en pdf_templates si va a guardar) y genera el campo Token en su perfil de usuario.',
 	'mcp_guide.copy':
 		'Copiar',
 	'mcp_guide.copied':
@@ -572,13 +580,21 @@ const esMX: Record<MessageKey, string> = {
 	'mcp_guide.cursor.check':
 		'Reinicia Cursor, abre Customize y revisa que ambos servidores estén activos. Los errores aparecen en Output > MCP Logs.',
 	'mcp_guide.vscode.intro':
-		'Agrega esto a .vscode/mcp.json en tu espacio de trabajo. VS Code te pide el token y lo guarda.',
+		'Agrega esto a .vscode/mcp.json en tu espacio de trabajo, con DIRECTUS_URL definida en el entorno donde corre VS Code. VS Code te pide el token y lo guarda.',
 	'mcp_guide.vscode.check':
 		'Ejecuta "MCP: List Servers" y revisa que ambos estén en ejecución. Usa una sesión Local: las sesiones de Copilot no reenvían los valores solicitados.',
 	'mcp_guide.codex.intro':
-		'Agrega esto a ~/.codex/config.toml, con el token en la variable de entorno DIRECTUS_TOKEN.',
+		'Agrega esto a ~/.codex/config.toml, reemplazando ${DIRECTUS_URL} por la dirección (Codex no la expande), con el token en la variable de entorno DIRECTUS_TOKEN.',
 	'mcp_guide.codex.check':
 		'Reinicia Codex y ejecuta "codex mcp list" o escribe /mcp para ver ambos servidores.',
+	'mcp_guide.pi.intro':
+		'Agrega esto a .pi/mcp.json en tu proyecto, reemplazando ${DIRECTUS_URL} por la dirección (Pi no la expande en la URL), con el token en la variable de entorno DIRECTUS_TOKEN.',
+	'mcp_guide.pi.check':
+		'Inicia Pi, confía en el proyecto y ejecuta /mcp o "pi mcp list" para ver ambos servidores conectados.',
+	'mcp_guide.opencode.intro':
+		'Agrega esto a opencode.jsonc en tu proyecto, con DIRECTUS_URL y DIRECTUS_TOKEN definidas como variables de entorno.',
+	'mcp_guide.opencode.check':
+		'Reinicia OpenCode, ejecuta "opencode mcp list" y busca ambos servidores conectados.',
 };
 
 export { enUS, esMX };

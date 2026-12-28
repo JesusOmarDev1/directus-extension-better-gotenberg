@@ -2,9 +2,13 @@
  * The MCP client configuration shown by the guide: two servers per agent, PDF Studio's
  * read-only one and Directus's own, which saves templates. The token is only ever a
  * reference the agent resolves; no real value goes into a file.
+ *
+ * The server address is the DIRECTUS_URL variable (no trailing slash). Claude Code, Cursor,
+ * VS Code and OpenCode expand it inside the URL; Codex and Pi do not document that, so their
+ * URL carries a literal ${DIRECTUS_URL} for the developer to replace.
  */
 
-export type AgentId = 'claude' | 'cursor' | 'vscode' | 'codex';
+export type AgentId = 'claude' | 'cursor' | 'vscode' | 'codex' | 'pi' | 'opencode';
 
 export interface AgentConfig {
 	file: string;
@@ -17,9 +21,12 @@ export const AGENTS: { id: AgentId; label: string; docs: string }[] = [
 	{ id: 'cursor', label: 'Cursor', docs: 'https://cursor.com/docs/mcp' },
 	{ id: 'vscode', label: 'VS Code', docs: 'https://code.visualstudio.com/docs/agents/reference/mcp-configuration' },
 	{ id: 'codex', label: 'Codex', docs: 'https://learn.chatgpt.com/docs/extend/mcp' },
+	{ id: 'pi', label: 'Pi', docs: 'https://pi.dev/docs/latest/mcp' },
+	{ id: 'opencode', label: 'OpenCode', docs: 'https://opencode.ai/docs/mcp-servers/' },
 ];
 
 const TOKEN_VARIABLE = 'DIRECTUS_TOKEN';
+const URL_VARIABLE = 'DIRECTUS_URL';
 
 /** The Directus the admin is using: origin plus any sub-path in front of `/admin`. */
 export function studioBaseUrl(href: string): string {
@@ -28,10 +35,18 @@ export function studioBaseUrl(href: string): string {
 	return origin + pathname.replace(/\/admin(\/.*)?$/, '');
 }
 
-export function agentConfig(agent: AgentId, baseUrl: string): AgentConfig {
+export function agentConfig(agent: AgentId): AgentConfig {
+	const base = {
+		claude: `\${${URL_VARIABLE}}`,
+		cursor: `\${env:${URL_VARIABLE}}`,
+		vscode: `\${env:${URL_VARIABLE}}`,
+		codex: `\${${URL_VARIABLE}}`,
+		pi: `\${${URL_VARIABLE}}`,
+		opencode: `{env:${URL_VARIABLE}}`,
+	}[agent];
 	const servers: [string, string][] = [
-		['pdf-studio', `${baseUrl}/pdf-studio/mcp`],
-		['directus', `${baseUrl}/mcp`],
+		['pdf-studio', `${base}/pdf-studio/mcp`],
+		['directus', `${base}/mcp`],
 	];
 	const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 	const entries = (token: string, type?: 'http') => Object.fromEntries(
@@ -50,6 +65,20 @@ export function agentConfig(agent: AgentId, baseUrl: string): AgentConfig {
 				code: json({
 					inputs: [{ type: 'promptString', id: 'directus-token', description: 'Directus token', password: true }],
 					servers: entries('${input:directus-token}', 'http'),
+				}),
+			};
+		case 'pi':
+			return { file: '.pi/mcp.json', language: 'json', code: json({ mcpServers: entries(`\${${TOKEN_VARIABLE}}`) }) };
+		case 'opencode':
+			// OpenCode 1 refuses the newer `mcp.servers` layout; its current schema still accepts this one.
+			return {
+				file: 'opencode.jsonc',
+				language: 'json',
+				code: json({
+					mcp: Object.fromEntries(servers.map(([name, url]) => [
+						name,
+						{ type: 'remote', url, oauth: false, headers: { Authorization: `Bearer {env:${TOKEN_VARIABLE}}` } },
+					])),
 				}),
 			};
 		case 'codex':
