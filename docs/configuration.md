@@ -27,7 +27,7 @@ read-only without clearing the saved assignment.
   assignment, or an assigned template that is missing or unreadable for the requester answers one
   uniform `PDF_STUDIO_INVALID_CONFIGURATION` (500) message, so the assignment state is not
   disclosed before the assigned template is authorized. The server reads the assignment and
-  `pdf_settings` as instance configuration, and the template's `pdf_password_field` and
+  `pdf_settings` as instance configuration, and the template's `pdf_password_field`, `pdf_password` and
   `pdf_watermark` after the caller has read that template; the caller's permissions still decide which records,
   templates and themes are readable.
 
@@ -96,7 +96,24 @@ filename.
 | Field | Effect |
 | --- | --- |
 | `pdf_watermark` | Text drawn diagonally, gray and translucent, over every page. It takes the [template markers](template-syntax.md#watermark). Empty, or blank after rendering, means no watermark. |
-| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means no password. |
+| `pdf_password` | A fixed password that opens every PDF of the template. Studio masks it, Directus stores it encrypted with its `SECRET`, and every API read answers `**********`. Empty means none. |
+| `pdf_password_field` | The **name** of a field of the record itself (not the password, and not a related path), for example `tax_id`. Each PDF opens only with that record's value. Empty means none. |
+
+With neither, the PDF is not protected. **When both are set, the record field wins**: the fixed
+password is ignored, also when the record field is empty or unreadable.
+
+With a fixed password:
+
+- A single PDF, each ZIP entry and a merged PDF are encrypted with it. The ZIP itself is not.
+- It is stored reversibly on purpose: a hash (Directus's `hash` field type) is one-way, so it
+  could not be used to encrypt a PDF.
+- If Directus's `SECRET` changes, the stored password cannot be decrypted. Every output is then
+  refused with `PDF_STUDIO_TEMPLATE_INVALID` (500) until you type the password again and save.
+  An unprotected PDF is never produced instead.
+- The column is `text`, so any length can be stored. PDF readers use at most the first 127 bytes
+  of a password.
+- The Studio preview works as described below. Anyone allowed to edit the template can replace
+  the password, but nobody can read it back through the API.
 
 With a password field:
 

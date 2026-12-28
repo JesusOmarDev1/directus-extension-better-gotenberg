@@ -250,8 +250,10 @@ function fieldUpdateFor(
 	// value; the seeded note/width apply only when the field is created. Extra option keys,
 	// existing flags and unspecified unique/indexed constraints survive; what the
 	// definition names (translations, options, conditions, flags/constraints) is applied.
+	const stored = existing.translations?.filter((item) => !desired.retiredTranslations?.some((retired) =>
+		retired.language === item.language && retired.translation === item.translation));
 	const translations = desired.translations
-		? mergeFieldTranslations(existing.translations, desired.translations)
+		? mergeFieldTranslations(stored, desired.translations)
 		: existing.translations ?? undefined;
 	const options = desired.options
 		? mergeFieldOptions(existing.options, desired.options, desired.retiredChoices)

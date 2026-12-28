@@ -33,6 +33,10 @@ export type TemplateRow = {
 	pdf_watermark?: string | null;
 	/** Name of the record field whose value encrypts the PDF; empty means none (S4). */
 	pdf_password_field?: string | null;
+	/** The template's own password, decrypted; empty means none (S8). */
+	pdf_password?: string | null;
+	/** Set when a password is stored and the host cannot decrypt it (S8). */
+	pdf_password_unreadable?: true;
 };
 
 /** One `pdf_themes` row, narrowed to what generation uses. */
@@ -151,7 +155,7 @@ export type ImageSize = { width: number | null; height: number | null };
  * or a silently empty field. The configuration reads are the exception:
  * `readSettings` (`pdf_settings`), `readCollectionTemplate` (the collection's assigned
  * template id, nothing else) and, inside `readTemplateById`, the template's
- * `pdf_password_field` and `pdf_watermark`.
+ * `pdf_password_field`, `pdf_watermark` and `pdf_password`.
  */
 export type DataPort = {
 	readSettings(): Promise<SettingsRow | null>;

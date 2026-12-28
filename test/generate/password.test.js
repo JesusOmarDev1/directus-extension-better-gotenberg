@@ -178,7 +178,7 @@ test('S4: the password and watermark settings are read in system scope, so no ro
 
 	// An unprotected template needs no extra permission.
 	assert.equal((await run(dependencies, ['r1'])).protected, undefined);
-	assert.deepEqual(system, [['pdf_templates', 7, { fields: ['pdf_password_field', 'pdf_watermark'] }]]);
+	assert.deepEqual(system, [['pdf_templates', 7, { fields: ['pdf_password_field', 'pdf_watermark', 'pdf_password'] }]]);
 
 	stored.pdf_password_field = 'pin';
 	stored.pdf_watermark = 'COPY';

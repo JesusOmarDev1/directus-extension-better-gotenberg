@@ -58,6 +58,8 @@ const enUS = {
 		'The record {record} has no usable value in "{field}", the PDF password field of this template. Fill it with text or a number and try again; nothing was generated.',
 	'password.merged':
 		'This template protects each record with its own password, and one file cannot have several passwords. Download a ZIP instead; nothing was generated.',
+	'template.password_unreadable':
+		'The fixed PDF password of pdf_templates {id} cannot be decrypted, for example because the Directus SECRET changed. Type it again in "PDF password" and save the template; nothing was generated.',
 	'remote.resource':
 		'The template references a remote resource in {where}. PDF Studio does not load remote resources: send the file with the request and reference it by name, or embed it as a permitted data: image.',
 	'asset.missing':
@@ -357,6 +359,8 @@ const esMX: Record<MessageKey, string> = {
 		'El registro {record} no tiene un valor utilizable en "{field}", el campo de contraseña de esta plantilla. Llénalo con texto o un número y vuelve a intentarlo; no se generó nada.',
 	'password.merged':
 		'Esta plantilla protege cada registro con su propia contraseña y un solo archivo no puede tener varias contraseñas. Descarga un ZIP; no se generó nada.',
+	'template.password_unreadable':
+		'La contraseña fija del PDF de pdf_templates {id} no se puede descifrar, por ejemplo porque cambió el SECRET de Directus. Escríbela de nuevo en «Contraseña del PDF» y guarda la plantilla; no se generó nada.',
 	'remote.resource':
 		'La plantilla hace referencia a un recurso remoto en {where}. PDF Studio no carga recursos remotos: envía el archivo con la solicitud y referéncialo por nombre, o incrústalo como una imagen data: permitida.',
 	'asset.missing':

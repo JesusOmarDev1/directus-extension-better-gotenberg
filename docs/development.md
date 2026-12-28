@@ -127,7 +127,7 @@ nothing when it finds a conflict.
 
 | Collection | Contents |
 | --- | --- |
-| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `theme` (to `pdf_themes`), `logo` (to `directus_files`), `pdf_timezone`, and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, plus `archived` |
+| `pdf_templates` | `name`, `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_password` (encrypted), `theme` (to `pdf_themes`), `logo` (to `directus_files`), `pdf_timezone`, and the accessibility settings including `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, plus `archived` |
 | `pdf_themes` | `name`, `description`, `css`; seeded with presets while empty |
 | `pdf_settings` | Singleton: engine URL, filename prefix, batch size, timeout, color mode, optimizer, MCP switch (`mcp_enabled`) |
 | `directus_collections` (added fields) | `pdf_studio_divider`, `pdf_studio_enabled`, `pdf_studio_template_ref` (the older `pdf_studio_template` column, where present, stays hidden) |

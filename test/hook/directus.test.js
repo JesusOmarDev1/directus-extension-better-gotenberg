@@ -828,3 +828,25 @@ test('T6 S10: creating an owned collection sends its archive settings', async ()
 		archive_app_filter: true,
 	});
 });
+
+test('T7 S8: the shipped password field note is reworded once; an administrator wording is kept', async () => {
+	const key = 'pdf_studio.field.templates.pdf_password_field.note';
+	const rows = [
+		{ id: 1, key, language: 'es-MX', value: 'Nombre del campo del registro cuyo valor abre su PDF, por ejemplo rfc. Vacío significa sin contraseña. No escribas aquí la contraseña.' },
+		{ id: 2, key, language: 'en-US', value: 'My own wording' },
+	];
+	const port = createDirectusPort({
+		database: {},
+		async getSchema() { return { collections: {}, relations: [] }; },
+		services: { ItemsService: class {
+			async readByQuery() { return rows; }
+			async updateOne(id, patch) { Object.assign(rows.find((row) => row.id === id), patch); }
+			async createMany() {}
+		} },
+		logger: { info() {}, error() {} },
+	});
+
+	assert.equal(await port.ensureTranslations(TRANSLATION_STRINGS), 1);
+	assert.match(rows[0].value, /campo del registro manda/);
+	assert.equal(rows[1].value, 'My own wording');
+});

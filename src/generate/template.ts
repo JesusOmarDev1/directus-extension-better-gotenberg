@@ -32,6 +32,8 @@ export type LoadedTemplate = {
 	watermark: string | null;
 	/** The record field holding the PDF password, or `null` when the PDF is open (S4). */
 	passwordField: string | null;
+	/** The template's fixed password; `null` when it has none or a record field wins (S8). */
+	password: string | null;
 	theme: string | number | null;
 	/** The validated template logo, read once per request (S2); `null` when none is assigned. */
 	logo: LoadedLogo | null;
@@ -133,6 +135,15 @@ function validated(template: TemplateRow): LoadedTemplate {
 		throw templateInvalid(wording('template.timezone_invalid', { id: template.id }));
 	}
 
+	const passwordField = optionalMarkup(template.pdf_password_field)?.trim() ?? null;
+	// The record field wins: the fixed password is then neither used nor checked.
+	const fixed = passwordField === null ? template.pdf_password : null;
+
+	// Fail closed. A mask saved as the value is not a password either.
+	if (passwordField === null && (template.pdf_password_unreadable === true || fixed === '**********')) {
+		throw templateInvalid(wording('template.password_unreadable', { id: template.id }));
+	}
+
 	const bookmarks = template.pdf_bookmarks === true;
 
 	return {
@@ -145,7 +156,8 @@ function validated(template: TemplateRow): LoadedTemplate {
 		headerHtml,
 		footerHtml,
 		watermark,
-		passwordField: optionalMarkup(template.pdf_password_field)?.trim() ?? null,
+		passwordField,
+		password: fixed || null,
 		css: typeof template.css === 'string' ? template.css : null,
 		theme: template.theme ?? null,
 		logo: null,

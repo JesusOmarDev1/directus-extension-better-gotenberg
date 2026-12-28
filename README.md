@@ -21,7 +21,7 @@ checks, same diagnostics.
 - One PDF, a merged PDF or a ZIP from the records of any collection, from Studio or the HTTP endpoint.
 - HTML templates with field markers, conditionals, loops, calculations and totals; editable themes; header, footer and logo.
 - PDF metadata title, and optionally tags, bookmarks and a language for accessibility.
-- A per-template [watermark and a per-record password](docs/usage.md#watermark-and-password).
+- A per-template [watermark, and a password that is fixed (stored encrypted) or taken from each record](docs/usage.md#watermark-and-password).
 - Color conversion and lossless optimization.
 - Preview in Studio; messages in English and Spanish.
 - An optional, read-only [MCP server](#mcp-server) for AI assistants that write templates.
@@ -51,7 +51,7 @@ The hook creates them on startup and never replaces existing data or edited pres
 
 | Collection | Purpose | Fields |
 | --- | --- | --- |
-| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
+| `pdf_templates` | HTML body, optional fixed header and footer, optional logo, and CSS of one template; a template can be assigned to any collection | `name` (required, non-null, searchable), `html`, `css`, `header_html`, `footer_html`, `pdf_watermark`, `pdf_password_field`, `pdf_password`, `pdf_tagged`, `pdf_bookmarks`, `pdf_language`, `pdf_timezone`, `theme` → `pdf_themes`, `logo` → `directus_files` (nullable UUID, optional), plus hidden audit fields |
 | `pdf_themes` | Reusable CSS; nine complete, editable presets over eight bundled font families | `name`, `description`, `css`, plus hidden audit fields |
 | `pdf_settings` | Singleton operational configuration | `gotenberg_url`, `filename_prefix`, `batch_size`, `timeout_seconds`, `color_mode`, `optimize`, `optimize_passes`, `mcp_enabled`, plus hidden audit fields |
 

@@ -48,5 +48,5 @@ test('S3: an existing install gains the optional watermark field, with bilingual
 });
 
 test('S4: an existing install gains the optional password field name, with bilingual label and note', () => {
-	assertAdditive('pdf_password_field', ['Campo de contraseña', 'Password field']);
+	assertAdditive('pdf_password_field', ['Campo del registro con la contraseña', 'Record field holding the password']);
 });

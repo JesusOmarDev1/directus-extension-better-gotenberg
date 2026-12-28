@@ -1197,7 +1197,8 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'HTML del encabezado': 'Header HTML',
 	'HTML del pie': 'Footer HTML',
 	'Marca de agua': 'Watermark',
-	'Campo de contraseña': 'Password field',
+	'Campo del registro con la contraseña': 'Record field holding the password',
+	'Contraseña del PDF': 'PDF password',
 	Tema: 'Theme',
 	Nombre: 'Name',
 	'Nombre de la plantilla': 'Template name',
@@ -1288,10 +1289,15 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 	],
 	'pdf_studio.field.templates.pdf_watermark.placeholder': ['Ej. CONFIDENCIAL', 'e.g. CONFIDENTIAL'],
 	'pdf_studio.field.templates.pdf_password_field.note': [
-		'Nombre del campo del registro cuyo valor abre su PDF, por ejemplo rfc. Vacío significa sin contraseña. No escribas aquí la contraseña.',
-		'Name of the record field whose value opens its PDF, for example tax_id. Empty means no password. Do not type the password here.',
+		'Aquí no va la contraseña, sino el NOMBRE de un campo del registro, por ejemplo rfc: su valor abre el PDF de ese registro. Si tiene valor, el campo del registro manda y «Contraseña del PDF» se ignora.',
+		'Not the password itself: the NAME of a record field, for example tax_id, whose value opens the PDF of that record. When set, the record field wins and "PDF password" is ignored.',
 	],
 	'pdf_studio.field.templates.pdf_password_field.placeholder': ['Ej. rfc', 'e.g. tax_id'],
+	'pdf_studio.field.templates.pdf_password.note': [
+		'Contraseña fija que abre todos los PDF de esta plantilla. Se guarda cifrada y no se vuelve a mostrar. Vacío significa sin contraseña fija. Si «Campo del registro con la contraseña» tiene valor, el campo del registro manda. Si cambia el SECRET de Directus, escríbela de nuevo.',
+		'Fixed password that opens every PDF of this template. Stored encrypted and never shown again. Empty means no fixed password. When "Record field holding the password" is set, the record field wins. Type it again if the Directus SECRET changes.',
+	],
+	'pdf_studio.field.templates.pdf_password.placeholder': ['Escribe la contraseña', 'Type the password'],
 	'pdf_studio.field.templates.theme.note': ['Tema aplicado a la plantilla.', 'Theme applied to the template.'],
 	'pdf_studio.field.templates.theme.placeholder': ['Selecciona un tema', 'Select a theme'],
 	'pdf_studio.field.templates.logo.note': [
@@ -1442,6 +1448,9 @@ export const TRANSLATION_STRINGS: readonly TranslationSeed[] = Object.entries(TR
  * while it still holds exactly this text, so operator wording is never replaced.
  */
 export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
+	// S8: the note did not say that the record field wins over the fixed password.
+	{ key: 'pdf_studio.field.templates.pdf_password_field.note', language: ES_MX, value: 'Nombre del campo del registro cuyo valor abre su PDF, por ejemplo rfc. Vacío significa sin contraseña. No escribas aquí la contraseña.' },
+	{ key: 'pdf_studio.field.templates.pdf_password_field.note', language: EN_US, value: 'Name of the record field whose value opens its PDF, for example tax_id. Empty means no password. Do not type the password here.' },
 	{ key: 'pdf_studio.field.settings.gotenberg_url.validation', language: ES_MX, value: 'Escribe la URL completa, empezando con http:// o https://. Ejemplo: http://gotenberg:3000' },
 	{ key: 'pdf_studio.field.settings.gotenberg_url.validation', language: EN_US, value: 'Enter the full URL, starting with http:// or https://. Example: http://gotenberg:3000' },
 	{ key: 'pdf_studio.field.settings.color_mode.gray', language: ES_MX, value: 'Blanco/Negro' },
@@ -1736,7 +1745,26 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				nullable: true,
 				searchable: false,
 				note: tr('pdf_studio.field.templates.pdf_password_field.note'),
-				translations: fieldTranslation('Campo de contraseña'),
+				translations: fieldTranslation('Campo del registro con la contraseña'),
+				retiredTranslations: [
+					{ language: ES_MX, translation: 'Campo de contraseña' },
+					{ language: EN_US, translation: 'Password field' },
+				],
+				group: 'group_document',
+				width: 'half',
+			},
+			{
+				// The host encrypts it with its SECRET and answers the mask to every identity.
+				// `text`, because the stored ciphertext is longer than the password.
+				field: 'pdf_password',
+				type: 'text',
+				interface: 'input',
+				special: ['encrypt'],
+				options: { iconRight: 'password', masked: true, placeholder: tr('pdf_studio.field.templates.pdf_password.placeholder') },
+				nullable: true,
+				searchable: false,
+				note: tr('pdf_studio.field.templates.pdf_password.note'),
+				translations: fieldTranslation('Contraseña del PDF'),
 				group: 'group_document',
 				width: 'half',
 			},

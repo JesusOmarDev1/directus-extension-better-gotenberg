@@ -33,7 +33,7 @@ function fakeContext({ tables = {}, primary = 'id', fail = {}, accountability = 
 		async readOne(key, query) {
 			// The one system read of a template: its two administrator-owned settings.
 			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
-				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark,pdf_password';
 			}
 
 			if (fail[`readOne:${this.collection}`]) throw new Error(fail[`readOne:${this.collection}`]);

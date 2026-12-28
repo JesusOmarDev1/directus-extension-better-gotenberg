@@ -99,6 +99,8 @@ export type DesiredField = {
 	retiredValidation?: Record<string, unknown>;
 	/** A choice list an earlier release shipped; a field still holding exactly it takes the new choices wholesale. */
 	retiredChoices?: readonly unknown[];
+	/** Labels an earlier release shipped; a label still holding exactly one takes the new one. */
+	retiredTranslations?: readonly FieldTranslation[];
 	options?: Record<string, unknown>;
 	special?: readonly string[];
 	/** Seeded note for a new field; an existing field keeps the operator's note. */

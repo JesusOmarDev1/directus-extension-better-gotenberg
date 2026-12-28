@@ -148,7 +148,7 @@ test('S3: the definition names only the collections and fields S3 requires', () 
 	assert.deepEqual(fields.pdf_templates, [
 		'id', 'group_general', 'notice_general', 'name', 'theme', 'logo',
 		'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html',
-		'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_timezone',
+		'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_password', 'pdf_timezone',
 		'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language',
 		'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort',
 	]);
@@ -182,7 +182,7 @@ test('S3: a collection that exists and matches is skipped entirely', () => {
 	assert.deepEqual(plan.createRelations, []);
 	assert.deepEqual(plan.seedItems, []);
 	assert.deepEqual(plan.skip.collections, ['pdf_templates', 'pdf_themes', 'pdf_settings']);
-	assert.equal(plan.skip.fields.length, 66, 'every existing field is reported as skipped');
+	assert.equal(plan.skip.fields.length, 67, 'every existing field is reported as skipped');
 	assert.deepEqual(plan.skip.relations, [
 		'pdf_templates.theme',
 		'pdf_templates.logo',
@@ -547,7 +547,7 @@ test('S10: a clean install plans both blocks inside the pdf_templates creation',
 
 	assert.deepEqual(
 		templates.fields.map((field) => field.field),
-		['id', 'group_general', 'notice_general', 'name', 'theme', 'logo', 'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html', 'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_timezone', 'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
+		['id', 'group_general', 'notice_general', 'name', 'theme', 'logo', 'group_content', 'notice_content', 'html', 'css', 'header_html', 'footer_html', 'group_document', 'notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_password', 'pdf_timezone', 'pdf_accessibility', 'notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language', 'archived', 'date_created', 'date_updated', 'user_created', 'user_updated', 'sort'],
 	);
 });
 
@@ -1331,4 +1331,77 @@ test('T6 S10: the archived field is labelled in both languages', () => {
 		templates.fields.find((entry) => entry.field === 'archived').translations.map((entry) => entry.translation),
 		['Archivado', 'Archived'],
 	);
+});
+
+// ---------------------------------------------------------------------------
+// T7 (S8): the fixed, encrypted PDF password.
+// ---------------------------------------------------------------------------
+
+const templateField = (name) => PDF_STUDIO_SCHEMA.find((definition) => definition.collection === 'pdf_templates').fields.find((entry) => entry.field === name);
+const texts = (key) => Object.fromEntries(TRANSLATION_STRINGS.filter((row) => `$t:${row.key}` === key).map((row) => [row.language, row.value]));
+
+test('T7 S8: pdf_password is a masked, encrypted, unsearchable text field in Document options', () => {
+	const field = templateField('pdf_password');
+
+	assert.equal(field.type, 'text', 'the encrypted text grows with the password');
+	assert.equal(field.interface, 'input');
+	assert.equal(field.options.masked, true);
+	assert.deepEqual(field.special, ['encrypt']);
+	assert.equal(field.nullable, true);
+	assert.equal(field.searchable, false);
+	assert.equal(field.group, 'group_document');
+	assert.equal(field.defaultValue, undefined);
+	assert.deepEqual(field.translations.map((entry) => entry.translation), ['Contraseña del PDF', 'PDF password']);
+
+	for (const key of [field.note, field.options.placeholder]) assert.deepEqual(Object.keys(texts(key)).sort(), ['en-US', 'es-MX']);
+
+	// Both notes say which of the two wins.
+	for (const name of ['pdf_password', 'pdf_password_field']) {
+		assert.match(texts(templateField(name).note)['en-US'], /record field.*wins/i, name);
+		assert.match(texts(templateField(name).note)['es-MX'], /campo del registro.*manda/i, name);
+	}
+
+	assert.deepEqual(templateField('pdf_password_field').translations.map((entry) => entry.translation), [
+		'Campo del registro con la contraseña', 'Record field holding the password',
+	]);
+});
+
+test('T7 S8: an upgraded host gains pdf_password in Document options and nothing else moves', () => {
+	const snapshot = installedSnapshot();
+
+	delete snapshot.collections.pdf_templates.fields.pdf_password;
+
+	const plan = planSchema(snapshot, PDF_STUDIO_SCHEMA);
+
+	assert.deepEqual(plan.conflicts, []);
+	assert.deepEqual(plan.updateFields, []);
+	assert.deepEqual(plan.addFields.map((entry) => [entry.collection, entry.definition.field, entry.definition.group, entry.definition.sort]), [
+		['pdf_templates', 'pdf_password', 'group_document', undefined],
+	]);
+});
+
+test('T7 S8: a pdf_password field without the encrypt special stops initialization', () => {
+	const snapshot = installedSnapshot();
+
+	snapshot.collections.pdf_templates.fields.pdf_password.special = [];
+
+	assert.deepEqual(planSchema(snapshot, PDF_STUDIO_SCHEMA).conflicts.map((entry) => entry.location), ['pdf_templates.pdf_password']);
+});
+
+test('T7 S8: the shipped label of pdf_password_field is replaced once, an administrator label and note are kept', () => {
+	const shipped = installedSnapshot();
+	const label = (es, en) => [{ language: 'es-MX', translation: es }, { language: 'en-US', translation: en }];
+
+	shipped.collections.pdf_templates.fields.pdf_password_field.translations = label('Campo de contraseña', 'Password field');
+
+	const update = planSchema(shipped, PDF_STUDIO_SCHEMA).updateFields.find((entry) => entry.definition.field === 'pdf_password_field');
+
+	assert.deepEqual(update.definition.translations, label('Campo del registro con la contraseña', 'Record field holding the password'));
+
+	const own = installedSnapshot();
+
+	own.collections.pdf_templates.fields.pdf_password_field.translations = label('Mi campo', 'My field');
+	own.collections.pdf_templates.fields.pdf_password_field.note = 'My own note';
+
+	assert.deepEqual(planSchema(own, PDF_STUDIO_SCHEMA).updateFields, []);
 });

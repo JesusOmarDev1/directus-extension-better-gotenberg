@@ -9,7 +9,7 @@ const LAYOUT = {
 	pdf_templates: {
 		group_general: ['notice_general', 'name', 'theme', 'logo'],
 		group_content: ['notice_content', 'html', 'css', 'header_html', 'footer_html'],
-		group_document: ['notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_timezone'],
+		group_document: ['notice_document', 'pdf_watermark', 'pdf_password_field', 'pdf_password', 'pdf_timezone'],
 		pdf_accessibility: ['notice_accessibility', 'pdf_tagged', 'pdf_bookmarks', 'pdf_bookmarks_notice', 'pdf_language'],
 	},
 	pdf_themes: {

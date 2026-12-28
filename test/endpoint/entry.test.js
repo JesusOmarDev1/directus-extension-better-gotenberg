@@ -130,7 +130,7 @@ function fakeHost(config = {}) {
 		async readOne(key, query) {
 			// The one system read of a template: its two administrator-owned settings.
 			if (this.collection === 'pdf_templates' && this.options.accountability === null) {
-				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark';
+				this.entry.configuration = query?.fields?.join() === 'pdf_password_field,pdf_watermark,pdf_password';
 			}
 
 			readOneCalls.push(`${this.collection}:${String(key)}${this.entry.configuration ? ':settings' : ''}`);
