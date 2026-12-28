@@ -53,8 +53,9 @@ test('S23: a blank or unknown query has no matches', () => {
 	assert.deepEqual(findMatches([items('abc')], 'z'), []);
 });
 
-function fakeElement(tagName, textContent = '') {
+function fakeElement(tagName, textContent = '', item = null) {
 	const element = {
+		getAttribute: (name) => (name === 'data-text-item' && item !== null ? String(item) : null),
 		tagName,
 		className: '',
 		children: [],
@@ -74,7 +75,7 @@ function fakeElement(tagName, textContent = '') {
 
 test('S23: highlights mark the matched characters, flag the current one and are removed again', () => {
 	const pageItems = items('abc abc', 'xyz');
-	const divs = [fakeElement('SPAN', 'abc abc'), fakeElement('SPAN', 'xyz')];
+	const divs = [fakeElement('SPAN', 'abc abc', 0), fakeElement('SPAN', 'xyz', 1)];
 	const matches = findMatches([pageItems], 'abc');
 
 	const current = highlightMatches(divs, pageItems, matches, matches[1]);
@@ -87,6 +88,22 @@ test('S23: highlights mark the matched characters, flag the current one and are 
 	assert.equal(highlightMatches(divs, pageItems, [], undefined), null);
 	assert.deepEqual(divs[0].children.map((node) => node.tagName), ['#text']);
 	assert.equal(divs[0].textContent, 'abc abc');
+});
+
+test('S1: empty text items are absent from the page, and the mark still covers the match', () => {
+	// PDF.js numbers its empty items but never attaches their elements.
+	const pageItems = items('', 'ORDER OS-104', '', 'Alicia Muñoz <VIP> & Cía', 'Total');
+	for (const [query, item] of [['VIP', 3], ['ORDER', 1]]) {
+		const painted = pageItems.flatMap(({ str }, index) => (str === '' ? [] : [fakeElement('SPAN', str, index)]));
+		const matches = findMatches([pageItems], query);
+
+		const current = highlightMatches(painted, pageItems, matches, matches[0]);
+
+		const marked = painted.filter((element) => element.children.some((node) => node.tagName === 'MARK'));
+		assert.deepEqual(marked.map((element) => element.getAttribute('data-text-item')), [String(item)], query);
+		assert.equal(current?.textContent, query);
+		assert.equal(marked[0].textContent, pageItems[item].str);
+	}
 });
 
 test('S23: Ctrl/Cmd+F is the only modified preview shortcut', () => {
