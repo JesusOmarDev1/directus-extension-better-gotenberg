@@ -253,7 +253,11 @@ function fieldUpdateFor(
 	const translations = desired.translations
 		? mergeFieldTranslations(existing.translations, desired.translations)
 		: existing.translations ?? undefined;
-	const options = desired.options ? mergeFieldOptions(existing.options, desired.options) : existing.options ?? undefined;
+	const options = desired.options
+		? mergeFieldOptions(existing.options, desired.options, desired.retiredChoices)
+		: existing.options ?? undefined;
+	// A new default replaces only the one an earlier release shipped, never the operator's.
+	const adoptsDefault = desired.retiredDefault !== undefined && (existing.defaultValue ?? null) === desired.retiredDefault;
 	const conditions = mergeFieldConditions(existing.conditions, desired.conditions);
 	const definition: DesiredField = {
 		...desired,
@@ -274,12 +278,14 @@ function fieldUpdateFor(
 		nullable: desired.nullable ?? existing.nullable,
 		unique: desired.unique ?? existing.unique,
 		indexed: desired.indexed ?? existing.indexed,
+		// Undefined leaves the stored column default alone.
+		defaultValue: adoptsDefault ? desired.defaultValue : undefined,
 		// A moved field takes the declared width only over the default, never a chosen one.
 		width: move && (!existing.width || existing.width === 'full') ? desired.width ?? 'full' : existing.width,
 		sort: move?.sort ?? desired.sort ?? existing.sort ?? undefined,
 		group: move?.group,
 	};
-	const schema = schemaDiffers(definition, existing);
+	const schema = adoptsDefault || schemaDiffers(definition, existing);
 
 	if (!schema && sameFieldMeta(definition, existing)) return null;
 
@@ -299,12 +305,15 @@ function systemFieldUpdateFor(collection: string, desired: DesiredField, existin
 		? mergeFieldTranslations(existing.translations, desired.translations)
 		: existing.translations ?? undefined;
 	const conditions = mergeFieldConditions(existing.conditions, desired.conditions);
+	// L17: the selector filter reaches an upgraded host only where the options are as shipped.
+	const { filter, ...shipped } = desired.options ?? {};
+	const adoptsFilter = filter !== undefined && sameJson(existing.options, shipped);
 	const definition: DesiredField = {
 		field: desired.field,
 		type: existing.type,
 		interface: desired.interface ?? existing.interface ?? undefined,
 		special: [...existing.special],
-		options: existing.options ?? undefined,
+		options: adoptsFilter ? desired.options : existing.options ?? undefined,
 		note: desired.note ?? existing.note ?? undefined,
 		translations,
 		...(conditions !== undefined ? { conditions } : {}),
@@ -339,11 +348,30 @@ function keepsValidation(desired: DesiredField, existing: FieldSnapshot): boolea
 function mergeFieldOptions(
 	existing: Record<string, unknown> | null | undefined,
 	desired: Record<string, unknown>,
+	retiredChoices?: readonly unknown[],
 ): Record<string, unknown> {
 	const merged: Record<string, unknown> = { ...(existing ?? {}), ...desired };
 	const current = existing?.choices;
 
+	// A placeholder or selector filter already stored is the operator's (L17).
+	for (const key of ['placeholder', 'filter']) {
+		if (existing?.[key]) merged[key] = existing[key];
+	}
+
+	// A list the operator changed keeps the free and empty entry it was saved with (L23).
+	if (retiredChoices && Array.isArray(current) && !sameJson(current, retiredChoices) && !sameJson(current, desired.choices)) {
+		for (const key of ['allowOther', 'allowNone']) if (existing && key in existing) merged[key] = existing[key];
+	}
+
 	if (Array.isArray(current) && Array.isArray(desired.choices)) {
+		// A choice list the host still holds exactly as an earlier release shipped it is the
+		// bundle's to replace (L17); a customized one keeps the operator's entries first.
+		if (retiredChoices && sameJson(current, retiredChoices)) {
+			merged.choices = desired.choices;
+
+			return merged;
+		}
+
 		const values = new Set(current.map((choice) => (choice as { value?: unknown }).value));
 
 		merged.choices = [...current, ...desired.choices.filter((choice) => !values.has((choice as { value?: unknown }).value))];
@@ -403,15 +431,27 @@ function collectionUpdateFor(definition: DesiredCollection, existing: SchemaSnap
 	const sortField = definition.sortField && !existing.sortField ? definition.sortField : undefined;
 	const translationsChanged = translations !== undefined && !sameCollectionTranslations(existing.translations, translations);
 
+	// L17: the native archive settings are written while the collection has no archive field
+	// of its own. An administrator who chose another field (or already archived) is left alone.
+	const archive = definition.archive && !existing.archiveField
+		? {
+				archiveField: definition.archive.field,
+				archiveValue: definition.archive.value,
+				unarchiveValue: definition.archive.unarchiveValue,
+				archiveAppFilter: definition.archive.appFilter,
+			}
+		: undefined;
+
 	// The operator owns an existing collection's note, including an intentionally empty or
 	// null value. The seeded note applies only when the collection is created; managed
 	// translations and the sort field still reconcile through a partial meta patch.
-	if (!translationsChanged && sortField === undefined) return null;
+	if (!translationsChanged && sortField === undefined && archive === undefined) return null;
 
 	return {
 		collection: definition.collection,
 		...(translationsChanged ? { translations } : {}),
 		...(sortField !== undefined ? { sortField } : {}),
+		...(archive !== undefined ? { archive } : {}),
 	};
 }
 

@@ -22,6 +22,11 @@ and footer), **Document options** (watermark, password field, time zone) and **A
 The theme form is grouped into **General** (name, description) and **Styles** (CSS). Each group
 starts with a short note on what it is for.
 
+Templates and themes have the native Directus **Archive** action. An archived row leaves the
+content lists, the template's theme selector, the collection's template selector and the MCP
+`list_templates` answer. A template or theme already assigned keeps generating until you change
+the assignment.
+
 ## Template names and assignment
 
 `pdf_templates.name` is a required, non-null, searchable field. It is presentation only: the
@@ -282,8 +287,10 @@ restart is needed.
 - **Permissions:** every answer is what that user may read.
 
 Below the switch, **How to connect your agent** has the configuration of both servers, PDF Studio's
-and Directus's own, ready to copy for Claude Code, Cursor, VS Code and Codex, with the address of
-your Directus. It never contains a token. For Claude Code, the command line works too:
+and Directus's own, ready to copy for Claude Code, Cursor, VS Code, Codex, Pi and OpenCode. Set
+`DIRECTUS_URL` to your Directus address (sub-path kept, no trailing slash) and `DIRECTUS_TOKEN` to
+the token; VS Code asks for the token instead. Codex and Pi do not expand variables in the URL, so
+replace `${DIRECTUS_URL}` in their configuration. It never contains a token. For Claude Code, the command line works too:
 
 ```sh
 claude mcp add --transport http pdf-studio https://cms.example.com/pdf-studio/mcp \

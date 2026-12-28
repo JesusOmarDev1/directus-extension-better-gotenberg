@@ -72,6 +72,19 @@ test('S8: without the settings the helpers use en-US and UTC', async () => {
 	}
 });
 
+test('T6 S11: rows stored before the defaults, with no language or with pt-BR, keep generating', async () => {
+	const stored = [
+		[{ pdf_language: null }, /<p>Mar 5, 2026, 12:00 AM\|1,234\.5<\/p>/],
+		[{ pdf_language: 'pt-BR' }, /<p>5 de mar\. de 2026, 00:00\|1\.234,5<\/p>/],
+	];
+
+	for (const [extra, printed] of stored) {
+		const { pdf, preview } = await documents(extra);
+
+		for (const html of [pdf, preview]) assert.match(html, printed);
+	}
+});
+
 test('S8: an invalid time zone is an invalid template, refused before the engine without quoting it', async () => {
 	for (const value of ['CDMX', 'America/Nowhere', '+05:00', '"><script>']) {
 		const { data, forms, http } = setup({ pdf_timezone: value });
@@ -95,7 +108,7 @@ test('S8: pdf_timezone is an optional native dropdown that accepts other IANA na
 	assert.equal(field.options.allowOther, true);
 	assert.equal(field.options.allowNone, true);
 	assert.equal(field.nullable, true);
-	assert.equal(field.defaultValue, undefined);
+	assert.equal(field.defaultValue, 'UTC');
 	assert.notEqual(field.required, true);
 	assert.deepEqual(field.translations.map((entry) => entry.translation), ['Zona horaria', 'Time zone']);
 

@@ -2,7 +2,7 @@ import { COLLECTION_TEMPLATE_FIELD, LEGACY_COLLECTION_TEMPLATE_FIELD } from '../
 import { OPTIMIZE_PASSES, SEEDED_PASSES } from '../passes.ts';
 import { LANGUAGE_TAG_PATTERN, parsePdfSettings } from '../validation.ts';
 import { assertPresetSeeds } from './preset-css.ts';
-import type { DesiredField, DesiredRelation, DesiredSchema, SeedRow, ThemeSeed, TranslationSeed } from './types.ts';
+import type { DesiredArchive, DesiredField, DesiredRelation, DesiredSchema, SeedRow, ThemeSeed, TranslationSeed } from './types.ts';
 
 /**
  * The nine preset themes, matched to the families `fonts/` ships.
@@ -1217,6 +1217,7 @@ const FIELD_TRANSLATIONS_EN: Record<string, string> = {
 	'Aviso de marcadores': 'Bookmarks notice',
 	'Idioma del documento': 'Document language',
 	'Zona horaria': 'Time zone',
+	Archivado: 'Archived',
 	'Plantilla PDF': 'PDF Template',
 	General: 'General',
 	Contenido: 'Content',
@@ -1285,10 +1286,12 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Texto en diagonal sobre cada página, con los mismos marcadores de campo que el cuerpo. Vacío significa sin marca de agua.',
 		'Diagonal text over every page, using the same field markers as the body. Empty means no watermark.',
 	],
+	'pdf_studio.field.templates.pdf_watermark.placeholder': ['Ej. CONFIDENCIAL', 'e.g. CONFIDENTIAL'],
 	'pdf_studio.field.templates.pdf_password_field.note': [
 		'Nombre del campo del registro cuyo valor abre su PDF, por ejemplo rfc. Vacío significa sin contraseña. No escribas aquí la contraseña.',
 		'Name of the record field whose value opens its PDF, for example tax_id. Empty means no password. Do not type the password here.',
 	],
+	'pdf_studio.field.templates.pdf_password_field.placeholder': ['Ej. rfc', 'e.g. tax_id'],
 	'pdf_studio.field.templates.theme.note': ['Tema aplicado a la plantilla.', 'Theme applied to the template.'],
 	'pdf_studio.field.templates.theme.placeholder': ['Selecciona un tema', 'Select a theme'],
 	'pdf_studio.field.templates.logo.note': [
@@ -1296,8 +1299,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Optional template logo selected from Directus Files (an existing file can be reused). Templates without a logo are unchanged.',
 	],
 	'pdf_studio.field.templates.pdf_timezone.note': [
-		'Zona en la que date y datetime muestran los valores timestamp. Vacío significa UTC. Las fechas sin zona no cambian.',
-		'Zone in which date and datetime print timestamp values. Empty means UTC. Dates without a zone never change.',
+		'Zona en la que date y datetime muestran los valores timestamp. Por defecto UTC. Las fechas sin zona no cambian.',
+		'Zone in which date and datetime print timestamp values. Defaults to UTC. Dates without a zone never change.',
 	],
 	'pdf_studio.field.templates.pdf_timezone.placeholder': ['Ej. America/Mexico_City', 'e.g. America/Mexico_City'],
 	'pdf_studio.field.templates.pdf_tagged.note': [
@@ -1313,8 +1316,8 @@ const TRANSLATION_TEXT: Record<string, readonly [es: string, en: string]> = {
 		'Bookmarks also tag the PDF: it is tagged even with that box off. Without h1–h6 headings in the HTML there are no bookmarks: large or bold text does not count.',
 	],
 	'pdf_studio.field.templates.pdf_language.note': [
-		'Define cómo se escriben fechas, números y monedas, y la voz de los lectores de pantalla si el PDF está etiquetado. Vacío equivale a en-US.',
-		'Sets how dates, numbers and currencies are written, and the screen reader voice when the PDF is tagged. Empty means en-US.',
+		'Define cómo se escriben fechas, números y monedas, y la voz de los lectores de pantalla si el PDF está etiquetado. Por defecto en-US.',
+		'Sets how dates, numbers and currencies are written, and the screen reader voice when the PDF is tagged. Defaults to en-US.',
 	],
 	'pdf_studio.field.templates.pdf_language.placeholder': ['Ej. es-MX', 'e.g. es-MX'],
 	'pdf_studio.field.templates.pdf_language.validation': [
@@ -1451,6 +1454,11 @@ export const RETIRED_TRANSLATIONS: readonly TranslationSeed[] = [
 	{ key: 'pdf_studio.field.settings.timeout_seconds.note', language: EN_US, value: 'Seconds a single Gotenberg conversion may take.' },
 	{ key: 'pdf_studio.field.templates.pdf_language.note', language: ES_MX, value: 'Define la voz con la que un lector de pantalla pronuncia el texto. Solo queda dentro del PDF si está etiquetado; vacío se escribe como en-US.' },
 	{ key: 'pdf_studio.field.templates.pdf_language.note', language: EN_US, value: 'Sets the voice a screen reader uses for the text. It is only stored in the PDF when tagged; left empty, the PDF says en-US.' },
+	// T6 (S10/S11): the notes said "empty means" before the fields carried defaults.
+	{ key: 'pdf_studio.field.templates.pdf_timezone.note', language: ES_MX, value: 'Zona en la que date y datetime muestran los valores timestamp. Vacío significa UTC. Las fechas sin zona no cambian.' },
+	{ key: 'pdf_studio.field.templates.pdf_timezone.note', language: EN_US, value: 'Zone in which date and datetime print timestamp values. Empty means UTC. Dates without a zone never change.' },
+	{ key: 'pdf_studio.field.templates.pdf_language.note', language: ES_MX, value: 'Define cómo se escriben fechas, números y monedas, y la voz de los lectores de pantalla si el PDF está etiquetado. Vacío equivale a en-US.' },
+	{ key: 'pdf_studio.field.templates.pdf_language.note', language: EN_US, value: 'Sets how dates, numbers and currencies are written, and the screen reader voice when the PDF is tagged. Empty means en-US.' },
 ];
 
 function urlRule(pattern: string): Record<string, unknown> {
@@ -1559,6 +1567,30 @@ function userAuditRelations(collection: string): readonly DesiredRelation[] {
 }
 
 /**
+ * The boolean column the collection's native Archive action manages (S10). The form hides
+ * it, as Directus does for a managed archive field; existing rows take `false`, so nothing
+ * is archived by the upgrade itself.
+ */
+function archivedField(): DesiredField {
+	return {
+		field: 'archived',
+		type: 'boolean',
+		interface: 'boolean',
+		special: ['cast-boolean'],
+		defaultValue: false,
+		nullable: false,
+		hidden: true,
+		searchable: false,
+		translations: fieldTranslation('Archivado'),
+	};
+}
+
+/** The native archive configuration the collection is managed with (S10). */
+function archiveSettings(): DesiredArchive {
+	return { field: 'archived', value: 'true', unarchiveValue: 'false', appFilter: true };
+}
+
+/**
  * The schema S3 requires, and nothing more.
  *
  * Three collections, named fields only, the theme relation (`pdf_templates.theme` →
@@ -1578,6 +1610,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			{ language: EN_US, translation: 'PDF Templates', singular: 'PDF Template', plural: 'PDF Templates' },
 		],
 		sortField: 'sort',
+		archive: archiveSettings(),
 		fields: [
 			{
 				field: 'id',
@@ -1609,7 +1642,13 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				field: 'theme',
 				type: 'integer',
 				interface: 'select-dropdown-m2o',
-				options: { template: '{{ name }}', iconRight: 'palette', placeholder: tr('pdf_studio.field.templates.theme.placeholder') },
+				options: {
+					template: '{{ name }}',
+					iconRight: 'palette',
+					placeholder: tr('pdf_studio.field.templates.theme.placeholder'),
+					// Archived themes leave the selector, but a theme already in use keeps generating (L15).
+					filter: { _or: [{ archived: { _eq: false } }, { archived: { _null: true } }] },
+				},
 				 special: ['m2o'],
 				nullable: true,
 				indexed: true,
@@ -1681,7 +1720,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				field: 'pdf_watermark',
 				type: 'string',
 				interface: 'input',
-				options: { iconRight: 'branding_watermark' },
+				options: { iconRight: 'branding_watermark', placeholder: tr('pdf_studio.field.templates.pdf_watermark.placeholder') },
 				nullable: true,
 				searchable: false,
 				note: tr('pdf_studio.field.templates.pdf_watermark.note'),
@@ -1693,7 +1732,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				field: 'pdf_password_field',
 				type: 'string',
 				interface: 'input',
-				options: { iconRight: 'lock' },
+				options: { iconRight: 'lock', placeholder: tr('pdf_studio.field.templates.pdf_password_field.placeholder') },
 				nullable: true,
 				searchable: false,
 				note: tr('pdf_studio.field.templates.pdf_password_field.note'),
@@ -1715,6 +1754,8 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 						'Europe/London',
 					].map((zone) => ({ text: zone, value: zone })),
 				},
+				defaultValue: 'UTC',
+				retiredDefault: null,
 				nullable: true,
 				searchable: false,
 				note: tr('pdf_studio.field.templates.pdf_timezone.note'),
@@ -1758,15 +1799,22 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				type: 'string',
 				interface: 'select-dropdown',
 				options: {
-					allowOther: true,
-					allowNone: true,
+					allowOther: false,
+					allowNone: false,
 					placeholder: tr('pdf_studio.field.templates.pdf_language.placeholder'),
 					choices: [
 						{ text: 'Español (México) · es-MX', value: 'es-MX' },
 						{ text: 'English (United States) · en-US', value: 'en-US' },
-						{ text: 'Português (Brasil) · pt-BR', value: 'pt-BR' },
 					],
 				},
+				// What earlier releases shipped: a host still holding exactly this takes the two languages.
+				retiredChoices: [
+					{ text: 'Español (México) · es-MX', value: 'es-MX' },
+					{ text: 'English (United States) · en-US', value: 'en-US' },
+					{ text: 'Português (Brasil) · pt-BR', value: 'pt-BR' },
+				],
+				defaultValue: 'en-US',
+				retiredDefault: null,
 				nullable: true,
 				searchable: false,
 				group: 'pdf_accessibility',
@@ -1783,6 +1831,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				}],
 				translations: fieldTranslation('Idioma del documento'),
 			},
+			archivedField(),
 			...auditFields(),
 		],
 		relations: [
@@ -1807,6 +1856,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 			{ language: EN_US, translation: 'PDF Themes', singular: 'PDF Theme', plural: 'PDF Themes' },
 		],
 		sortField: 'sort',
+		archive: archiveSettings(),
 		fields: [
 			{
 				field: 'id',
@@ -1855,6 +1905,7 @@ export const PDF_STUDIO_SCHEMA: DesiredSchema = [
 				translations: fieldTranslation('CSS'),
 				group: 'group_styles',
 			},
+			archivedField(),
 			...auditFields(),
 		],
 		relations: [...userAuditRelations('pdf_themes')],
@@ -2083,7 +2134,12 @@ export const SYSTEM_SCHEMA: DesiredSchema = [
 				type: 'json',
 				interface: COLLECTION_TEMPLATE_INTERFACE,
 				special: ['cast-json'],
-				options: { selectedCollection: 'pdf_templates', template: '{{name}}' },
+				options: {
+					selectedCollection: 'pdf_templates',
+					template: '{{name}}',
+					// Archived templates leave the selector; an assigned one keeps generating (L15).
+					filter: { _or: [{ archived: { _eq: false } }, { archived: { _null: true } }] },
+				},
 				nullable: true,
 				translations: fieldTranslation('Plantilla PDF'),
 				sort: 102,

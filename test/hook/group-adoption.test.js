@@ -109,6 +109,7 @@ function host() {
 					writes.push(`update:${collection}.${patch.field}`);
 					const current = stored(collection, patch.field);
 					Object.assign(current.meta, structuredClone(patch.meta));
+					Object.assign(current.schema, patch.schema);
 				}
 			},
 			RelationsService: class { async createOne() { throw new Error('no relation is created'); } },

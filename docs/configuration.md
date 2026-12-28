@@ -64,21 +64,21 @@ template's `pdf_language` (`en-US` when empty) and convert `timestamp` values to
 
 | Field | Effect |
 | --- | --- |
-| `pdf_timezone` | IANA name such as `America/Mexico_City`; the dropdown also accepts other names. Empty means UTC. `date` and `dateTime` values never shift. |
+| `pdf_timezone` | IANA name such as `America/Mexico_City`; the dropdown also accepts other names. New templates default to `UTC`; a row with no value also uses UTC. `date` and `dateTime` values never shift. |
 
 An invalid stored zone fails with `PDF_STUDIO_TEMPLATE_INVALID` (500) before any record is read.
-Existing installations gain the field at the next start; no data changes.
+Existing installations gain the field and its default at the next start; stored rows are not rewritten.
 
 ## Accessible PDF (per template)
 
-The **Accessibility** group of a template is off and empty by default and then adds nothing to
-the engine request.
+The **Accessibility** options of a template are off by default and then add nothing to the
+engine request.
 
 | Field | Effect |
 | --- | --- |
 | `pdf_tagged` | Sends `nativeTaggedPdf=true`: headings, lists and tables are tagged for screen readers. |
 | `pdf_bookmarks` | Sends `nativeBookmarks=true`: an outline built from `h1`–`h6`. Implies tagging. |
-| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers; a `?lang=` request overrides both. A language tag such as `es-MX`, or empty. |
+| `pdf_language` | Adds `lang` to the composed `<html>` and sets the language of the format helpers; a `?lang=` request overrides both. The dropdown offers only `es-MX` and `en-US` (no other value and no empty one, unless an administrator customized its choices); new templates default to `en-US`. A row with no value uses `en-US`, and another tag already stored (for example `pt-BR`) keeps working. |
 
 - The language is stored in the PDF only when the PDF is tagged. A tagged PDF with no language
   says `en-US`.

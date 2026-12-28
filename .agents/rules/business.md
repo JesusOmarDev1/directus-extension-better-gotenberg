@@ -34,6 +34,8 @@ collection of the requested records.
 - **The form layout is adopted once.** A missing group alias is created at startup and takes only
   its ungrouped declared fields; an existing group is never rearranged, and stored notes, custom
   widths and values are never touched.
+- **Archiving hides, it does not disable.** An archived template or theme leaves lists, selectors
+  and MCP `list_templates`; one already assigned or referenced keeps generating.
 - **Content editors never select a template.** The item interface and the collection sidebar show
   no template picker, write no field configuration and send no template query; the saved
   assignment applies to every user, respecting permissions.

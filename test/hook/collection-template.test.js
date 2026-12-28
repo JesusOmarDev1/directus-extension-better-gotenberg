@@ -98,7 +98,11 @@ test('S1–S2: a clean install plans the divider, toggle and assignment in that 
 
 	assert.equal(template.type, 'json');
 	assert.deepEqual(template.special, ['cast-json']);
-	assert.deepEqual(template.options, { selectedCollection: 'pdf_templates', template: '{{name}}' });
+	assert.deepEqual(template.options, {
+		selectedCollection: 'pdf_templates',
+		template: '{{name}}',
+		filter: { _or: [{ archived: { _eq: false } }, { archived: { _null: true } }] },
+	});
 	assert.equal(template.interface, INTERFACE);
 	assert.equal(template.nullable, true);
 	assert.equal(template.translations.find((entry) => entry.language === 'es-MX')?.translation, 'Plantilla PDF');
@@ -288,6 +292,7 @@ function fakePort(state, writes) {
 					note: existing.note ?? null,
 					translations: existing.translations ?? null,
 					sortField: existing.sortField ?? null,
+					archiveField: existing.archiveField ?? null,
 				};
 			}
 
@@ -310,10 +315,12 @@ function fakePort(state, writes) {
 			state.collections[update.collection].fields[update.definition.field] = {
 				...state.collections[update.collection].fields[update.definition.field],
 				...fieldState(update.definition),
+				defaultValue: update.definition.defaultValue ?? state.collections[update.collection].fields[update.definition.field].defaultValue,
 			};
 		},
 		async updateCollection(update) {
 			writes.push(`updateCollection:${update.collection}`);
+			if (update.archive) state.collections[update.collection].archiveField = update.archive.archiveField;
 		},
 		async createRelation(relation) {
 			writes.push(`createRelation:${relation.collection}.${relation.field}`);
@@ -339,6 +346,7 @@ function fieldState(field) {
 	return {
 		type: field.type,
 		interface: field.interface ?? null,
+		defaultValue: field.defaultValue ?? null,
 		special: [...(field.special ?? [])],
 		options: field.options ?? null,
 		note: field.note ?? null,
@@ -370,6 +378,7 @@ function installedState(systemFields) {
 			note: definition.note,
 			translations: definition.translations ?? null,
 			sortField: definition.sortField ?? null,
+			archiveField: definition.archive?.field ?? null,
 		};
 		items[definition.collection] = definition.seeds ? definition.seeds.map((row) => structuredClone(row)) : [];
 	}

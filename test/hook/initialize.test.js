@@ -41,6 +41,7 @@ function fakeDirectus(initial = {}) {
 						note: existing.note ?? null,
 						translations: existing.translations ?? null,
 						sortField: existing.sortField ?? null,
+						archiveField: existing.archiveField ?? null,
 					};
 				}
 
@@ -62,6 +63,7 @@ function fakeDirectus(initial = {}) {
 					note: definition.note,
 					translations: definition.translations ?? null,
 					sortField: definition.sortField ?? null,
+					archiveField: definition.archive?.field ?? null,
 				};
 				state.items[definition.collection] = [];
 			},
@@ -76,7 +78,7 @@ function fakeDirectus(initial = {}) {
 				record('updateField', { collection: update.collection, field: update.definition.field });
 
 				const current = state.collections[update.collection].fields[update.definition.field];
-				state.collections[update.collection].fields[update.definition.field] = { ...current, ...fieldState(update.definition) };
+				state.collections[update.collection].fields[update.definition.field] = { ...current, ...fieldState(update.definition), defaultValue: update.definition.defaultValue ?? current.defaultValue };
 			},
 
 			async updateCollection(update) {
@@ -88,6 +90,7 @@ function fakeDirectus(initial = {}) {
 					...(update.note !== undefined ? { note: update.note } : {}),
 					...(update.translations !== undefined ? { translations: update.translations } : {}),
 					...(update.sortField !== undefined ? { sortField: update.sortField } : {}),
+					...(update.archive !== undefined ? { archiveField: update.archive.archiveField } : {}),
 				};
 			},
 
@@ -138,6 +141,7 @@ function fieldState(field) {
 	return {
 		type: field.type,
 		interface: field.interface ?? null,
+		defaultValue: field.defaultValue ?? null,
 		special: [...(field.special ?? [])],
 		options: field.options ?? null,
 		note: field.note ?? null,
@@ -173,6 +177,7 @@ function installedState() {
 			note: definition.note,
 			translations: definition.translations ?? null,
 			sortField: definition.sortField ?? null,
+			archiveField: definition.archive?.field ?? null,
 		};
 		items[definition.collection] = definition.seeds ? definition.seeds.map((row) => structuredClone(row)) : [];
 	}

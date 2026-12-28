@@ -98,7 +98,7 @@ type FieldRecord = {
 		readonly?: boolean;
 		required?: boolean;
 	} | null;
-	schema?: { is_nullable?: boolean; is_unique?: boolean; is_indexed?: boolean } | null;
+	schema?: { is_nullable?: boolean; is_unique?: boolean; is_indexed?: boolean; default_value?: unknown } | null;
 };
 
 type CollectionRecord = {
@@ -217,6 +217,10 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 					note: meta?.note ?? null,
 					translations: toCollectionTranslations(meta?.translations),
 					sortField: meta?.sort_field ?? null,
+					archiveField: (meta?.archive_field as string | null | undefined) ?? null,
+					archiveValue: (meta?.archive_value as string | null | undefined) ?? null,
+					unarchiveValue: (meta?.unarchive_value as string | null | undefined) ?? null,
+					archiveAppFilter: (meta?.archive_app_filter as boolean | null | undefined) ?? null,
 				};
 			}
 
@@ -288,6 +292,7 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 				if (update.definition.nullable !== undefined) schema.is_nullable = update.definition.nullable;
 				if (update.definition.unique !== undefined) schema.is_unique = update.definition.unique;
 				if (update.definition.indexed !== undefined) schema.is_indexed = update.definition.indexed;
+				if (update.definition.defaultValue !== undefined) schema.default_value = update.definition.defaultValue;
 				payload.schema = schema;
 			}
 
@@ -304,6 +309,7 @@ export function createDirectusPort(context: InitializationContext): SchemaPort {
 			if (update.note !== undefined) meta.note = update.note;
 			if (update.translations !== undefined) meta.translations = update.translations;
 			if (update.sortField !== undefined) meta.sort_field = update.sortField;
+			if (update.archive !== undefined) Object.assign(meta, archiveMeta(update.archive));
 
 			await new services.CollectionsService(options()).updateOne(update.collection, { meta });
 			await refresh();
@@ -537,6 +543,7 @@ function toFieldSnapshots(fields: readonly FieldRecord[]): Record<string, FieldS
 			interface: field.meta?.interface ?? null,
 			special: field.meta?.special ?? [],
 			options: field.meta?.options ?? null,
+			defaultValue: field.schema?.default_value ?? null,
 			note: field.meta?.note ?? null,
 			width: field.meta?.width ?? null,
 			sort: field.meta?.sort ?? null,
@@ -674,9 +681,24 @@ function collectionPayload(definition: DesiredCollection): Record<string, unknow
 			hidden: false,
 			translations: definition.translations ?? null,
 			sort_field: definition.sortField ?? null,
+			...(definition.archive && archiveMeta({
+				archiveField: definition.archive.field,
+				archiveValue: definition.archive.value,
+				unarchiveValue: definition.archive.unarchiveValue,
+				archiveAppFilter: definition.archive.appFilter,
+			})),
 		},
 		schema: {},
 		fields: definition.fields.map((field, index) => fieldPayload(field, index)),
+	};
+}
+
+function archiveMeta(archive: NonNullable<CollectionUpdate['archive']>): Record<string, unknown> {
+	return {
+		archive_field: archive.archiveField,
+		archive_value: archive.archiveValue,
+		unarchive_value: archive.unarchiveValue,
+		archive_app_filter: archive.archiveAppFilter,
 	};
 }
 

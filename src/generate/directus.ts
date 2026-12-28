@@ -213,10 +213,12 @@ export function createDataPort(context: DataContext): DataPort {
 				readAll('directus_collections'),
 			]);
 			const named = (themes ?? []).map((row) => ({ id: row.id as number, name: text(row.name) }));
+			// Archived rows leave the lists only: reading one by id still works (L15).
+			const archived = new Set((themes ?? []).filter((row) => row.archived === true).map((row) => row.id));
 			const assigned = collections?.map((row) => ({ name: String(row.collection), template: collectionTemplateId(row) }));
 
 			return {
-				templates: (templates ?? []).map((row) => {
+				templates: (templates ?? []).filter((row) => row.archived !== true).map((row) => {
 					const theme = row.theme as number | null | undefined;
 
 					return {
@@ -231,7 +233,7 @@ export function createDataPort(context: DataContext): DataPort {
 						}),
 					};
 				}),
-				themes: named,
+				themes: named.filter(({ id }) => !archived.has(id)),
 			};
 		},
 

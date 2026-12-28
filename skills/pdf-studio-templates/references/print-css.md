@@ -14,8 +14,8 @@
 | `logo` | Id of a PNG or JPEG in Directus Files, at most 512 KiB; then place `{{logo}}` |
 | `pdf_tagged` | Tagged PDF for screen readers |
 | `pdf_bookmarks` | Outline from `h1`–`h6`; implies tagging |
-| `pdf_language` | Tag such as `es-MX` or `en-US`, or empty; the default language of the document and format helpers (`?lang=` overrides it) |
-| `pdf_timezone` | IANA zone such as `America/Mexico_City` for timestamps in `date`/`datetime`; empty = UTC |
+| `pdf_language` | `es-MX` or `en-US` (default `en-US`); the default language of the document and format helpers (`?lang=` overrides it) |
+| `pdf_timezone` | IANA zone such as `America/Mexico_City` for timestamps in `date`/`datetime`; default `UTC` |
 
 Use real headings, `thead`/`th` and `lang`-appropriate text for accessibility. Tagging is not a PDF/UA certification.
 
