@@ -45,6 +45,9 @@ export type CollectionApiClient = ApiClient & {
  *
  * No template query is sent: the server resolves the template configured on the
  * collection and answers a localized error when it is missing.
+ *
+ * The query route splits `id` on commas, so one record whose key contains a comma goes to
+ * the literal route: it would select other records.
  */
 export function collectionDocumentUrl(
 	collection: string,
@@ -53,8 +56,9 @@ export function collectionDocumentUrl(
 	language = '',
 ): string {
 	const selection = ids.map((id) => encodeURIComponent(String(id))).join(',');
+	const target = ids.length === 1 && String(ids[0]).includes(',') ? `/${selection}?` : `?id=${selection}&`;
 
-	return `/pdf-studio/document/${encodeURIComponent(collection)}?id=${selection}&output=${encodeURIComponent(output)}${language && `&lang=${encodeURIComponent(language)}`}`;
+	return `/pdf-studio/document/${encodeURIComponent(collection)}${target}output=${encodeURIComponent(output)}${language && `&lang=${encodeURIComponent(language)}`}`;
 }
 
 /** Whether a selection is above the hard batch ceiling (S23). */
@@ -104,6 +108,10 @@ export async function requestCollectionDocument(
 ): Promise<{ blob: Blob; filename: string; unreadablePasses?: true }> {
 	const url = collectionDocumentUrl(input.collection, input.ids, input.output, input.language);
 	let response: ApiResponse;
+
+	if (input.ids.length > 1 && input.ids.some((id) => String(id).includes(','))) {
+		throw new CollectionDocumentError(null, t(input.locale, 'layout.pdf.comma_key'));
+	}
 
 	try {
 		response = await requestDownload(api, url, input);

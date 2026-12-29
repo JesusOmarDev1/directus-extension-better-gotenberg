@@ -679,3 +679,20 @@ test('S4: active, embedded and local-file vectors are each refused', () => {
 		assert.throws(() => composeDocument(input), { code }, JSON.stringify(input));
 	}
 });
+
+test('S40: a margin box inside @page neither ends the rule nor sets the page geometry', () => {
+	const inside = '@bottom-center { content: "x"; margin: 99mm; size: A5; }';
+	const expected = { width: 297, height: 210, margin: 10 };
+
+	for (const css of [
+		`@page { ${inside} size: A4 landscape; margin: 10mm; }`,
+		`@page { size: A4 landscape; ${inside} margin: 10mm; }`,
+		'@page { @bottom-center { content: "x" } size: A4 landscape; margin: 10mm; }',
+	]) {
+		assert.deepEqual(documentApi.pageSheetFromCss(css), expected, css);
+	}
+
+	for (const css of ['@page { size: A4 landscape; margin: 10mm;', '@page { @top-center { content: "x" } size: A4 landscape;']) {
+		assert.deepEqual(documentApi.pageSheetFromCss(css), documentApi.DEFAULT_PAGE_SHEET, css);
+	}
+});

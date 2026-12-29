@@ -384,7 +384,10 @@ function logFailure(logger: unknown): (message: string) => void {
 
 	return (message) => {
 		try {
-			target?.error?.(message);
+			// Messages quote request values: a line break or escape in one must not write a
+			// second log line or drive the operator's terminal.
+			target?.error?.(message.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (character) =>
+				`\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`));
 		} catch {
 			// Logging is best effort: the response is what decides the request.
 		}

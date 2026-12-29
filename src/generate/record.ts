@@ -1,5 +1,5 @@
 import { compileTemplate, renderCompiledTemplate, templateReads } from '../render/index.ts';
-import { fieldUnavailable, recordUnreadable } from './diagnostics.ts';
+import { fieldUnavailable, passwordEmpty, passwordUnreadable, recordUnreadable } from './diagnostics.ts';
 import { composeDocument, pageSheetCss, pageSheetFromCss } from './document.ts';
 import { loadTemplate, loadTheme } from './template.ts';
 import { loadImages } from './images.ts';
@@ -135,6 +135,20 @@ export async function loadChoices(
 	return labels === undefined ? undefined : data.readChoices(collection, labels, languages);
 }
 
+/**
+ * The record's own password. A field the requester may not read is absent from the row,
+ * and a concealed one arrives masked: encrypting with the mask would protect nothing.
+ */
+export function readPassword(record: RecordRow, field: string, id: string): string {
+	const value = Object.hasOwn(record, field) ? record[field] : undefined;
+
+	if (value === undefined || value === '**********') throw passwordUnreadable(id, field);
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+	if (typeof value === 'string' && value.trim() !== '') return value;
+
+	throw passwordEmpty(id, field);
+}
+
 /** Renders one existing record as a complete, self-contained HTML document. */
 export async function previewHtml(
 	request: { collection: string; id: string; templateId?: string | null; language?: string | null },
@@ -150,6 +164,8 @@ export async function previewHtml(
 	const record = rows[0];
 
 	if (record === null || record === undefined) throw recordUnreadable(1, [id]);
+	// Not encrypted, but it must not open for someone who cannot read the password.
+	if (template.passwordField !== null) readPassword(record, template.passwordField, id);
 
 	applyTranslations([record], await data.readTranslations(collection, renderRecord.reads.paths), language.wanted);
 
@@ -178,34 +194,31 @@ export async function previewHtml(
  */
 function previewPageSheet(document: ComposedDocument, templateCss: string | null): string {
 	const sheet = pageSheetFromCss(templateCss);
-	const content = inlineStylesheets(document);
 	const style = `<style data-asset="preview-sheet.css">\n${pageSheetCss(sheet).replace(/<\/style/gi, '<\\/style')}\n</style>`;
+	const { html } = document;
+	// Positions in the composed document, taken before any stylesheet is inlined: its head
+	// holds no author text, so the first `<body>` is the shell's, and so is the last `</body>`.
+	const opened = html.indexOf('<body>') + '<body>'.length;
+	const closed = html.lastIndexOf('</body>');
 
 	// The composed document opens `<body>` and flows header/footer/content; the sheet wraps
 	// the flow, and the viewer rules style the html/body around it.
-	const opened = content.replace('<body>', () => `<body>\n${style}\n<div class="pdf-studio-page">`);
-	const closed = opened.replace('</body>', () => `</div>\n</body>`);
-
-	return closed;
+	return `${inlineStylesheets(html.slice(0, opened), document)}\n${style}\n<div class="pdf-studio-page">${html.slice(opened, closed)}</div>\n${html.slice(closed)}`;
 }
 
 /**
- * Turns the composed document's stylesheet links into inline `style` elements.
+ * Turns the stylesheet links of the composed head into inline `style` elements.
  *
  * Composition addresses its stylesheets by the names the converter serves them under,
  * which a browser cannot resolve: the preview would lose every style. The stylesheets
  * are the ones composition already validated, and `</style` is escaped so a stylesheet
- * cannot end the element early.
+ * cannot end the element early. One pass over the head: inlined CSS is never searched.
  */
-function inlineStylesheets(document: ComposedDocument): string {
-	let html = document.html;
+function inlineStylesheets(head: string, document: ComposedDocument): string {
+	const styles = new Map(document.assets.map((asset) => [
+		`<link rel="stylesheet" href="${asset.name}">`,
+		`<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`,
+	]));
 
-	for (const asset of document.assets) {
-		const link = `<link rel="stylesheet" href="${asset.name}">`;
-		const style = `<style data-asset="${asset.name}">\n${asset.text.replace(/<\/style/gi, '<\\/style')}\n</style>`;
-
-		html = html.replace(link, () => style);
-	}
-
-	return html;
+	return head.replace(/<link rel="stylesheet" href="[^"]*">/g, (link) => styles.get(link) ?? link);
 }

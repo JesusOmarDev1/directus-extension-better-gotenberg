@@ -1,7 +1,8 @@
-import { parseFragment, serialize } from 'parse5';
+import { defaultTreeAdapter, parseFragment, serialize } from 'parse5';
 import * as csstree from 'css-tree';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { templateInvalid } from './diagnostics.ts';
+import { MAX_HTML_NODES, MAX_OPEN_ELEMENTS } from '../shared/limits.ts';
 
 /**
  * Parser-backed checks for template markup and CSS.
@@ -110,6 +111,49 @@ function childList(parent: HtmlParent): HtmlNode[] {
 	return parent.childNodes as HtmlNode[];
 }
 
+/**
+ * The default tree, bounded while it is built: unclosed formatting tags are reopened in
+ * every later paragraph, so a small input can ask for far more nodes than it has tags.
+ */
+function boundedTreeAdapter(): typeof defaultTreeAdapter {
+	let nodes = 0;
+	let open = 0;
+	const count = (): void => {
+		if ((nodes += 1) > MAX_HTML_NODES) throw templateInvalid(`The template markup produces more than ${MAX_HTML_NODES} nodes.`);
+	};
+	// Text is merged into the node before it, so only a new node counts.
+	const countAdded = (parent: DefaultTreeAdapterTypes.ParentNode, insert: () => void): void => {
+		const before = parent.childNodes.length;
+
+		insert();
+
+		if (parent.childNodes.length > before) count();
+	};
+
+	return {
+		...defaultTreeAdapter,
+		createElement: (...args) => {
+			count();
+
+			return defaultTreeAdapter.createElement(...args);
+		},
+		createCommentNode: (data) => {
+			count();
+
+			return defaultTreeAdapter.createCommentNode(data);
+		},
+		insertText: (parent, text) => countAdded(parent, () => defaultTreeAdapter.insertText(parent, text)),
+		insertTextBefore: (parent, text, reference) =>
+			countAdded(parent, () => defaultTreeAdapter.insertTextBefore(parent, text, reference)),
+		onItemPush: () => {
+			if ((open += 1) > MAX_OPEN_ELEMENTS) throw templateInvalid(`The template markup nests more than ${MAX_OPEN_ELEMENTS} elements.`);
+		},
+		onItemPop: () => {
+			open -= 1;
+		},
+	};
+}
+
 function removeScripts(parent: HtmlParent): void {
 	parent.childNodes = parent.childNodes.filter((child) => !(isElement(child) && child.tagName.toLowerCase() === 'script'));
 
@@ -128,7 +172,7 @@ function removeScripts(parent: HtmlParent): void {
  * reference and returns the serialized, well-formed markup.
  */
 export function sanitizeHtmlFragment(html: string, validateReference: ReferenceValidator): string {
-	const fragment = parseFragment(html);
+	const fragment = parseFragment(html, { treeAdapter: boundedTreeAdapter() });
 
 	removeScripts(fragment);
 	sanitizeChildren(fragment, validateReference);
@@ -153,7 +197,7 @@ function sanitizeElement(element: HtmlElement, validateReference: ReferenceValid
 		assertStylesheetSafe(styleTextOf(element), 'an embedded style element in the template', validateReference);
 	}
 
-	if (tagName === 'meta' && isMetaRefresh(element)) throw invalidMarkup();
+	if (tagName === 'meta') validateMeta(element);
 
 	if (OPAQUE_ELEMENTS.has(tagName)) throw invalidMarkup();
 
@@ -186,6 +230,10 @@ function sanitizeAttributes(element: HtmlElement, validateReference: ReferenceVa
 			? attribute.name
 			: `${attribute.prefix}:${attribute.name}`;
 		const name = rawName.toLowerCase();
+
+		if (name === 'charset' && attribute.value.toLowerCase() !== 'utf-8') {
+			throw templateInvalid('A charset attribute in the template declares a charset other than UTF-8.');
+		}
 
 		if (name.startsWith('on')) continue;
 
@@ -241,10 +289,17 @@ function validateReferenceAttribute(
 	validateReference(value, where);
 }
 
-function isMetaRefresh(element: HtmlElement): boolean {
-	return element.attrs.some(
-		(attribute) => attribute.name.toLowerCase() === 'http-equiv' && attribute.value.trim().toLowerCase() === 'refresh',
-	);
+/** A `<meta http-equiv>` may neither navigate nor declare a charset other than UTF-8. */
+function validateMeta(element: HtmlElement): void {
+	const valueOf = (name: string): string =>
+		(element.attrs.find((attribute) => attribute.name.toLowerCase() === name)?.value ?? '').trim().toLowerCase();
+	const directive = valueOf('http-equiv');
+
+	if (directive === 'refresh') throw invalidMarkup();
+
+	if (directive === 'content-type' && /charset\s*=(?!\s*["']?utf-8["']?\s*(?:;|$))/.test(valueOf('content'))) {
+		throw templateInvalid('A <meta> element in the template declares a charset other than UTF-8.');
+	}
 }
 
 function styleTextOf(element: HtmlElement): string {
@@ -276,21 +331,27 @@ function parseSrcset(value: string): string[] {
 		}
 
 		if (url.endsWith(',')) {
-			const trimmed = url.replace(/,+$/, '');
+			// A backward scan: a trailing-comma pattern retries from every comma of an inner run.
+			let end = url.length;
+
+			while (url[end - 1] === ',') end -= 1;
+
+			const trimmed = url.slice(0, end);
 			if (trimmed !== '') urls.push(trimmed);
 			continue;
 		}
 
 		urls.push(url);
 
-		let parentheses = 0;
+		// The standard's "in parentheses" state is a flag: parentheses do not nest.
+		let parentheses = false;
 
 		while (index < value.length) {
 			const character = value[index] ?? '';
 
-			if (character === '(') parentheses += 1;
-			else if (character === ')' && parentheses > 0) parentheses -= 1;
-			else if (character === ',' && parentheses === 0) {
+			if (character === '(') parentheses = true;
+			else if (character === ')') parentheses = false;
+			else if (character === ',' && !parentheses) {
 				index += 1;
 				break;
 			}
@@ -356,14 +417,9 @@ function validateCssTree(ast: csstree.CssNode, label: string, validateReference:
 		if (node.type === 'Function') {
 			const name = decodeCssName(node.name);
 
-			if (name === 'url') {
-				const value = urlFunctionValue(node);
-
-				if (value === null) throw invalidCss(label);
-
-				validateReference(value, `url() in ${label}`);
-				return;
-			}
+			// A plain url() parses as a Url node. An escaped name does not, and then css-tree
+			// and the browser disagree about where the address ends.
+			if (name === 'url') throw invalidCss(label);
 
 			if (STRING_URL_FUNCTIONS.has(name)) {
 				for (const child of node.children) {
@@ -383,10 +439,28 @@ function validateCssTree(ast: csstree.CssNode, label: string, validateReference:
 			return;
 		}
 
+		if (node.type === 'Atrule' && decodeCssName(node.name) === 'charset' && !isUtf8Charset(node)) {
+			throw templateInvalid(`The CSS in ${label} declares a charset other than UTF-8.`);
+		}
+
 		if (node.type === 'Atrule' && decodeCssName(node.name) === 'import') {
 			validateImportTarget(node, label, validateReference);
 		}
 	});
+}
+
+/** Whether an `@charset` names UTF-8, quoted or not. */
+function isUtf8Charset(node: csstree.Atrule): boolean {
+	const prelude = node.prelude;
+
+	if (prelude === null || prelude.type !== 'AtrulePrelude') return false;
+
+	const [first, second] = Array.from(prelude.children);
+
+	if (second !== undefined) return false;
+
+	return (first?.type === 'String' && first.value.toLowerCase() === 'utf-8')
+		|| (first?.type === 'Identifier' && first.name.toLowerCase() === 'utf-8');
 }
 
 function validateImportTarget(
@@ -418,15 +492,6 @@ function validateImportTarget(
 	if (first.type === 'Function' && decodeCssName(first.name) === 'url') return;
 
 	throw invalidCss(label);
-}
-
-function urlFunctionValue(node: csstree.FunctionNode): string | null {
-	const children = Array.from(node.children);
-
-	if (children.length === 0) return '';
-	if (children.length === 1 && children[0]?.type === 'String') return (children[0] as csstree.StringNode).value;
-
-	return null;
 }
 
 function decodeCssName(name: string): string {

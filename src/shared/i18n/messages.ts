@@ -116,6 +116,8 @@ const enUS = {
 		'The image of record {record} ({part}, line {line}, column {column}) is larger than {maxMiB} MiB after resizing. Give the marker a smaller width or height, or upload a smaller file.',
 	'image.unsupported':
 		'The file of the image marker of record {record} ({part}, line {line}, column {column}) is not a PNG, JPEG, GIF, WEBP or AVIF image. Select an image of one of those types.',
+	'image.too_many_sizes':
+		'The image marker of record {record} ({part}, line {line}, column {column}) asks for one file in more than {maximum} different sizes. Use fewer width and height combinations for the same file.',
 	'image.total.document':
 		'The images of record {record} add up to more than {maxMiB} MiB. Print fewer or smaller images.',
 	'image.total.run':
@@ -172,15 +174,12 @@ const enUS = {
 		'PDF Studio is turned off for this collection. An administrator can turn it on in the collection configuration (Collection Configuration → PDF Studio).',
 	'interface.collection_unassigned':
 		'This collection has no PDF Studio template assigned. An administrator must choose one in the collection configuration (PDF Template) before anything can be generated or downloaded.',
-	'interface.loading_preview': 'Loading preview…',
 	'interface.generating_pdf': 'Generating PDF…',
 	'interface.downloaded': 'PDF downloaded: {filename}',
 	'interface.passes_unreadable': 'The saved optimization passes could not be read, so the PDF was optimized with all of them. An administrator can save them again in PDF settings.',
 	'interface.dialog_preview_title': 'PDF preview',
 	'interface.close_preview': 'Close preview',
-	'interface.more_actions': 'More actions',
 	'interface.preview_pages': 'Page navigation',
-	'interface.preview_view': 'Zoom and rotation',
 	'interface.zoom_in': 'Zoom in',
 	'interface.zoom_out': 'Zoom out',
 	'interface.fit_page': 'Fit page',
@@ -232,6 +231,7 @@ const enUS = {
 	'studio.language_template': 'Template language',
 	'layout.pdf.zip_hint': 'The ZIP needs two or more records.',
 	'layout.pdf.failed': 'PDF Studio could not generate the document. Check the record, its template and its theme, then try again.',
+	'layout.pdf.comma_key': 'A selected record has a key that contains a comma, so it cannot be downloaded with others. Download that record on its own.',
 	'layout.pdf.batch_too_large': 'The selection has {count} records; PDF Studio accepts at most {maximum} per download. Reduce the selection.',
 	'layout.pdf.advanced.title': 'PDF settings',
 	'layout.pdf.advanced.for_all': 'For everyone',
@@ -417,6 +417,8 @@ const esMX: Record<MessageKey, string> = {
 		'La imagen del registro {record} ({part}, línea {line}, columna {column}) supera los {maxMiB} MiB ya redimensionada. Da al marcador un width o height menor, o sube un archivo más pequeño.',
 	'image.unsupported':
 		'El archivo del marcador de imagen del registro {record} ({part}, línea {line}, columna {column}) no es una imagen PNG, JPEG, GIF, WEBP ni AVIF. Selecciona una imagen de uno de esos tipos.',
+	'image.too_many_sizes':
+		'El marcador de imagen del registro {record} ({part}, línea {line}, columna {column}) pide un mismo archivo en más de {maximum} tamaños distintos. Usa menos combinaciones de width y height para el mismo archivo.',
 	'image.total.document':
 		'Las imágenes del registro {record} suman más de {maxMiB} MiB. Imprime menos imágenes o más pequeñas.',
 	'image.total.run':
@@ -469,15 +471,12 @@ const esMX: Record<MessageKey, string> = {
 		'PDF Studio está desactivado para esta colección. Un administrador puede activarlo en la configuración de la colección (Configuración de Colección → PDF Studio).',
 	'interface.collection_unassigned':
 		'Esta colección no tiene ninguna plantilla de PDF Studio asignada. Un administrador debe elegir una en la configuración de la colección (Plantilla PDF) antes de poder generar o descargar algo.',
-	'interface.loading_preview': 'Cargando vista previa…',
 	'interface.generating_pdf': 'Generando PDF…',
 	'interface.downloaded': 'PDF descargado: {filename}',
 	'interface.passes_unreadable': 'No se pudieron leer los pasos de optimización guardados, así que el PDF se optimizó con todos. Un administrador puede volver a guardarlos en los ajustes del PDF.',
 	'interface.dialog_preview_title': 'Vista previa del PDF',
 	'interface.close_preview': 'Cerrar vista previa',
-	'interface.more_actions': 'Más acciones',
 	'interface.preview_pages': 'Navegación de páginas',
-	'interface.preview_view': 'Zoom y rotación',
 	'interface.zoom_in': 'Acercar',
 	'interface.zoom_out': 'Alejar',
 	'interface.fit_page': 'Ajustar a la página',
@@ -528,6 +527,7 @@ const esMX: Record<MessageKey, string> = {
 	'studio.language_template': 'Idioma de la plantilla',
 	'layout.pdf.zip_hint': 'El ZIP necesita dos o más registros.',
 	'layout.pdf.failed': 'PDF Studio no pudo generar el documento. Revisa el registro, su plantilla y su tema, y vuelve a intentarlo.',
+	'layout.pdf.comma_key': 'Un registro seleccionado tiene una clave que contiene una coma, así que no se puede descargar junto con otros. Descarga ese registro por separado.',
 	'layout.pdf.batch_too_large': 'La selección tiene {count} registros; PDF Studio acepta como máximo {maximum} por descarga. Reduce la selección.',
 	'layout.pdf.advanced.title': 'Ajustes del PDF',
 	'layout.pdf.advanced.for_all': 'Para todos',

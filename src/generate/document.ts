@@ -91,7 +91,7 @@ export function pageSheetFromCss(templateCss: string | null | undefined): PageSh
 
 	if (margin) {
 		const first = margin.split(/\s+/)[0] ?? '';
-		const millimeters = /^([0-9]*\.?[0-9]+)\s*mm$/i.exec(first);
+		const millimeters = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*mm$/i.exec(first);
 
 		if (millimeters) sheet.margin = Number(millimeters[1]);
 	}
@@ -116,7 +116,7 @@ export function pageSheetFromCss(templateCss: string | null | undefined): PageSh
 		return sheet;
 	}
 
-	const pair = /^([0-9]*\.?[0-9]+)\s*mm\s+([0-9]*\.?[0-9]+)\s*mm$/i.exec(size);
+	const pair = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*mm\s+([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*mm$/i.exec(size);
 
 	if (pair) {
 		sheet.width = Number(pair[1]);
@@ -133,9 +133,25 @@ function pageRuleBody(css: string): string | null {
 	if (end === null) return null;
 
 	const open = css.indexOf('{', end);
-	const close = open < 0 ? -1 : css.indexOf('}', open + 1);
+	if (open < 0) return null;
 
-	return close < 0 ? null : css.slice(open + 1, close);
+	// Only the rule's own declarations: nested margin boxes hold theirs.
+	let body = '';
+	let depth = 0;
+
+	for (let index = open; index < css.length; index += 1) {
+		const current = css[index];
+
+		if (current === '{') depth += 1;
+		else if (current === '}') {
+			depth -= 1;
+			if (depth === 0) return body;
+			// Keeps the box's selector apart from the declaration after it.
+			if (depth === 1) body += ';';
+		} else if (depth === 1) body += current;
+	}
+
+	return null;
 }
 
 /** The viewer CSS that lays one page sheet out on a neutral canvas (S40, S44). */

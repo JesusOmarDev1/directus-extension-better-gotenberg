@@ -2,7 +2,7 @@ import { invalidConfiguration, PdfStudioError } from '../shared/errors.ts';
 import type { Wording } from '../shared/errors.ts';
 import { t, wording } from '../shared/i18n/index.ts';
 import { TemplateError } from '../render/errors.ts';
-import { MAX_BATCH_PDF_MIB, MAX_DOCUMENT_IMAGE_MIB, MAX_IMAGE_MIB, MAX_RUN_IMAGE_MIB } from '../shared/limits.ts';
+import { MAX_BATCH_PDF_MIB, MAX_DOCUMENT_IMAGE_MIB, MAX_IMAGE_MIB, MAX_IMAGE_SIZES, MAX_RUN_IMAGE_MIB } from '../shared/limits.ts';
 
 /**
  * The generation diagnostics.
@@ -150,6 +150,11 @@ export function imageRefused(
 	const key = reason === 'too-large' ? 'image.too_large' : reason === 'invalid' || reason === 'unsupported' ? 'image.unsupported' : `image.${reason}` as const;
 
 	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', wording(key, { ...marker, maxMiB: MAX_IMAGE_MIB }));
+}
+
+/** One run asks for more sizes of one file than it may, naming the marker that does. */
+export function imageSizesExceeded(marker: { record: string; part: string; line: number; column: number }): PdfStudioError {
+	return new PdfStudioError('PDF_STUDIO_ASSET_INVALID', wording('image.too_many_sizes', { ...marker, maximum: MAX_IMAGE_SIZES }));
 }
 
 /** The images of one document are over their budget. */

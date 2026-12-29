@@ -7,9 +7,7 @@ import {
 	batchTooLarge,
 	batchTooLargePdf,
 	noRecords,
-	passwordEmpty,
 	passwordMergeRefused,
-	passwordUnreadable,
 	recordUnreadable,
 } from './diagnostics.ts';
 import { createDocumentComposer } from './document.ts';
@@ -17,7 +15,7 @@ import { loadFonts, referencedFonts } from './fonts.ts';
 import { convertHtml, mergePdfs, requestTimeoutMs, resolveBaseUrl } from './gotenberg.ts';
 import { documentFilename, internalName } from './naming.ts';
 import { abortError, withConversionSlot, withMergeSlot } from './slots.ts';
-import { createRecordRenderer, loadChoices } from './record.ts';
+import { createRecordRenderer, loadChoices, readPassword } from './record.ts';
 import { loadImages } from './images.ts';
 import { applyTranslations, runLanguage } from './translations.ts';
 import { loadTemplate, loadTheme } from './template.ts';
@@ -51,8 +49,6 @@ export type GenerateRequest = {
 	 * `preview` is one record for the Studio dialog, never encrypted.
 	 */
 	output?: 'zip' | 'merged' | 'preview' | string | null;
-	/** The operator's filename suffix override. */
-	filenameSuffix?: string | null;
 };
 
 export type GenerateDependencies = {
@@ -102,7 +98,6 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	// Only a run that optimizes reads the passes, so only that run reports them.
 	const warned = settings.optimize === true && row.unreadable_passes === true ? { unreadablePasses: true as const } : {};
 	const prefix = settings.filename_prefix;
-	const override = request.filenameSuffix;
 
 	const loaded = await loadTemplate(dependencies.data, { collection, templateId: request.templateId });
 	const language = runLanguage(request.language, loaded.language);
@@ -149,7 +144,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		const password = passwordField === null ? template.password : readPassword(record, passwordField, recordIdentifier);
 		const named = withoutField(record, passwordField);
 		// An entry of a ZIP is titled as it would be if downloaded alone.
-		const title = pdfTitle(documentFilename({ prefix, override, record: named, count: 1, contentType: 'application/pdf' }));
+		const title = pdfTitle(documentFilename({ prefix, record: named, count: 1, contentType: 'application/pdf' }));
 
 		return {
 			label: `record ${recordIdentifier}`,
@@ -235,7 +230,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 
 		return {
 			bytes: only.bytes,
-			filename: documentFilename({ prefix, override, record: first, count: 1, contentType: 'application/pdf' }),
+			filename: documentFilename({ prefix, record: first, count: 1, contentType: 'application/pdf' }),
 			contentType: 'application/pdf',
 			count: 1,
 			...guarded,
@@ -244,7 +239,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 	}
 
 	if (request.output === 'merged') {
-		const filename = documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/pdf' });
+		const filename = documentFilename({ prefix, record: records[0], count: files.length, contentType: 'application/pdf' });
 		const merged = await withMergeSlot(dependencies.signal, () => mergePdfs({
 			http: dependencies.http,
 			baseUrl,
@@ -269,7 +264,7 @@ export async function generate(request: GenerateRequest, dependencies: GenerateD
 		bytes: createZip(files),
 		...guarded,
 		...warned,
-		filename: documentFilename({ prefix, override, record: records[0], count: files.length, contentType: 'application/zip' }),
+		filename: documentFilename({ prefix, record: records[0], count: files.length, contentType: 'application/zip' }),
 		contentType: 'application/zip',
 		count: files.length,
 	};
@@ -309,20 +304,6 @@ function mergeStages(quality: readonly EngineStage[], title: string, password: s
 	if (password !== null) stages.push({ op: 'encrypt', userPassword: password });
 
 	return stages;
-}
-
-/**
- * The record's own password. A field the requester may not read is absent from the row,
- * and a concealed one arrives masked: encrypting with the mask would protect nothing.
- */
-function readPassword(record: RecordRow, field: string, id: string): string {
-	const value = Object.hasOwn(record, field) ? record[field] : undefined;
-
-	if (value === undefined || value === '**********') throw passwordUnreadable(id, field);
-	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-	if (typeof value === 'string' && value.trim() !== '') return value;
-
-	throw passwordEmpty(id, field);
 }
 
 /** The record as filenames and titles may see it: without its password. */

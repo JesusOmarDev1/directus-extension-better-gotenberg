@@ -1,5 +1,5 @@
-import { MAX_CONCURRENT_IMAGE_READS, MAX_DOCUMENT_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_RUN_IMAGE_BYTES } from '../shared/limits.ts';
-import { documentImagesTooLarge, imageRefused, runImagesTooLarge } from './diagnostics.ts';
+import { MAX_CONCURRENT_IMAGE_READS, MAX_DOCUMENT_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_SIZES, MAX_RUN_IMAGE_BYTES } from '../shared/limits.ts';
+import { documentImagesTooLarge, imageRefused, imageSizesExceeded, runImagesTooLarge } from './diagnostics.ts';
 import { inspectImage } from './logo.ts';
 import { abortError } from './slots.ts';
 import type { ImageSource, RecordRenderer } from './record.ts';
@@ -48,6 +48,17 @@ export async function loadImages(
 	}
 
 	const queue = [...first];
+	const sizes = new Map<string, number>();
+
+	for (const [, { record, wanted: [part, request] }] of queue) {
+		const file = request.id.toLowerCase();
+		const count = (sizes.get(file) ?? 0) + 1;
+
+		if (count > MAX_IMAGE_SIZES) throw imageSizesExceeded({ record, part, line: request.line, column: request.column });
+
+		sizes.set(file, count);
+	}
+
 	const loaded = new Map<string, ReturnType<typeof inspectImage>>();
 	let next = 0;
 	let held = 0;

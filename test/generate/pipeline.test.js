@@ -359,14 +359,6 @@ test('S4: a failing conversion discards the whole run', async () => {
 	);
 });
 
-test('S4: the operator suffix override renames the delivered file', async () => {
-	const { data, http } = deps({ config: { records: [{ id: 'r1', title: 'Uno' }] } });
-
-	const result = await generate({ collection: 'invoices', ids: ['r1'], filenameSuffix: 'contrato' }, { data, http });
-
-	assert.equal(result.filename, 'acme-contrato.pdf');
-});
-
 test('S10: header and footer are rendered per record inside index.html, not as extra parts', async () => {
 	const template = {
 		...TEMPLATE,

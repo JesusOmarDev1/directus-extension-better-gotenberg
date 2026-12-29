@@ -305,3 +305,22 @@ test('S4: an unexpected failure is a tool error with a code and no detail', asyn
 	assert.match(answer.json.result.content[0].text, /^PDF_STUDIO_INTERNAL_ERROR: /);
 	assert.doesNotMatch(answer.text, /hunter2|postgres|\bat /);
 });
+
+test('S17: one POST holds at most 10 messages, refused before any tool runs', async () => {
+	const batch = (count) => Array.from({ length: count }, (_, index) => ({ ...call, id: index + 1 }));
+	const refused = fakeHost();
+	const answer = await send(refused, { body: batch(11) });
+
+	assert.equal(answer.status, 400, answer.text);
+	assert.deepEqual(answer.json, {
+		jsonrpc: '2.0',
+		id: null,
+		error: { code: -32600, message: 'Invalid Request: Batch must not exceed 10 messages' },
+	});
+	assert.deepEqual(refused.reads.map(([collection]) => collection), ['pdf_settings']);
+
+	const allowed = await send(fakeHost(), { body: batch(10) });
+
+	assert.equal(allowed.status, 200, allowed.text);
+	assert.equal(allowed.json.length, 10);
+});

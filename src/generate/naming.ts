@@ -35,12 +35,14 @@ function sanitizePrefix(value: unknown): string {
 function clean(value: unknown): string {
 	if (value === null || value === undefined) return '';
 
-	return String(value)
+	const safe = String(value)
 		.normalize('NFC')
 		.trim()
 		.replace(/[^\p{L}\p{N}._-]+/gu, '-')
-		.replace(/-{2,}/g, '-')
-		.slice(0, MAX_SEGMENT);
+		.replace(/-{2,}/g, '-');
+
+	// Cut between code points: half a surrogate pair cannot be encoded in a header.
+	return Array.from(safe).slice(0, MAX_SEGMENT).join('');
 }
 
 /** The title, then the description, then the record id: the first readable one wins. */
@@ -57,8 +59,6 @@ export function readableSuffix(record: Record<string, unknown> | null | undefine
 export type FilenameInput = {
 	/** `pdf_settings.filename_prefix`, used verbatim. */
 	prefix: string | null | undefined;
-	/** The operator's suffix override, which never replaces the prefix. */
-	override?: string | null;
 	record?: Record<string, unknown> | null;
 	count: number;
 	contentType: ContentType;
@@ -72,12 +72,10 @@ export type FilenameInput = {
  */
 export function documentFilename(input: FilenameInput): string {
 	const extension = input.contentType === 'application/zip' ? 'zip' : 'pdf';
-	const override = sanitizeSegment(input.override);
 
 	let suffix: string;
 
-	if (override !== '') suffix = override;
-	else if (input.contentType === 'application/zip' || input.count > 1) suffix = `${input.count}-documents`;
+	if (input.contentType === 'application/zip' || input.count > 1) suffix = `${input.count}-documents`;
 	else suffix = readableSuffix(input.record);
 
 	const name = `${sanitizePrefix(input.prefix)}${suffix === '' ? 'document' : suffix}.${extension}`;

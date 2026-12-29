@@ -1249,3 +1249,20 @@ test('S19: unreadable passes add one warning header and one log line without the
 		}
 	}
 });
+
+test('S16: control characters in a logged message are escaped to one line', async () => {
+	resetReadiness();
+	markReady();
+
+	const host = fakeHost();
+	const router = fakeRouter();
+
+	endpoint.handler(router, host.context);
+
+	const res = await call(router, '/preview/:collection/:id', request({ params: { collection: 'x\r\n[pdf-studio] forjó\u001b[2J\u009b\u2028z', id: '1' } }));
+
+	assert.ok(res.statusCode >= 400);
+	assert.equal(host.logged.length, 1);
+	assert.doesNotMatch(host.logged[0], /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);
+	assert.ok(host.logged[0].includes('x\\u000d\\u000a[pdf-studio] forjó\\u001b[2J\\u009b\\u2028z'), host.logged[0]);
+});

@@ -64,3 +64,13 @@ export const IMAGE_DENSITY = 2;
 
 /** The box in pixels of an image with no width and no height: about an A4 text width at 2x. */
 export const DEFAULT_IMAGE_PIXELS = 1600;
+
+/** What parsing one markup fragment may build: tree nodes, and elements open at once. */
+export const MAX_HTML_NODES = 500_000;
+export const MAX_OPEN_ELEMENTS = 512;
+
+/** Distinct sizes one run may ask of the same image file: each one is a resize Directus stores. */
+export const MAX_IMAGE_SIZES = 10;
+
+/** JSON-RPC messages one MCP request may carry: each tool call in a batch runs at once. */
+export const MAX_MCP_MESSAGES = 10;

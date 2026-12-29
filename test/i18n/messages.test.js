@@ -190,7 +190,6 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 		'interface.preview',
 		'interface.download',
 		'interface.save_first',
-		'interface.loading_preview',
 		'interface.generating_pdf',
 		'interface.dialog_preview_title',
 		'interface.close_preview',
@@ -212,6 +211,9 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 	assert.equal(t('es-MX', 'interface.open_new_tab'), 'Abrir en otra pestaña');
 
 	for (const removed of [
+		'interface.loading_preview',
+		'interface.more_actions',
+		'interface.preview_view',
 		'interface.loading_templates',
 		'interface.choose_template',
 		'interface.template_change',
@@ -248,7 +250,6 @@ test('S17: item-action copy is catalogued in both locales and the Spanish labels
 test('S51: PDF.js preview toolbar copy is catalogued in both locales and keeps the existing zoom and close labels', () => {
 	const keys = [
 		'interface.preview_pages',
-		'interface.preview_view',
 		'interface.page_prev',
 		'interface.page_next',
 		'interface.page_label',
@@ -287,12 +288,6 @@ test('S51: PDF.js preview toolbar copy is catalogued in both locales and keeps t
 });
 
 test('S52: the mobile preview sidebar copy is catalogued in both locales and keeps the existing action labels', () => {
-	assert.ok('interface.more_actions' in enUS, 'interface.more_actions exists in en-US');
-	assert.ok('interface.more_actions' in esMX, 'interface.more_actions exists in es-MX');
-	assert.equal(t('en-US', 'interface.more_actions'), 'More actions');
-	assert.equal(t('es-MX', 'interface.more_actions'), 'Más acciones');
-	assert.notEqual(t('es-MX', 'interface.more_actions'), t('en-US', 'interface.more_actions'));
-
 	// The controls that stay outside the mobile sidebar keep their exact labels.
 	assert.equal(t('en-US', 'interface.page_prev'), 'Previous page');
 	assert.equal(t('es-MX', 'interface.page_prev'), 'Página anterior');

@@ -2,6 +2,7 @@ import { listTemplates } from './tools/list-templates.ts';
 import { describeCollection } from './tools/describe-collection.ts';
 import { templateGuide } from './tools/template-guide.ts';
 import { previewTemplate, validateTemplateTool } from './tools/draft-tools.ts';
+import { MAX_MCP_MESSAGES } from '../../shared/limits.ts';
 import { textAnswer } from './tools/types.ts';
 import type { McpContext, McpTool } from './tools/types.ts';
 
@@ -29,6 +30,13 @@ export type McpCall = McpContext;
  * with the switch off never loads it.
  */
 export async function serveMcp(request: Request, body: unknown, call: McpCall): Promise<Response> {
+	// The SDK runs every message of a batch at once and only caps it at 100, with no option.
+	if (Array.isArray(body) && body.length > MAX_MCP_MESSAGES) {
+		const message = `Invalid Request: Batch must not exceed ${MAX_MCP_MESSAGES} messages`;
+
+		return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message } }, { status: 400 });
+	}
+
 	const sdk = await import('@modelcontextprotocol/server');
 
 	const createServer = () => {

@@ -3,6 +3,7 @@ import { wording } from '../shared/i18n/index.ts';
 import { MAX_TIMEOUT_SECONDS } from '../shared/limits.ts';
 import { assertGotenbergConvertRequest, assertGotenbergMergeRequest } from '../shared/validation.ts';
 import { batchTooLargeMerged, engineBusy, engineFailed, engineTimeout } from './diagnostics.ts';
+import { abortError } from './slots.ts';
 import type { DocumentAsset } from './document.ts';
 import type { FontFile } from './fonts.ts';
 
@@ -278,10 +279,6 @@ function combineSignals(timeoutMs: number, external?: AbortSignal): CombinedSign
 			external.removeEventListener('abort', abort);
 		},
 	};
-}
-
-function abortError(): Error {
-	return Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
 }
 
 function describeRejection(response: HttpResponse, label: string): string {

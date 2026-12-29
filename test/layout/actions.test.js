@@ -540,3 +540,24 @@ test('S19: an unreadable stored pass value can be saved again as the passes show
 	const off = { ...loaded, optimize: false };
 	assert.equal(advancedSettingsDirty({ ...loaded, optimize: false }, off), false, 'nothing warns while optimize is off');
 });
+
+test('S15: one selected record whose key contains a comma uses the literal single-record route', () => {
+	assert.equal(
+		collectionDocumentUrl('invoices', [',r2'], 'zip', 'es'),
+		'/pdf-studio/document/invoices/%2Cr2?output=zip&lang=es',
+	);
+});
+
+test('S15: a batch with a key that contains a comma is refused before any request', async () => {
+	const calls = [];
+	const api = { get: async (url) => calls.push(url) };
+
+	for (const [locale, message] of [['en-US', /contains a comma/], ['es-MX', /contiene una coma/]]) {
+		await assert.rejects(
+			requestCollectionDocument(api, { collection: 'invoices', ids: ['r1', ',r2'], output: 'merged', locale }),
+			(error) => error instanceof CollectionDocumentError && message.test(error.serverMessage),
+		);
+	}
+
+	assert.deepEqual(calls, []);
+});

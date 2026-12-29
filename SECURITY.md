@@ -119,7 +119,9 @@ vulnerability; a report that asks for a different design is a feature request.
   grants. None of them reads user content into a response.
 - **Template resources are checked before conversion.** The bundle parses markup, inline CSS,
   and stylesheets. Detected references must resolve to a delivered asset, a fragment, or a
-  validated `data:` image (PNG, JPEG, GIF, WEBP, AVIF). A template logo is PNG or JPEG only and
+  validated `data:` image (PNG, JPEG, GIF, WEBP, AVIF). A charset other than UTF-8 and a `url()`
+  written with CSS escapes are refused, because the browser would read them differently from the
+  check. A template logo is PNG or JPEG only and
   never yields a public asset URL. As defense in depth, restrict outbound connections from the
   Gotenberg deployment independently of the extension. The compose file denies private addresses
   to Chromium and turns off JavaScript, download-from and webhooks
@@ -131,6 +133,11 @@ vulnerability; a report that asks for a different design is a feature request.
 - **Diagnostics do not leak content.** Messages name the record, field or setting to fix and never
   print a field value, a record body or part of the engine payload; the schema conflict detail
   reaches only an administrator, and is always logged.
+
+- **One document's work is bounded.** A field path, the rows and characters one field prints, the
+  rows its totals and filters read, the nodes and nesting of the parsed markup, the sizes one run
+  asks of one image file, and the messages of one MCP request all have fixed limits
+  ([template limits](docs/template-syntax.md#limits)). Above one, the request is refused.
 
 Not claimed by this bundle: rate limiting and content moderation. Bound a request with the hard
 ceiling of 100 records (`MAX_BATCH_RECORDS`), `pdf_settings.batch_size` (which can only lower it)

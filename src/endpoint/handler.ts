@@ -164,7 +164,6 @@ export async function streamDocument(
 			templateId: request.templateId ?? null,
 			language: request.language ?? null,
 			output: parseOutput(request.output, request.literalId === true),
-			filenameSuffix: null,
 		},
 		dependencies,
 	);

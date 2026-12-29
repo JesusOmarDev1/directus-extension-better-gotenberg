@@ -197,3 +197,38 @@ test('S4: the password and watermark settings are read in system scope, so no ro
 
 	assert.equal(transport.calls.length, sent);
 });
+
+test('S4: the HTML preview requires reading the password field, before translations and images', async () => {
+	const cases = [
+		{ id: 'r1', number: 'A-1' },
+		{ id: 'r1', number: 'A-1', pin: '**********' },
+		{ id: 'r1', number: 'A-1', pin: '  ' },
+	];
+
+	for (const record of cases) {
+		const { dependencies } = setup({ records: [record] });
+		const later = [];
+		dependencies.data.readTranslations = async () => { later.push('translations'); return []; };
+		const expected = await failure(run(setup({ records: [record] }).dependencies, ['r1']));
+		const error = await failure(previewHtml({ collection: 'invoices', id: 'r1' }, dependencies.data));
+
+		assert.deepEqual([error.code, error.message], [expected.code, expected.message]);
+		assert.match(error.message, /pin/);
+		assert.deepEqual(later, [], 'nothing else is read');
+	}
+});
+
+test('S4: a readable password previews without printing it, and a template without one is unchanged', async () => {
+	for (const template of [{}, { pdf_password_field: null }]) {
+		const { dependencies, calls } = setup({ template });
+		const html = await previewHtml({ collection: 'invoices', id: 'r1' }, dependencies.data);
+
+		assert.match(html, /<p>A-1<\/p>/);
+		assert.doesNotMatch(html, /s3cret/);
+		assert.equal(calls.length, 0);
+	}
+
+	const open = setup({ template: { pdf_password_field: null }, records: [{ id: 'r1', number: 'A-1' }] });
+
+	assert.match(await previewHtml({ collection: 'invoices', id: 'r1' }, open.dependencies.data), /<p>A-1<\/p>/);
+});
