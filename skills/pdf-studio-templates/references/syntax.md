@@ -176,6 +176,10 @@ One loop may sit inside another. In the inner loop `@item` is the inner element 
 {{/each}}
 ```
 
+## Limits
+
+Fixed, per template field: a dotted path has at most 20 names (`PDF_STUDIO_TEMPLATE_INVALID`); a render prints at most 10,000,000 characters (`{{logo}}` copies and padded rows count, `{{image}}` data does not) and its totals and `where` filters read at most 5,000,000 rows (both `PDF_STUDIO_FIELD_UNAVAILABLE`). A literal `<` directly before a marker or block prints as `&lt;`.
+
 ## Padded tables
 
 `padTo=N` (0–1000) requires `{{blank}}` inside the loop and renders that branch until there are N rows. It never truncates.

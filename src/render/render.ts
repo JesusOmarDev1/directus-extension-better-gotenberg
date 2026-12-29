@@ -2,7 +2,8 @@ import { badgeClass, badgeColors, choiceValues } from './badge.ts';
 import type { FieldChoices } from './badge.ts';
 import { evaluateCondition } from './conditions.ts';
 import { TemplateError, TEMPLATE_VALUE } from './errors.ts';
-import { calculate } from './expression.ts';
+import { calculate, countEvaluated } from './expression.ts';
+import type { Totals } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import { formatValue } from './format.ts';
 import { sortRows } from './sort.ts';
@@ -59,9 +60,13 @@ type Scope = {
 	timeZone: string;
 	/** Innermost source block, or `null` outside every block. */
 	block: number | null;
+	/** Where that block is, for what has no position of its own. */
+	at: TemplatePosition;
 	inLoop: boolean;
-	/** Shared by the whole render: rows printed by nested loops so far. */
-	repeated: { rows: number };
+	/** Shared by the whole render: rows printed by nested loops and characters printed so far. */
+	repeated: { rows: number; output: number };
+	/** Shared by the whole render: the totals already computed. */
+	totals: Totals;
 };
 
 /**
@@ -69,6 +74,9 @@ type Scope = {
  * rows a loop inside another repeats are bounded. A top-level loop is not.
  */
 const MAX_REPEATED_ROWS = 100_000;
+
+/** What one render may print, the data of its images apart. */
+const MAX_OUTPUT = 10_000_000;
 
 /**
  * Rejects a template that cannot render, without reading any record.
@@ -88,7 +96,7 @@ export function renderCompiledTemplate(
 ): string {
 	const logo = typeof options.logo === 'string' && options.logo !== '' ? options.logo : null;
 
-	return renderNodes(nodes, { record, item: null, hasItem: false, logo, image: options.image, choices: options.choices, itemPath: [], plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, inLoop: false, repeated: { rows: 0 } });
+	return renderNodes(nodes, { record, item: null, hasItem: false, logo, image: options.image, choices: options.choices, itemPath: [], plain: options.plain === true, locale: options.locale || 'en-US', timeZone: options.timeZone || 'UTC', block: null, at: { line: 1, column: 1 }, inLoop: false, repeated: { rows: 0, output: 0 }, totals: { cache: new Map(), rows: 0 } });
 }
 
 /** Parses a template once so a batch can render every record from the same nodes. */
@@ -104,28 +112,39 @@ export function renderTemplate(source: string, record: TemplateRecord, options: 
 function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 	let html = '';
 
+	// Only what a node itself prints is counted: a block's text was counted inside it.
+	const print = (text: string, position: TemplatePosition = scope.at, uncounted = 0): void => {
+		scope.repeated.output += text.length - uncounted;
+
+		if (scope.repeated.output > MAX_OUTPUT) {
+			throw new TemplateError(TEMPLATE_VALUE, `a document goes over ${MAX_OUTPUT} characters`, position);
+		}
+
+		html += text;
+	};
+
 	for (const node of nodes) {
 		switch (node.kind) {
 			case 'text':
-				html += node.value;
+				print(node.opensMarker && !scope.plain ? `${node.value.slice(0, -1)}&lt;` : node.value);
 				break;
 
 			case 'value': {
 				const resolve = (path: ValuePath) => resolveValue(path, scope, node);
 				const value = node.expression.kind === 'path'
 					? resolve(node.expression.path)
-					: calculate(node.expression, resolve, node);
+					: calculate(node.expression, resolve, node, scope.totals);
 				const text = node.format === null
 					? printValue(value, node)
 					: formatValue(node.format, value, scope.locale, scope.timeZone, node, resolve);
 
-				if (scope.plain) html += text;
-				else html += node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code');
+				if (scope.plain) print(text, node);
+				else print(node.css === null ? escapeHtml(text) : escapeCss(text, node.css === 'code'), node);
 				break;
 			}
 
 			case 'label':
-				html += renderLabel(node, scope);
+				print(renderLabel(node, scope), node);
 				break;
 
 			case 'blank':
@@ -133,16 +152,20 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 				break;
 
 			case 'logo':
-				if (!scope.plain) html += renderLogo(scope.logo);
+				if (!scope.plain) print(renderLogo(scope.logo));
 				break;
 
 			case 'image':
-				if (!scope.plain) html += renderImage(node, scope);
+				if (!scope.plain) {
+					const { element, data } = renderImage(node, scope);
+
+					print(element, node, data);
+				}
 				break;
 
 			case 'if': {
-				const inner: Scope = { ...scope, block: node.block };
-				const holds = evaluateCondition(node.condition, (path) => resolveValue(path, inner, node), node);
+				const inner: Scope = { ...scope, block: node.block, at: node };
+				const holds = evaluateCondition(node.condition, (path) => resolveValue(path, inner, node), node, inner.totals);
 				const branch = holds ? node.consequent : (node.alternate ?? []);
 
 				html += renderNodes(branch, inner);
@@ -159,7 +182,7 @@ function renderNodes(nodes: readonly TemplateNode[], scope: Scope): string {
 }
 
 function renderEach(node: EachNode, scope: Scope): string {
-	const inner: Scope = { ...scope, block: node.block, inLoop: true, itemPath: fieldPath(node.path, scope) };
+	const inner: Scope = { ...scope, block: node.block, at: node, inLoop: true, itemPath: fieldPath(node.path, scope) };
 	const list = resolveValue(node.path, inner, node);
 
 	if (!Array.isArray(list)) throw new TemplateError(TEMPLATE_VALUE, 'the loop expects a list', node);
@@ -192,6 +215,8 @@ function arrangeRows(node: EachNode, list: unknown[], scope: Scope): unknown[] {
 	const outer: Scope = { ...scope, block: node.block };
 	const fromRow = (row: unknown, segments: string[]) =>
 		resolveValue({ scope: 'item', segments }, { ...outer, item: row, hasItem: true }, node);
+	if (where !== null) countEvaluated(scope.totals, list.length, node);
+
 	const rows = where === null
 		? list
 		: list.filter((row) => evaluateCondition(
@@ -210,7 +235,7 @@ function renderBlank(node: EachNode, outer: Scope, count: number): string {
 
 	for (let index = 0; index < count; index += 1) {
 		if (outer.inLoop) countRow(outer, node);
-		html += renderNodes(node.blank, { ...outer, block: node.block, inLoop: true, item: null, hasItem: false });
+		html += renderNodes(node.blank, { ...outer, block: node.block, at: node, inLoop: true, item: null, hasItem: false });
 	}
 
 	return html;
@@ -270,14 +295,15 @@ function renderLabel(node: LabelNode, scope: Scope): string {
 }
 
 /**
- * The one fixed image element. A file field is a bare id, or the file itself when the
+ * The one fixed image element, and how much of it is the image's data. A file field is a bare id, or the file itself when the
  * record query expanded it.
  */
-function renderImage(node: ImageNode, scope: Scope): string {
+function renderImage(node: ImageNode, scope: Scope): { element: string; data: number } {
+	const nothing = { element: '', data: 0 };
 	let value: unknown = 'id' in node.source ? node.source.id : resolveValue(node.source.path, scope, node);
 
 	if (value !== null && typeof value === 'object') value = (value as { id?: unknown }).id;
-	if (value === null || value === '') return '';
+	if (value === null || value === '') return nothing;
 
 	if (typeof value !== 'string' || !FILE_ID.test(value)) {
 		throw new TemplateError(TEMPLATE_VALUE, 'the image marker needs a file', node);
@@ -286,7 +312,7 @@ function renderImage(node: ImageNode, scope: Scope): string {
 	const { width, height, line, column } = node;
 	const source = scope.image?.({ id: value, width, height, line, column }) ?? '';
 
-	if (source === '') return '';
+	if (source === '') return nothing;
 
 	// An inline style, because theme rules such as `img { height: auto }` override the
 	// attributes. Both sides make a box the image fits inside; no side keeps it on the page.
@@ -295,7 +321,9 @@ function renderImage(node: ImageNode, scope: Scope): string {
 		: `width:${width === null ? 'auto' : `${width}px`};height:${height === null ? 'auto' : `${height}px`}` +
 			(width !== null && height !== null ? ';object-fit:contain' : '');
 
-	return `<img class="pdf-image" src="${escapeHtml(source)}" alt="${escapeHtml(node.alt)}" style="${size}">`;
+	const data = escapeHtml(source);
+
+	return { element: `<img class="pdf-image" src="${data}" alt="${escapeHtml(node.alt)}" style="${size}">`, data: data.length };
 }
 
 /** The one fixed decorative logo element; its source is escaped like any attribute. */

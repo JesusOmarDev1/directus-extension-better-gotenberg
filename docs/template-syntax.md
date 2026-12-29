@@ -660,11 +660,28 @@ row's position in the unfiltered list.
 Every `{{` in the source starts a marker, including in comments and `<style>`, and there is no
 escape. To show braces in body text, write them as character references: `&#123;&#123;`.
 
+## Limits
+
+These are fixed; none is a setting.
+
+| What | Limit | Above it |
+| --- | --- | --- |
+| Names in one dotted path (`$a.b.c` has three), in any marker, condition, total, `where` or `sort` | 20 | `PDF_STUDIO_TEMPLATE_INVALID` |
+| Characters printed by one field (body, header, footer and watermark count apart), padded rows and every `{{logo}}` copy included; the image data of `{{image}}` has its own [limits](#images) | 10,000,000 | `PDF_STUDIO_FIELD_UNAVAILABLE` |
+| Rows read by the totals and `where` filters of one field; a total that does not read `@item` is computed, and counted, once per list | 5,000,000 | `PDF_STUDIO_FIELD_UNAVAILABLE` |
+| Rows of loops inside another loop, per field | 100,000 | `PDF_STUDIO_FIELD_UNAVAILABLE` |
+| Nodes and nested elements of the parsed markup of one field | 500,000 and 512 | `PDF_STUDIO_TEMPLATE_INVALID` |
+| Sizes of the same image file, per request | 10 | `PDF_STUDIO_ASSET_INVALID` |
+
 ## Whitespace
 
 The rendered output keeps the template's whitespace exactly: spaces, tabs and newlines around
 markers are preserved. If a line must disappear when a value is empty, put the marker and its
 markup on the same line, inside the conditional branch.
+
+One character is not kept: a literal `<` written directly before a marker or a block
+(`<{{ $code }}`) prints as `&lt;`, so a record value can never open a tag. It reads the same on
+the page. The watermark is plain text and keeps the `<`.
 
 ## What is rejected, and when
 
@@ -676,6 +693,7 @@ A template is validated **before any record is read**, so a structural mistake c
 - a block that is opened and not closed, or closed with the wrong tag;
 - a duplicated `{{else}}`;
 - `{{blank}}` outside a loop with `padTo`;
+- a dotted path with more than 20 names (see [Limits](#limits));
 - a `padTo` value above 1000 (the maximum is inclusive);
 - an unknown marker or block type;
 - an unreadable condition: a missing operand, an unknown operator, an unclosed string, a value

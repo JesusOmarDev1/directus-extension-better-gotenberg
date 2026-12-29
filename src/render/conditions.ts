@@ -1,7 +1,7 @@
 import { toDecimal } from './decimal.ts';
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
 import { CALCULATION, calculate, parseCalculation, rowName } from './expression.ts';
-import type { Expression } from './expression.ts';
+import type { Expression, Totals } from './expression.ts';
 import type { TemplatePosition } from './errors.ts';
 import type { ValuePath } from './syntax.ts';
 
@@ -98,7 +98,7 @@ export function parseFilter(
 	const rowPath = (word: string): ValuePath => {
 		if (word.startsWith('$') || word === '@item' || word.startsWith('@item.')) return readPath(word);
 
-		const segments = word === 'and' || word === 'or' ? null : rowName(word);
+		const segments = word === 'and' || word === 'or' ? null : rowName(word, position);
 
 		if (segments === null) throw new TemplateError(TEMPLATE_SYNTAX, 'unreadable condition', position);
 
@@ -211,8 +211,9 @@ export function evaluateCondition(
 	condition: Condition,
 	resolve: (path: ValuePath) => unknown,
 	position: TemplatePosition,
+	totals?: Totals,
 ): boolean {
-	const evaluate = (term: Condition) => evaluateCondition(term, resolve, position);
+	const evaluate = (term: Condition) => evaluateCondition(term, resolve, position, totals);
 
 	switch (condition.kind) {
 		case 'present':
@@ -226,7 +227,7 @@ export function evaluateCondition(
 				if (side.kind === 'path') return { value: resolve(side.path), number: false };
 				if (side.kind === 'literal') return { value: side.value, number: side.number };
 
-				return { value: calculate(side.expression, resolve, position), number: true };
+				return { value: calculate(side.expression, resolve, position, totals), number: true };
 			};
 
 			return compare(condition.operator, read(condition.left), read(condition.right), position);

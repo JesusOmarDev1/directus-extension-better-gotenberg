@@ -2,7 +2,7 @@ import type { BigNumber } from 'bignumber.js';
 import { Decimal, toDecimal } from './decimal.ts';
 import { TemplateError, TEMPLATE_SYNTAX, TEMPLATE_VALUE } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
-import { closingParen, evaluateCondition, parseFilter } from './conditions.ts';
+import { closingParen, conditionExpressions, evaluateCondition, parseFilter } from './conditions.ts';
 import type { Condition } from './conditions.ts';
 import type { ValuePath } from './syntax.ts';
 import { memberOf } from './translated.ts';
@@ -47,6 +47,22 @@ const MAX_DIGITS = 1000;
 /** A result that went through a division is rounded here, which removes the cut of the quotient. */
 const QUOTIENT_PLACES = 20;
 
+/** The most names one dotted path holds: a relation cycle makes any length readable. */
+const MAX_SEGMENTS = 20;
+/** The most rows the totals and loop filters of one render evaluate. */
+const MAX_EVALUATED_ROWS = 5_000_000;
+
+/** The names of a dotted path. */
+export function splitPath(path: string, position: TemplatePosition): string[] {
+	const segments = path.split('.', MAX_SEGMENTS + 1);
+
+	if (segments.length > MAX_SEGMENTS) {
+		throw new TemplateError(TEMPLATE_SYNTAX, `a field path has at most ${MAX_SEGMENTS} segments`, position);
+	}
+
+	return segments;
+}
+
 /** The most decimals `round` and `number` take. */
 export const MAX_DECIMALS = 20;
 
@@ -58,8 +74,8 @@ const NUMBER = /^\d+(?:\.\d+)?$/;
 const FIELD = /^[^.#/@${}=<>"'\s+*]+(?:\.[^.#/@${}=<>"'\s+*]+)*$/;
 
 /** A bare field name of a row, as its segments; a leading `-` is negation or a descending sort. */
-export function rowName(text: string): string[] | null {
-	return FIELD.test(text) && !/^-|[(),]/.test(text) ? text.split('.') : null;
+export function rowName(text: string, position: TemplatePosition): string[] | null {
+	return FIELD.test(text) && !/^-|[(),]/.test(text) ? splitPath(text, position) : null;
 }
 
 /**
@@ -199,7 +215,7 @@ export function parseExpression(
 		if (/[+*/$]/.test(text)) throw spacing();
 		if (!row || !FIELD.test(text)) throw fail();
 
-		return { kind: 'row', segments: text.split('.') };
+		return { kind: 'row', segments: splitPath(text, position) };
 	};
 
 	const aggregate = (name: Aggregate['name']): Expression => {
@@ -267,11 +283,27 @@ type Resolve = (path: ValuePath) => unknown;
 type Result = { number: BigNumber; divided: boolean };
 
 /**
+ * The totals of one render, by node and list, so a total in a loop is computed once.
+ * `null` marks a total that reads `@item`. Never kept past the render: records change.
+ * `rows` counts what the totals and loop filters of the render have evaluated.
+ */
+export type Totals = { cache: Map<Aggregate, Map<unknown[], Result | null> | null>; rows: number };
+
+/** Counts rows before they are evaluated; a cached total never comes here again. */
+export function countEvaluated(totals: Totals, rows: number, position: TemplatePosition): void {
+	totals.rows += rows;
+
+	if (totals.rows > MAX_EVALUATED_ROWS) {
+		throw new TemplateError(TEMPLATE_VALUE, `totals and filters evaluate more than ${MAX_EVALUATED_ROWS} rows`, position);
+	}
+}
+
+/**
  * The exact result as a plain decimal string, or `null` for the average, minimum or
  * maximum of an empty list. Anything that is not a number is a value error.
  */
-export function calculate(expression: Expression, resolve: Resolve, position: TemplatePosition): string | null {
-	const result = evaluate(expression, resolve, null, position);
+export function calculate(expression: Expression, resolve: Resolve, position: TemplatePosition, totals?: Totals): string | null {
+	const result = evaluate(expression, resolve, null, position, totals);
 
 	if (result === null) return null;
 
@@ -288,6 +320,7 @@ function evaluate(
 	resolve: Resolve,
 	row: Row | null,
 	position: TemplatePosition,
+	totals?: Totals,
 ): Result | null {
 	const where = row === null ? '' : ` in row ${row.index}`;
 	const fail = (message: string) => new TemplateError(TEMPLATE_VALUE, `${message}${where}`, position);
@@ -315,7 +348,7 @@ function evaluate(
 	};
 
 	const required = (term: Expression): Result => {
-		const result = evaluate(term, resolve, row, position);
+		const result = evaluate(term, resolve, row, position, totals);
 
 		if (result === null) throw fail('a calculation needs a number');
 
@@ -370,7 +403,7 @@ function evaluate(
 		}
 
 		case 'aggregate':
-			return total(expression, resolve, position);
+			return cachedTotal(expression, resolve, position, totals);
 	}
 }
 
@@ -387,10 +420,54 @@ function readRow(row: unknown, segments: string[], unavailable: () => TemplateEr
 	return value;
 }
 
-function total(node: Aggregate, resolve: Resolve, position: TemplatePosition): Result | null {
+/** Whether a part of a total reads `@item`, which may differ between evaluations. */
+function readsItem(expression: Expression): boolean {
+	switch (expression.kind) {
+		case 'path':
+			return expression.path.scope === 'item';
+		case 'negate':
+		case 'round':
+			return readsItem(expression.term);
+		case 'binary':
+			return readsItem(expression.left) || readsItem(expression.right);
+		default:
+			return false;
+	}
+}
+
+function cachedTotal(node: Aggregate, resolve: Resolve, position: TemplatePosition, totals?: Totals): Result | null {
+	let lists = totals?.cache.get(node);
+
+	if (totals !== undefined && lists === undefined) {
+		const parts = node.where === null ? [] : conditionExpressions(node.where);
+
+		if (node.term !== null) parts.push(node.term);
+		lists = parts.some(readsItem) ? null : new Map();
+		totals.cache.set(node, lists);
+	}
+
+	if (!lists) return total(node, resolve, position, totals);
+
+	// The list itself may be `@item.children`, so the result is kept for the list it came from.
+	const list = resolve(node.list);
+
+	if (!Array.isArray(list)) return total(node, resolve, position, totals);
+
+	let result = lists.get(list);
+
+	if (result === undefined) {
+		result = total(node, resolve, position, totals);
+		lists.set(list, result);
+	}
+
+	return result;
+}
+
+function total(node: Aggregate, resolve: Resolve, position: TemplatePosition, totals?: Totals): Result | null {
 	const list = resolve(node.list);
 
 	if (!Array.isArray(list)) throw new TemplateError(TEMPLATE_VALUE, 'a total expects a list', position);
+	if (totals !== undefined) countEvaluated(totals, list.length, position);
 	// Rows keep their position in the list, so a message still names the right one.
 	let rows = list.map((value: unknown, index) => ({ value, index: index + 1 }));
 	const where = node.where;

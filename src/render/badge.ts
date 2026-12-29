@@ -35,7 +35,8 @@ export function badgeClass(value: string): string {
 		.normalize('NFC')
 		.toLowerCase()
 		.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
-		.replace(/^-+|-+$/g, '');
+		// The lookbehind starts a trailing run once, so a long run of hyphens stays linear.
+		.replace(/^-+|(?<!-)-+$/g, '');
 
 	return slug === '' ? 'pdf-badge' : `pdf-badge pdf-badge--${slug}`;
 }

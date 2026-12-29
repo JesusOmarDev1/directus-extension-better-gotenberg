@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { badgeClass } from '../../src/render/badge.ts';
 import { compileTemplate, renderTemplate, templateReads, validateTemplate } from '../../src/render/index.ts';
 
 const entry = (text, background = null, foreground = null) => ({ text, background, foreground });
@@ -115,4 +116,28 @@ test('docs/template-syntax.md: the labels and badges example renders as written'
 <p>Web, Tienda</p>
 <ul><li><span class="pdf-badge pdf-badge--en-proceso">En proceso</span></li></ul>`,
 	);
+});
+
+test('audit S5: badge slugs are those of the previous expression', () => {
+	const previous = (value) => {
+		const slug = value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '');
+
+		return slug === '' ? 'pdf-badge' : `pdf-badge pdf-badge--${slug}`;
+	};
+	const alphabet = ['-', '-', 'a', 'Z', '_', ' ', '.', '\n', 'é', '1'];
+
+	// Every string of up to four of these characters.
+	let values = [''];
+
+	for (let length = 0; length < 4; length += 1) {
+		values = ['', ...values.flatMap((value) => alphabet.map((char) => value + char))];
+		for (const value of values) assert.equal(badgeClass(value), previous(value), JSON.stringify(value));
+	}
+});
+
+test('audit S5: a long run of hyphens is linear', () => {
+	const started = performance.now();
+
+	assert.equal(badgeClass(`a${'-'.repeat(200_000)}a`).length, 'pdf-badge pdf-badge--'.length + 200_002);
+	assert.ok(performance.now() - started < 2000);
 });

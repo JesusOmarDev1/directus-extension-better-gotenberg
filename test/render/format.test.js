@@ -165,3 +165,12 @@ test('S7: the format helper example of the syntax page renders as published', ()
 	assert.notEqual(published, '');
 	assert.equal(rendered, published);
 });
+
+test('S8: an unknown time zone fails a zoned value the same way on every render', () => {
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		assert.throws(
+			() => renderTemplate('{{datetime $v}}', { v: '2026-03-05T00:00:00Z' }, { timeZone: 'Nowhere/Town' }),
+			{ name: 'RangeError', message: /time zone/i },
+		);
+	}
+});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { compileTemplate, renderTemplate, templateReads, validateTemplate } from '../../src/render/index.ts';
+import { compileTemplate, renderCompiledTemplate, renderTemplate, templateReads, validateTemplate } from '../../src/render/index.ts';
 
 const render = (source, record = {}) => renderTemplate(source, record);
 const value = (expression, record) => render(`{{ (${expression}) }}`, record);
@@ -210,4 +210,48 @@ test('S9: the calculations of the syntax page render as published', () => {
 	assert.deepEqual(examples.map((example) => render(example, record)), [
 		'MX$21.00;MX$0.30;', '120.50', 'large', 'MX$21.30', '2', '2.5 0.1 10.5', '39.5',
 	]);
+});
+
+test('S9: a total that reads nothing from the row is read once per render, not once per row', () => {
+	let reads = 0;
+	const lines = Array.from({ length: 50 }, () => ({ get total() { reads += 1; return 2; } }));
+
+	for (const [template, row] of [
+		['{{#each $lines}}{{percent (@item.total / sum($lines, total))}};{{/each}}', '2%;'],
+		['{{#each $lines}}{{#if @item.total < sum($lines, total)}}y{{/if}}{{/each}}', 'y'],
+	]) {
+		reads = 0;
+		assert.equal(render(template, { lines }), row.repeat(50), template);
+		assert.equal(reads, 150, `${template}: two reads of each @item.total and one total over 50 rows`);
+	}
+});
+
+test('S9: a total that reads @item, or a list of the row, is computed for each row', () => {
+	const record = {
+		lines: [
+			{ n: 1, rate: 2, min: 0, children: [{ n: 1 }, { n: 2 }] },
+			{ n: 3, rate: 10, min: 2, children: [{ n: 5 }] },
+		],
+	};
+	const rows = [
+		['sum(@item.children, n)', '3;5;'],
+		['sum($lines, n * @item.rate)', '8;40;'],
+		['sum($lines, -round(n * @item.rate, 0))', '-8;-40;'],
+		['count($lines where(n > @item.min))', '2;1;'],
+		['sum($lines where((n + @item.min) > 3), n)', '0;3;'],
+		['sum($lines where(n > 0 and n > @item.min), n)', '4;3;'],
+	];
+
+	for (const [total, expected] of rows) {
+		assert.equal(render(`{{#each $lines}}{{ (${total}) }};{{/each}}`, record), expected, total);
+	}
+});
+
+test('S9: two renders of one compiled template do not share totals', () => {
+	const nodes = compileTemplate('{{ (sum($lines, n)) }}');
+	const lines = [{ n: 1 }];
+
+	assert.equal(renderCompiledTemplate(nodes, { lines }), '1');
+	lines[0].n = 7;
+	assert.equal(renderCompiledTemplate(nodes, { lines }), '7');
 });

@@ -4,8 +4,8 @@ Syntax errors report line and column. Messages depend on the requester's locale;
 
 | Code | Likely cause | Fix |
 | --- | --- | --- |
-| `PDF_STUDIO_TEMPLATE_INVALID` | Bad marker or block, marker in an attribute, empty `html`, forbidden element, unparsable CSS, `@page` in the theme, bad `pdf_language` or `pdf_timezone`, unknown helper or bad helper argument, or a fixed `pdf_password` that cannot be decrypted | Fix the named field at the line and column; for the password, the user types it again in Studio |
-| `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object, a value a format helper cannot read | Check the name and permissions; guard with `{{#if}}` |
+| `PDF_STUDIO_TEMPLATE_INVALID` | Bad marker or block, marker in an attribute, empty `html`, forbidden element, unparsable CSS, `@page` in the theme, bad `pdf_language` or `pdf_timezone`, unknown helper or bad helper argument, a dotted path over 20 names, or a fixed `pdf_password` that cannot be decrypted | Fix the named field at the line and column; for the password, the user types it again in Studio |
+| `PDF_STUDIO_FIELD_UNAVAILABLE` | Missing or unreadable field, `null` parent, loop over a non-list, printing a list or object, a value a format helper cannot read, over 10,000,000 printed characters, over 5,000,000 rows read by totals and `where`, over 100,000 nested loop rows | Check the name and permissions; guard with `{{#if}}`; print less or read shorter lists |
 | `PDF_STUDIO_THEME_UNAVAILABLE` | No theme, or unreadable theme | Select a readable theme |
 | `PDF_STUDIO_REMOTE_RESOURCE` | URL in an attribute or stylesheet | Remove it or embed a `data:` image |
 | `PDF_STUDIO_ASSET_INVALID` | `{{image}}` file unreadable, missing, not a raster image, not resizable or too large; or a bad `data:` URI or type (SVG included) | Grant read on `directus_files`, pick another file or print it smaller; use base64 PNG, JPEG, GIF, WEBP or AVIF |

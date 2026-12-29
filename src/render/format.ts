@@ -21,6 +21,26 @@ type DateStyle = 'short' | 'medium' | 'long' | 'full';
 const HELPERS: readonly string[] = ['money', 'number', 'percent', 'date', 'datetime'];
 const STYLES: readonly string[] = ['short', 'medium', 'long', 'full'];
 
+/**
+ * Building an `Intl` object costs far more than using it, so each is built once. The
+ * language may come from the request, so the map is emptied when it grows past its bound.
+ */
+const memos = new Map<string, unknown>();
+const MAX_MEMOS = 500;
+
+function memo<T>(key: unknown[], build: () => T): T {
+	const id = JSON.stringify(key);
+	let built = memos.get(id) as T | undefined;
+
+	if (built === undefined) {
+		built = build();
+		if (memos.size >= MAX_MEMOS) memos.clear();
+		memos.set(id, built);
+	}
+
+	return built;
+}
+
 /** A quoted string, or a run of anything else. */
 const ARGUMENT = /\s*(?:("[^"]*"|'[^']*')|([^\s"']+))/y;
 
@@ -125,12 +145,14 @@ export function formatValue(
 
 		if (moment === null || (format.helper === 'datetime' && !moment.timed)) throw fail();
 
-		return new Intl.DateTimeFormat(language, {
+		const options: Intl.DateTimeFormatOptions = {
 			dateStyle: format.style,
 			...(format.helper === 'datetime' && { timeStyle: 'short' }),
 			// A value without a zone is already the wall clock to print.
 			timeZone: moment.zoned ? timeZone : 'UTC',
-		}).format(moment.time);
+		};
+
+		return memo(['date', language, options], () => new Intl.DateTimeFormat(language, options)).format(moment.time);
 	}
 
 	const numeric =
@@ -149,18 +171,20 @@ export function formatValue(
 
 	// A decimal string is handed to `Intl` as text, so no digit is lost. A value that
 	// rounds to zero prints without a minus sign.
-	return new Intl.NumberFormat(language, { ...options, signDisplay: 'negative' as 'auto' }).format(
-		value as number,
-	);
+	const signed: Intl.NumberFormatOptions = { ...options, signDisplay: 'negative' as 'auto' };
+
+	return memo(['number', language, signed], () => new Intl.NumberFormat(language, signed)).format(value as number);
 }
 
 /** An unknown or malformed tag would otherwise format in the server's own language. */
 export function usableLocale(locale: string): string {
-	try {
-		return Intl.DateTimeFormat.supportedLocalesOf(locale).length > 0 ? locale : 'en-US';
-	} catch {
-		return 'en-US';
-	}
+	return memo(['locale', locale], () => {
+		try {
+			return Intl.DateTimeFormat.supportedLocalesOf(locale).length > 0 ? locale : 'en-US';
+		} catch {
+			return 'en-US';
+		}
+	});
 }
 
 const MOMENT = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;

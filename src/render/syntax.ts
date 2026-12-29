@@ -1,6 +1,6 @@
 import { TemplateError, TEMPLATE_SYNTAX } from './errors.ts';
 import type { TemplatePosition } from './errors.ts';
-import { CALCULATION, parseCalculation, rowName } from './expression.ts';
+import { CALCULATION, parseCalculation, rowName, splitPath } from './expression.ts';
 import type { Expression } from './expression.ts';
 import { closingParen, conditionEnd, decodeEntities, parseCondition, parseFilter } from './conditions.ts';
 import { isHelper, parseHelper } from './format.ts';
@@ -40,7 +40,8 @@ export type ValuePath = {
 
 export type SortKey = { segments: string[]; descending: boolean };
 
-export type TextNode = { kind: 'text'; value: string };
+/** `opensMarker`: the text ends in a `<` that a marker or block follows, so it prints as `&lt;`. */
+export type TextNode = { kind: 'text'; value: string; opensMarker?: true };
 
 export type ValueNode = {
 	kind: 'value';
@@ -160,6 +161,8 @@ export function parseTemplate(source: string): TemplateNode[] {
 	// The open CSS string's quote or `/*` inside the current <style>, `null` in code.
 	let cssText: string | null = null;
 	const lineStarts = [0];
+	// Where the next closing tag of each text element is, so unclosed ones are not searched again.
+	const closes = { textarea: -1, title: -1 };
 
 	for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) lineStarts.push(at + 1);
 
@@ -193,7 +196,15 @@ export function parseTemplate(source: string): TemplateNode[] {
 	};
 
 	const flushText = (end: number): void => {
-		if (end > textStart) current.push({ kind: 'text', value: source.slice(textStart, end) });
+		if (end <= textStart) return;
+
+		const node: TextNode = { kind: 'text', value: source.slice(textStart, end) };
+
+		// What follows could complete a tag from a record value. Comments are not excepted:
+		// a block can leave the `<!--` out of the output.
+		if (!inStyle && node.value.endsWith('<') && source.startsWith('{{', end)) node.opensMarker = true;
+
+		current.push(node);
 	};
 
 	const openBlock = (spec: string, offset: number, position: TemplatePosition): void => {
@@ -614,7 +625,7 @@ export function parseTemplate(source: string): TemplateNode[] {
 			} else if (isTagStart(source[cursor + 1])) {
 				inTag = true;
 				opensStyle = startsAt(STYLE_OPEN, cursor);
-				textEnd = Math.max(textEnd, textElementEnd(source, cursor));
+				textEnd = Math.max(textEnd, textElementEnd(source, cursor, closes));
 			}
 		}
 
@@ -640,17 +651,23 @@ function commentEndAt(source: string, start: number): number {
 	return close.test(source) ? close.lastIndex : source.length;
 }
 
-/** Where the text of a `<textarea>` or `<title>` opened at `start` ends; 0 for any other tag. */
-function textElementEnd(source: string, start: number): number {
+/**
+ * Where the text of a `<textarea>` or `<title>` opened at `start` ends; 0 for any other tag.
+ * Calls come with a growing `start`, so a closing tag found beyond it is still the next one.
+ */
+function textElementEnd(source: string, start: number, closes: { textarea: number; title: number }): number {
 	const open = /<(textarea|title)(?=[\s/>])/iy;
 	open.lastIndex = start;
-	const name = open.exec(source)?.[1];
+	const name = open.exec(source)?.[1].toLowerCase() as 'textarea' | 'title' | undefined;
 	if (name === undefined) return 0;
 
-	const close = new RegExp(`</${name}(?=[\\s/>])`, 'ig');
-	close.lastIndex = start;
+	if (closes[name] < start) {
+		const close = new RegExp(`</${name}(?=[\\s/>])`, 'ig');
+		close.lastIndex = start;
+		closes[name] = close.exec(source)?.index ?? source.length;
+	}
 
-	return close.exec(source)?.index ?? source.length;
+	return closes[name];
 }
 
 /** `<` starts a tag only when a name follows, so `2 < 3` stays text. */
@@ -663,7 +680,7 @@ function readSortKeys(source: string, position: TemplatePosition): SortKey[] {
 	return source.split(',').map((part) => {
 		const key = part.trim();
 		const descending = key.startsWith('-');
-		const segments = rowName(descending ? key.slice(1) : key);
+		const segments = rowName(descending ? key.slice(1) : key, position);
 
 		if (segments === null) throw new TemplateError(TEMPLATE_SYNTAX, 'sort needs field names', position);
 
@@ -679,7 +696,7 @@ function readSegments(rest: string, dotted: boolean, position: TemplatePosition)
 		rest = rest.slice(1);
 	}
 
-	const segments = rest.split('.');
+	const segments = splitPath(rest, position);
 
 	for (const segment of segments) {
 		if (!SEGMENT.test(segment)) throw new TemplateError(TEMPLATE_SYNTAX, 'unknown marker', position);
