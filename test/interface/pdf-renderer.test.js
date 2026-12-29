@@ -567,6 +567,48 @@ test('S4: a queued render superseded before its turn never paints', async () => 
 	}
 });
 
+test('S4: cancel drops a queued render, settles an in-flight one and leaves the thumbnail alone', async () => {
+	setDevicePixelRatio(1);
+	const renderer = await openPdf(makePdf([{ width: 200, height: 300, text: 'First' }]));
+
+	try {
+		const canvas = document.createElement('canvas');
+		const textLayer = document.createElement('div');
+		const thumb = document.createElement('canvas');
+
+		const queued = renderer.render(1, 0, 1, canvas, textLayer);
+		const other = renderer.render(1, 0, 0.2, thumb, null);
+		renderer.cancel(canvas);
+		await Promise.all([queued, other]);
+		assert.equal(canvas.style.width, undefined, 'the cancelled queued render never paints');
+		assert.ok(Math.abs(parseFloat(thumb.style.width) - 200 * PDF_TO_CSS_UNITS * 0.2) < 1e-6);
+
+		let again = null;
+		canvas.style = new Proxy(canvas.style, {
+			set(target, property, value) {
+				target[property] = value;
+				// Lands once the render task has started on this canvas.
+				if (property === 'height' && !again) {
+					queueMicrotask(() => {
+						renderer.cancel(canvas);
+						again = renderer.render(1, 90, 1, canvas, textLayer);
+					});
+					again = Promise.resolve();
+				}
+
+				return true;
+			},
+		});
+		await renderer.render(1, 0, 1, canvas, textLayer);
+		await again;
+
+		assert.equal(textLayer.getAttribute('data-main-rotation'), '90');
+		assert.ok(findText(textLayer, 'First'));
+	} finally {
+		await renderer.destroy();
+	}
+});
+
 test('S9: a sheet and its thumbnail render the same page at once without cancelling each other', async () => {
 	setDevicePixelRatio(1);
 	const renderer = await openPdf(makePdf([{ width: 200, height: 300, text: 'Hola' }]));

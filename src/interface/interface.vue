@@ -218,7 +218,7 @@
 						</div>
 						<p>{{ ui('interface.preview_generating') }}</p>
 					</div>
-					<div v-if="previewError" class="preview-message preview-error" :class="{ 'preview-error-page': hasDocument }" role="alert">
+					<div v-if="previewError" class="preview-message preview-error" :class="{ 'preview-error-page': hasDocument }">
 						<failure-state
 							v-if="failure"
 							:failure="failure"
@@ -229,7 +229,7 @@
 							retry-class="preview-retry"
 							@retry="retryPreview"
 						/>
-						<div v-else class="preview-card">
+						<div v-else class="preview-card" role="alert">
 							<strong>{{ previewError }}</strong>
 							<v-button class="preview-retry" @click="retryPreview">
 								<v-icon name="refresh" left small aria-hidden="true" />{{ ui('interface.retry') }}

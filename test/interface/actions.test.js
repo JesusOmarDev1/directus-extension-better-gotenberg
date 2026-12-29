@@ -660,3 +660,10 @@ test('S4: the dialog download of a protected preview requests the encrypted docu
 	assert.match(component, /headers\?\.\['x-pdf-studio-protected'\] === 'true'/);
 	assert.match(component, /if \(viewer\.state\.protectedPreview\) \{\s*void run\('download'\);\s*return;/);
 });
+
+test('the preview error is announced once: by the failure state or by the plain card, never their wrapper', async () => {
+	const component = await readFile(new URL('../../src/interface/interface.vue', import.meta.url), 'utf8');
+
+	assert.doesNotMatch(component.match(/<div v-if="previewError"[^>]*>/)[0], /role=/);
+	assert.match(component, /<div v-else class="preview-card" role="alert">/);
+});

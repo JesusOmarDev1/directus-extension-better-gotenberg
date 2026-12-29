@@ -125,9 +125,12 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 	let rotationPending = false;
 	/** Set while the stage still has to scroll to the current match, painted or not. */
 	let revealPending = false;
-	/** The scale key already painted per page, so an unchanged page is never repainted. */
-	const renderedSheets = new Map<number, string>();
-	const renderedThumbs = new Map<number, string>();
+	/**
+	 * The scale key already painted per page, so an unchanged page is never repainted. Each
+	 * render stores its own object: a replaced or released one no longer owns the page.
+	 */
+	const renderedSheets = new Map<number, { key: string }>();
+	const renderedThumbs = new Map<number, { key: string }>();
 	const nearSheets = new Set<number>();
 	const nearThumbs = new Set<number>();
 
@@ -169,15 +172,16 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 
 		const turn = state.rotation;
 		const key = `${turn}:${box.scale}`;
-		if (renderedSheets.get(page) === key) return;
+		if (renderedSheets.get(page)?.key === key) return;
 
 		const token = renderToken;
-		renderedSheets.set(page, key);
+		const own = { key };
+		renderedSheets.set(page, own);
 
 		try {
 			await engine.render(page, turn, box.scale, canvas, textLayer);
 		} catch {
-			if (token !== renderToken || engine !== pdfEngine) return;
+			if (token !== renderToken || engine !== pdfEngine || renderedSheets.get(page) !== own) return;
 			renderedSheets.delete(page);
 			state.previewError = deps.renderFailed();
 
@@ -187,11 +191,16 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		if (token !== renderToken || engine !== pdfEngine) return;
 		// The page may have scrolled out while its bitmap was being painted.
 		if (!nearSheets.has(page)) releaseSheet(page);
-		else highlightPage(page);
+		else if (renderedSheets.get(page) === own) highlightPage(page);
+	}
+
+	function cancelRender(canvas: HTMLCanvasElement | undefined): void {
+		if (canvas) pdfEngine?.cancel(canvas);
 	}
 
 	/** Frees an off-screen page's bitmap so a long document keeps only what is on screen (S4). */
 	function releaseSheet(page: number): void {
+		cancelRender(view.sheetCanvas(page));
 		releasePageCanvas(view.sheetCanvas(page), view.textLayer(page));
 		renderedSheets.delete(page);
 	}
@@ -207,17 +216,30 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 		const scale = RAIL_THUMB_WIDTH / size.width;
 		const turn = state.rotation;
 		const key = `${turn}:${scale}`;
-		if (renderedThumbs.get(page) === key) return;
+		if (renderedThumbs.get(page)?.key === key) return;
 
 		const token = renderToken;
-		renderedThumbs.set(page, key);
+		const own = { key };
+		renderedThumbs.set(page, own);
 
 		try {
 			await engine.render(page, turn, scale, canvas, null);
 		} catch {
-			if (token !== renderToken || engine !== pdfEngine) return;
+			if (token !== renderToken || engine !== pdfEngine || renderedThumbs.get(page) !== own) return;
 			renderedThumbs.delete(page);
+
+			return;
 		}
+
+		if (token !== renderToken || engine !== pdfEngine) return;
+		if (!nearThumbs.has(page)) releaseThumb(page);
+	}
+
+	/** Frees a thumbnail that left the rail; its frame keeps its own size. */
+	function releaseThumb(page: number): void {
+		cancelRender(view.thumbCanvas(page));
+		releasePageCanvas(view.thumbCanvas(page), null);
+		renderedThumbs.delete(page);
 	}
 
 	function refreshSheets(): void {
@@ -244,6 +266,7 @@ export function createViewer(deps: ViewerDeps, wrap: (state: ViewerState) => Vie
 			void renderThumb(page);
 		} else {
 			nearThumbs.delete(page);
+			releaseThumb(page);
 		}
 	}
 

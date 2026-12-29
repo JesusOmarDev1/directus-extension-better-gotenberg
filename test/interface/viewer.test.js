@@ -28,6 +28,8 @@ function fakeEngine({ pageCount = 3, text = () => 'hello' } = {}) {
 		async render(page, rotation, scale, canvas, textLayer) {
 			engine.renders.push({ page, rotation, scale, thumb: textLayer === null });
 		},
+		cancelled: [],
+		cancel(canvas) { engine.cancelled.push(canvas); },
 		async destroy() { engine.destroyed += 1; },
 	};
 
@@ -190,6 +192,60 @@ test('S4: a sheet that leaves the viewport is released, even while still paintin
 	assert.equal(layer(2).released, 2, 'the late paint is released too');
 
 	viewer.sheetVisible(2, true);
+	assert.equal(paints, 2);
+});
+
+test('S4: a page that leaves cancels its render, and the old promise cannot touch the repaint', async () => {
+	const engine = fakeEngine();
+	const { viewer, state, canvas, layer } = await opened({ engine });
+	viewer.openSearch();
+	await settle();
+	const paints = [];
+	engine.render = () => { const paint = deferred(); paints.push(paint); return paint.promise; };
+	let highlights = 0;
+	layer(2).querySelectorAll = () => { highlights += 1; return []; };
+
+	for (const outcome of ['resolve', 'reject']) {
+		viewer.sheetVisible(2, true);
+		viewer.sheetVisible(2, false);
+		assert.equal(engine.cancelled.at(-1), canvas('sheet-2'));
+		viewer.sheetVisible(2, true);
+		const released = layer(2).released;
+		const count = paints.length;
+
+		paints.at(-2)[outcome](new Error('late'));
+		await settle();
+		assert.equal(state.previewError, '');
+		assert.equal(layer(2).released, released, 'the new render is not released');
+		assert.equal(highlights, 0, 'the old render highlights nothing');
+		viewer.sheetVisible(2, true);
+		assert.equal(paints.length, count, 'the new render stays marked');
+		viewer.sheetVisible(2, false);
+	}
+});
+
+test('S3: a thumbnail that leaves the rail is cancelled and released, and repaints on return', async () => {
+	const engine = fakeEngine();
+	const { viewer, canvas } = await opened({ engine });
+	const paint = deferred();
+	let paints = 0;
+	engine.render = (page, rotation, scale, target) => {
+		paints += 1;
+		target.width = 66;
+
+		return paint.promise;
+	};
+
+	viewer.thumbVisible(2, true);
+	viewer.thumbVisible(2, false);
+	assert.equal(engine.cancelled.at(-1), canvas('thumb-2'));
+	assert.equal(canvas('thumb-2').width, 0);
+	canvas('thumb-2').width = 66;
+	paint.resolve();
+	await settle();
+	assert.equal(canvas('thumb-2').width, 0, 'the late paint is released too');
+
+	viewer.thumbVisible(2, true);
 	assert.equal(paints, 2);
 });
 

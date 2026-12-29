@@ -22,6 +22,8 @@ export type PdfRenderer = {
 	 * text layer, so rendering one page never cancels another page's work (S4).
 	 */
 	render(page: number, rotation: number, scale: number, canvas: HTMLCanvasElement, textLayer: HTMLElement | null): Promise<void>;
+	/** Drops the canvas's queued or running render, which then resolves without painting. */
+	cancel(canvas: HTMLCanvasElement): void;
 	destroy(): Promise<void>;
 };
 
@@ -100,7 +102,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		if (destroyed) throw new Error('The PDF renderer was destroyed.');
 	};
 
-	const cancel = (slot: { renderTask: RenderTask | null; textLayer: TextLayer | null }): void => {
+	const cancelWork = (slot: { renderTask: RenderTask | null; textLayer: TextLayer | null }): void => {
 		if (slot.renderTask) {
 			try {
 				slot.renderTask.cancel();
@@ -238,7 +240,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 
 		const token = ++tokenCounter;
 		const previousSlot = slots.get(canvas);
-		if (previousSlot) cancel(previousSlot);
+		if (previousSlot) cancelWork(previousSlot);
 		const slot: Slot = { canvas, token, renderTask: null, textLayer: null };
 		slots.set(canvas, slot);
 		// Each page keeps its own token: a newer render of another page never drops this one.
@@ -248,11 +250,19 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		});
 	}
 
+	function cancel(canvas: HTMLCanvasElement): void {
+		const slot = slots.get(canvas);
+		if (!slot) return;
+
+		cancelWork(slot);
+		slots.delete(canvas);
+	}
+
 	function destroy(): Promise<void> {
 		if (destroyPromise) return destroyPromise;
 
 		destroyed = true;
-		for (const slot of slots.values()) cancel(slot);
+		for (const slot of slots.values()) cancelWork(slot);
 		slots.clear();
 		const pending = queue.idle();
 
@@ -273,7 +283,7 @@ function createRenderer(documentProxy: PDFDocumentProxy, loadingTask: PDFDocumen
 		return destroyPromise;
 	}
 
-	return { pageCount, size, text, render, destroy };
+	return { pageCount, size, text, render, cancel, destroy };
 }
 
 /**
